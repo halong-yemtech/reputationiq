@@ -4,7 +4,8 @@ import { AUTOMATION_CONTROL_KEYS } from "@/lib/jobs/types";
 import { INDUSTRY_KEYS, STATE_CODES } from "@/lib/discovery/reference";
 import { CLASSIFICATIONS } from "@/lib/intelligence/classification";
 import { scoringConfigSchema } from "@/lib/intelligence/scoring";
-import { audToMicros } from "@/lib/money";
+import { audToCents, audToMicros } from "@/lib/money";
+import type { PricingConfig } from "@/lib/commercial/pricing";
 
 /**
  * Input schemas shared by forms (React Hook Form + zodResolver) and Server
@@ -734,6 +735,175 @@ export const conversationActionSchema = z.object({
 export const conversationReplySchema = z.object({
   conversationId: z.uuid(),
   body: z.string().trim().min(1, "Write a reply.").max(20000),
+});
+
+// -----------------------------------------------------------------------------
+// Phase 5: pricing, terms, AI settings, negotiations, quotes, agreements
+// -----------------------------------------------------------------------------
+const dollars = z.string().trim().refine((v) => audToCents(v) !== null, "Enter an amount such as 250 or 250.50.");
+const percent = z
+  .string()
+  .trim()
+  .refine((v) => /^\d{1,2}(?:\.\d{1,2})?$/.test(v), "Enter a percentage such as 10 or 7.5.");
+
+/** "7.5" -> 750 basis points, from the decimal string (no floating point). */
+export function percentToBps(value: string): number {
+  const [whole = "0", fraction = ""] = value.trim().split(".");
+  return Number(whole) * 100 + Number(fraction.padEnd(2, "0").slice(0, 2));
+}
+
+export function bpsToPercent(bps: number): string {
+  const whole = Math.floor(bps / 100);
+  const fraction = String(bps % 100).padStart(2, "0").replace(/0+$/, "");
+  return fraction ? `${whole}.${fraction}` : String(whole);
+}
+
+export const pricingFormSchema = z
+  .object({
+    versionId: z.uuid().nullable(),
+    name: z.string().trim().min(3, "Give the version a name.").max(120),
+    standardPrice: dollars,
+    minimumPrice: dollars,
+    maxAutoDiscountPct: percent,
+    minMarginPct: percent,
+    minimumOrder: dollars,
+    quoteValidityDays: z.coerce.number().int().min(1, "1–90 days.").max(90, "1–90 days."),
+    paymentTermsDays: z.coerce.number().int().min(1, "1–90 days.").max(90, "1–90 days."),
+    gstRegistered: z.boolean(),
+    gstRatePct: percent,
+    industryOverrides: z.array(z.object({ industryKey: z.enum(INDUSTRY_KEYS), price: dollars })).max(50),
+    volumeTiers: z.array(z.object({ minQty: z.coerce.number().int().min(2, "2 or more.").max(1000), discountPct: percent })).max(10),
+    packages: z
+      .array(
+        z.object({
+          key: z.string().trim().regex(/^[a-z][a-z0-9_]{1,29}$/, "Lower case letters, digits and underscores."),
+          name: z.string().trim().min(2).max(80),
+          qty: z.coerce.number().int().min(1).max(1000),
+          price: dollars,
+        }),
+      )
+      .max(10),
+    notes: z.string().trim().max(1000).optional(),
+  })
+  .superRefine((v, ctx) => {
+    const std = audToCents(v.standardPrice);
+    const min = audToCents(v.minimumPrice);
+    if (std !== null && min !== null && min > std) {
+      ctx.addIssue({ code: "custom", path: ["minimumPrice"], message: "The floor cannot be above the standard price." });
+    }
+    if (percentToBps(v.maxAutoDiscountPct) > 5000) ctx.addIssue({ code: "custom", path: ["maxAutoDiscountPct"], message: "At most 50%." });
+    const keys = new Set<string>();
+    v.industryOverrides.forEach((o, i) => {
+      if (keys.has(o.industryKey)) ctx.addIssue({ code: "custom", path: ["industryOverrides", i, "industryKey"], message: "Listed twice." });
+      keys.add(o.industryKey);
+    });
+  });
+export type PricingFormValues = z.input<typeof pricingFormSchema>;
+
+export function pricingPayload(v: z.output<typeof pricingFormSchema>): PricingConfig {
+  const cents = (x: string) => audToCents(x) ?? 0;
+  return {
+    name: v.name,
+    standard_unit_price_cents: cents(v.standardPrice),
+    minimum_unit_price_cents: cents(v.minimumPrice),
+    max_auto_discount_bps: percentToBps(v.maxAutoDiscountPct),
+    min_contribution_margin_bps: percentToBps(v.minMarginPct),
+    minimum_order_cents: cents(v.minimumOrder),
+    quote_validity_days: v.quoteValidityDays,
+    payment_terms_days: v.paymentTermsDays,
+    industry_overrides: Object.fromEntries(v.industryOverrides.map((o) => [o.industryKey, cents(o.price)])),
+    volume_tiers: v.volumeTiers.map((t) => ({ min_qty: t.minQty, discount_bps: percentToBps(t.discountPct) })),
+    packages: v.packages.map((p) => ({ key: p.key, name: p.name, qty: p.qty, price_cents: cents(p.price) })),
+    gst_registered: v.gstRegistered,
+    gst_rate_bps: percentToBps(v.gstRatePct),
+    notes: v.notes || null,
+  };
+}
+
+export const pricingActivateSchema = z.object({ versionId: z.uuid(), reason: z.string().trim().min(10, "At least 10 characters.").max(500) });
+
+export const termsFormSchema = z.object({
+  termsId: z.uuid().nullable(),
+  title: z.string().trim().min(3, "Give the terms a title.").max(200),
+  body: z.string().trim().min(20, "At least 20 characters.").max(100000),
+});
+export const termsActionSchema = z.object({
+  termsId: z.uuid(),
+  action: z.enum(["approve", "retire"]),
+  reference: z.string().trim().max(300).optional(),
+});
+
+export const UNATTENDED_INTENT_CHOICES = [
+  "answer_question",
+  "explain_process",
+  "provide_assessment",
+  "respond_to_objection",
+  "request_evidence",
+  "send_quote",
+  "offer_discount",
+  "request_agreement",
+  "request_authorisation",
+] as const;
+
+export const aiSettingsFormSchema = z.object({
+  autonomyMode: z.enum(["manual", "supervised", "controlled"]),
+  unattendedIntents: z.array(z.enum(UNATTENDED_INTENT_CHOICES)).max(UNATTENDED_INTENT_CHOICES.length),
+  confidenceThreshold: z.coerce.number().min(0.5, "Between 0.5 and 1.").max(1, "Between 0.5 and 1."),
+  effort: z.enum(["low", "medium", "high", "xhigh", "max"]),
+  reason: z.string().trim().min(10, "At least 10 characters.").max(500),
+});
+
+export const serviceFactFormSchema = z.object({
+  key: z.string().trim().regex(/^[a-z][a-z0-9_]{1,59}$/, "Lower case letters, digits and underscores."),
+  title: z.string().trim().min(3).max(200),
+  body: z.string().trim().min(5).max(2000),
+});
+
+export const negotiationActionSchema = z.object({
+  negotiationId: z.uuid(),
+  action: z.enum(["resolve", "decline", "reopen"]),
+  reason: z.string().trim().min(5, "At least 5 characters.").max(500),
+});
+
+export const approveDecisionSchema = z.object({ decisionId: z.uuid(), text: z.string().trim().max(15000).optional() });
+export const rejectDecisionSchema = z.object({ decisionId: z.uuid(), reason: z.string().trim().min(5, "At least 5 characters.").max(1000) });
+
+export const staffQuoteSchema = z
+  .object({
+    negotiationId: z.uuid(),
+    mode: z.enum(["ladder", "special"]),
+    optionId: z.string().trim().max(40).optional(),
+    quantity: z.coerce.number().int().min(1).max(1000).optional(),
+    unitPrice: z.string().trim().optional(),
+    reason: z.string().trim().max(1000).optional(),
+    message: z.string().trim().max(10000).optional(),
+  })
+  .superRefine((v, ctx) => {
+    if (v.mode === "ladder" && !v.optionId) ctx.addIssue({ code: "custom", path: ["optionId"], message: "Choose a price option." });
+    if (v.mode === "special") {
+      if (!v.quantity) ctx.addIssue({ code: "custom", path: ["quantity"], message: "Enter a quantity." });
+      if (!v.unitPrice || audToCents(v.unitPrice) === null) ctx.addIssue({ code: "custom", path: ["unitPrice"], message: "Enter a unit price." });
+      if (!v.reason || v.reason.length < 10) ctx.addIssue({ code: "custom", path: ["reason"], message: "Explain the special price (10+ characters)." });
+    }
+  });
+
+export const createAgreementSchema = z.object({
+  quotationId: z.uuid(),
+  contactId: z.uuid("Choose a contact."),
+  scope: z.string().trim().max(2000).optional(),
+});
+export const verifyAuthoritySchema = z.object({
+  agreementId: z.uuid(),
+  decision: z.enum(["verified", "rejected"]),
+  note: z.string().trim().min(10, "Describe the check (10+ characters).").max(1000),
+});
+export const terminateAgreementSchema = z.object({ agreementId: z.uuid(), reason: z.string().trim().min(10, "At least 10 characters.").max(1000) });
+
+export const acceptAgreementSchema = z.object({
+  token: z.string().regex(/^[A-Za-z0-9]{32,128}$/),
+  name: z.string().trim().min(2, "Type your full name.").max(200),
+  confirmsAuthority: z.literal(true, "Confirm that you are authorised to act for the business."),
+  authorisesAction: z.literal(true, "Confirm that you authorise us to act on the listed reviews."),
 });
 
 /** Route parameters are untrusted: check ids before querying (an invalid uuid would be a database error). */
