@@ -49,6 +49,25 @@
 - **Response mappings are validated** in SQL (known target fields, path syntax) and in TypeScript, and a page that does not match is recorded as `invalid_response` and not stored at all.
 - **Tenant isolation and RBAC** extended to every Phase 2 table and RPC (`tests/db/discovery.test.ts`, `tests/db/security-posture.test.ts`).
 
+## Controls added in Phase 3
+
+- **Review content is untrusted data.** The assessor is deterministic rules: no model reads or acts on review text. Instructions embedded in a review are ignored (tested). The interface renders review text as text, never as HTML (component test). No event or audit entry carries review text.
+- **Assessor output is validated twice.** First by the strict Zod schema, then field by field in SQL (`record_review_assessments`):
+  - unknown or missing fields are refused;
+  - eligibility must follow from the classification;
+  - evidence spans must lie inside the review;
+  - reasons are bounded.
+  The stored output is immutable, and only the verification columns can change (`42501` otherwise).
+- **Compliance cannot be bypassed from the application.** `qualified` requires `compliance_status = 'eligible'` by check constraint, and compliance is recomputed in the database from human-verified assessments. No score, Server Action or handler can set it.
+- **Scores are checked, not trusted.** `record_opportunity_score` re-validates the worker's result: component and score ranges, known flags, and contribution equal to revenue minus costs in integer micros. Probability estimates must satisfy Beta-Binomial conjugacy.
+- **Append-only history:** opportunity scores, notes and review observations refuse updates. Scoring model versions change only as drafts.
+- **New permissions:**
+  - `reviews.read`, `reviews.analyse`, `reviews.verify`;
+  - `opportunities.read`, `opportunities.manage`;
+  - `scoring.manage` (sensitive; owner and admin only);
+  - `analytics.read`.
+  Each is enforced by RLS and inside every RPC. The 16 new user RPCs and 10 service RPCs are in the security-posture allowlists. Tenant isolation is tested for the new tables (`tests/db/review-intelligence.test.ts`, `opportunities.test.ts`).
+
 ## Planned hardening (tracked)
 
 - Full script-level CSP with nonces once third-party scripts are known (Phase 4+).

@@ -15,6 +15,8 @@ Source of truth: `supabase/migrations/`. This document summarises it. When they 
 | `20261211000600_providers.sql` | Phase 2 permissions; Australian states and industry reference data; provider configuration, capabilities and licence scope, approved destinations, request log, daily usage; the provider call gate (`provider_call_begin`/`provider_call_finish`); Vault-backed credentials; the seeded mock provider |
 | `20261211000700_business_identity.sql` | Normalisation and matching functions; legal entities, businesses, locations, identifiers, match candidates, merge history, licensed provider snapshots; ingest, merge and refresh RPCs; the `business.refresh` handler |
 | `20261211000800_discovery.sql` | Discovery campaigns, runs, segments, pages and coverage; run budget, checkpoint and failover logic; the `discovery.fetch_page` handler; scheduler and maintenance additions |
+| `20261211000900_review_intelligence.sql` | Phase 3 review permissions and settings; review retrievals, the licensed review cache, observations, immutable versioned assessments with human verification, per-business indicators; the `review.fetch_page` and `review.assess` handlers; review scheduler; retention added to maintenance |
+| `20261211001000_opportunities.sql` | Phase 3 opportunity permissions; versioned scoring models (seeded per organisation), probability estimates, opportunities with compliance kept apart from scoring, append-only score history and notes; the `opportunity.score`, `opportunity.rescore_sweep` and `statistics.refresh_estimates` handlers; hourly intelligence sweep |
 
 ## Conventions
 
@@ -22,11 +24,11 @@ Source of truth: `supabase/migrations/`. This document summarises it. When they 
 - Every tenant table has `organisation_id uuid not null references organisations on delete cascade` and an index leading with it.
 - `created_at`/`updated_at` (trigger `private.set_updated_at`). State-machine tables also have `state_entered_at`, stamped by the enforcement trigger.
 - Money: customer amounts in `bigint` cents (from Phase 5); operational costs in `bigint` AUD micro-dollars (`cost_micros`). Provider prices are stored in the provider's currency (micro-units) with an 8-dp FX rate, and converted to AUD micros once, when the cost is recorded.
-- `is_synthetic boolean` on events, jobs, workflows, costs, provider requests, businesses, snapshots, campaigns and runs. Synthetic rows are excluded from business metrics and labelled in the UI.
+- `is_synthetic boolean` on events, jobs, workflows, costs, provider requests, businesses, snapshots, campaigns, runs, reviews, assessments, opportunities, scores and estimates. Synthetic rows are excluded from business metrics and labelled in the UI.
 - Text limits and enum-like values are enforced with `check` constraints; JSON columns check `jsonb_typeof` and size.
 - Schema `private` holds helpers and internals. It is not exposed through the API (`authenticated` has `usage` only so RLS policies can call its helpers).
 
-## Tables (50)
+## Tables (60)
 
 ### Tenancy and access
 | Table | Purpose | RLS read |
@@ -103,8 +105,26 @@ pgmq queues: `jobs_critical`, `jobs_default`, `jobs_bulk` (tables `pgmq.q_*`, ar
 | `discovery_pages` | One per recorded page; primary key (run, page_seq) makes recording idempotent | `discovery.read` |
 | `discovery_coverage` | Per (state, industry): sweeps, last sweep, last run and stop reason, new businesses found | `discovery.read` |
 
+### Review intelligence (Phase 3)
+| Table | Purpose | RLS read |
+| --- | --- | --- |
+| `review_retrievals` | One retrieval per request: trigger, provider, page limit, pages, returned/new/changed counts, listed count, `complete` or `sample`, cost, status (state machine `review_retrieval`); one active per business | `reviews.read` |
+| `review_cache` | Licensed review content (rating, text, author label, published date) kept apart from CRM records, with `permitted_uses`, `retain_until`, a `content_sha256` of `rating:text`, the latest observation and the current assessment | `reviews.read` |
+| `review_observations` | Append-only: per retrieval, each stored review `returned` or (complete retrievals only) `not_returned`; never "removed" | `reviews.read` |
+| `review_assessments` | Assessor output (classification, secondary classes, sentiment, category, eligibility, evidence spans, confidence, required verification, reasons, assessor key and version, input hash), immutable except the human verification columns (state machine `review_verification`); eligibility checked against `private.classification_eligibility` | `reviews.read` |
+| `business_review_indicators` | Aggregates per business, no content: dataset (complete/sample/none), stars, negative share, recent negatives, flagged/confirmed/needs-review counts | `reviews.read` |
+
+### Opportunities and statistics (Phase 3)
+| Table | Purpose | RLS read |
+| --- | --- | --- |
+| `scoring_model_versions` | Versioned scoring configuration (weights, industry suitability, references, planning economics in cents and micros, priors, shrinkage strength), state machine `scoring_model`, one active per organisation; only drafts change. Spec §35's "statistical models and versions" for Phase 3 | `opportunities.read` or `analytics.read` |
+| `probability_estimates` | Per model version, stage and segment (organisation, industry, state): prior and its source, successes/failures/pending, posterior, 95% interval, low-evidence flag, `observed` or `no_data_source`; conjugacy checked on write | `analytics.read` |
+| `opportunities` | One per business: status (state machine `opportunity`), compliance status and reasons (separate from scoring), latest score and expected value, flags, model version, lead owner, next action and due date, qualification and disqualification records. `qualified` requires `eligible` (check constraint) | `opportunities.read` |
+| `opportunity_scores` | Append-only score history: components, probabilities used, inputs, expected cases, revenue, costs and contribution (micros), flags, compliance at the time, model and scorer versions; one per job | `opportunities.read` |
+| `opportunity_notes` | Append-only staff notes | `opportunities.read` |
+
 ### Planned tables (specification §35)
-Added by the phase that needs them: contacts and provenance (P4 with consent); review cache and observations (P3, kept separate from permanent records under licence rules); assessments, opportunities, scores and probability estimates (P3); consents, suppression, templates and versions, campaigns, sequences, email queue, outbound and inbound messages, threads, email events, conversations and messages (P4); AI decisions, negotiations, offers, pricing rules and versions, quotations, agreements and items, authorisations, clients (P5); review cases, evidence, approvals, report submissions, status checks, outcomes, appeals (P6); invoices and items, bank accounts, bank transactions, payments, payment matches, reminders, expenses (P7); experiments, variants, assignments, results, statistical models and versions, cohorts, forecasts, simulation runs (P8).
+Added by the phase that needs them: contacts and provenance (P4 with consent); consents, suppression, templates and versions, campaigns, sequences, email queue, outbound and inbound messages, threads, email events, conversations and messages (P4); AI decisions, negotiations, offers, pricing rules and versions, quotations, agreements and items, authorisations, clients (P5); review cases, evidence, approvals, report submissions, status checks, outcomes, appeals (P6); invoices and items, bank accounts, bank transactions, payments, payment matches, reminders, expenses (P7); experiments, variants, assignments, results, further statistical models (survival, forecasting), cohorts, forecasts, simulation runs (P8).
 
 ## Functions
 
@@ -141,11 +161,27 @@ Added by the phase that needs them: contacts and provenance (P4 with consent); r
 | `start_discovery_run(id, ignore_freshness?)` | `discovery.manage` | Queue a run now; refused while one is active or the last sweep is fresh |
 | `control_discovery_run(id, action, reason?, added_budget?)` | `discovery.manage` | Pause, resume (optionally adding budget), cancel (reason required) |
 | `get_discovery_coverage(org)` | `discovery.read` | Industry × state coverage grid |
+| `request_review_analysis(business, provider_key?, ignore_freshness?)` | `reviews.analyse` | Queue a retrieval and assessment; refused (`23514`) when no provider's licence permits analysis and storage |
+| `request_review_analysis_bulk(org, filters, limit ≤ 200)` | `reviews.analyse` | Queue many; returns queued, fresh, already running, unavailable |
+| `verify_review_assessment(id, decision, classification?, note?)` | `reviews.verify` | Confirm, or correct with a classification and a note ≥ 10 characters |
+| `get_business_review_intelligence(business)` | `reviews.read` | Indicators, last 5 retrievals, up to 100 stored reviews with their current assessment |
+| `list_review_assessments(org, filters, limit)` | `reviews.read` | Keyset-paged current assessments; `queue: verification` lists flags awaiting a person |
+| `upsert_scoring_model(org, id?, model)` | `scoring.manage` | Create a draft version or change a draft |
+| `activate_scoring_model(id, reason)` | `scoring.manage` | Activate a draft (reason ≥ 10), retire the previous version, publish `scoring.model_changed` |
+| `qualify_opportunity(id, note?)` | `opportunities.manage` | Re-check compliance, then qualify only if eligible |
+| `disqualify_opportunity(id, code, reason)` | `opportunities.manage` | Disqualify with a code and a 10–1000 character explanation |
+| `reopen_opportunity(id, reason)` | `opportunities.manage` | Back to assessed, compliance re-checked |
+| `update_lead(id, changes)` | `opportunities.manage` | Owner (active member), next action, due date; qualified only |
+| `add_opportunity_note(id, body)` | `opportunities.manage` | Append a note |
+| `request_opportunity_rescore(id)` | `opportunities.manage` | Queue a rescore (one per minute) |
+| `request_statistics_refresh(org)` | `analytics.read` | Publish `statistics.refresh_requested` (one per minute) |
+| `list_opportunities(org, filters, limit)` | `opportunities.read` | Keyset-paged opportunities or leads, sorted by score, value, recency or due date |
+| `get_opportunity_detail(id)` | `opportunities.read` | Opportunity, business, indicators, model, last 10 scores, last 50 notes, potential cases |
 
-The allowlist is exactly these 30 (`tests/db/security-posture.test.ts`).
+The allowlist is exactly these 46 (`tests/db/security-posture.test.ts`).
 
 ### Service RPCs (`service_role` only)
-`dispatch_outbox`, `claim_jobs`, `complete_job`, `fail_job`, `defer_job`, `enqueue_job`, `publish_event`, `acquire_job_lock`, `release_job_lock`, `record_cost_event`, `start_worker_run`, `finish_worker_run`, `complete_self_test`; Phase 2: `discovery_begin_page`, `discovery_record_page`, `discovery_fail_run`, `finish_provider_request`, `business_refresh_begin`, `business_refresh_record`. Every Phase 2 service RPC checks the caller still holds the job's lease (`RQ004`).
+`dispatch_outbox`, `claim_jobs`, `complete_job`, `fail_job`, `defer_job`, `enqueue_job`, `publish_event`, `acquire_job_lock`, `release_job_lock`, `record_cost_event`, `start_worker_run`, `finish_worker_run`, `complete_self_test`; Phase 2: `discovery_begin_page`, `discovery_record_page`, `discovery_fail_run`, `finish_provider_request`, `business_refresh_begin`, `business_refresh_record`; Phase 3: `review_fetch_begin`, `review_fetch_record`, `review_fetch_fail`, `review_assessment_batch`, `record_review_assessments`, `opportunity_score_begin`, `record_opportunity_score`, `opportunity_rescore_sweep`, `statistics_outcome_counts`, `record_probability_estimates`. Every Phase 2 and 3 service RPC checks the caller still holds the job's lease (`RQ004`).
 
 ### Private internals (not callable through the API)
 `publish_event`, `create_job`, `dispatch_outbox`, `dead_letter_job`, `backoff_seconds`, `raise_exception_record`, `wake_deferred_jobs`, `circuit_check`, `circuit_record`, `reap_expired_job_leases`, `trigger_worker`, `run_maintenance`, `write_audit`, `require_permission`, `has_permission`, `member_org_ids`, `permitted_org_ids`, `enforce_state_machine`, `define_state_machine`, `get_setting`, `blocking_controls`, `seed_organisation_defaults`, `broadcast_domain_event`.
@@ -154,6 +190,10 @@ Phase 2:
 - **Providers:** `provider_call_begin`, `provider_call_finish`, `provider_reject`, `provider_defer`, `abandon_stale_provider_requests`, `provider_runtime`, `seed_mock_provider`, `default_provider_capabilities`, validators (`validate_mock_settings`, `validate_response_mapping`, `valid_endpoint_path`, `validate_request_params`), `cfg_*` config readers, `require_job_lease`.
 - **Identity:** `normalise_business_name`, `normalise_phone_au`, `normalise_domain`, `normalise_street`, `name_tokens`, `token_jaccard`, `business_match_score`, `business_match_rule`, `match_thresholds`, `is_valid_acn`, `resolve_business`, `ingest_business`, `add_business_identifier`, `upsert_snapshot`, `merge_business_records`, `business_summary`.
 - **Discovery:** `validate_discovery_criteria`, `create_discovery_run`, `enqueue_discovery_page`, `discovery_run_spend`, `pause_discovery_run`, `finish_discovery_run`, `discovery_fresh_until`, `fail_orphaned_discovery_runs`, `schedule_due_discovery_runs`.
+
+Phase 3:
+- **Reviews:** `setting_int`, `review_classifications`, `classification_eligibility` (parity-tested), `review_content_sha256`, `refresh_review_indicators`, `enqueue_review_page`, `enqueue_review_assessment`, `create_review_retrieval`, `finish_review_retrieval`, `fail_orphaned_review_retrievals`, `schedule_review_analysis`, `assessment_json`, triggers `protect_review_assessment`, `protect_review_observation`, `on_business_status_reviews`.
+- **Opportunities and statistics:** `probability_stages`, `score_components`, `default_scoring_config`, `validate_scoring_config` (all parity-tested), `cfg_require_keys`, `cfg_number`, `seed_scoring_model`, `active_scoring_model`, `opportunity_compliance`, `refresh_opportunity_compliance`, `enqueue_opportunity_score`, `hourly_intelligence_sweep`, `parse_probability_estimates`, triggers `protect_scoring_model`, `prevent_update`, `on_review_indicators_changed`, `on_business_status_opportunities`.
 
 ## Error codes
 
@@ -179,4 +219,6 @@ Phase 2:
 | Expired job locks | 1 day after expiry |
 | Provider snapshots (`external_business_snapshots`) | Until `retain_until` (from the capability's `retention_days`); never written when the licence does not allow storage |
 | Provider request log (`provider_requests`) | 180 days after the request; costs remain in `cost_events` |
+| Stored reviews (`review_cache`) with their observations and assessments | Until `retain_until` (from the review capability's `retention_days`); never stored when the licence does not allow storage or analysis. Indicators are recomputed after the purge |
+| Opportunities, scores, notes, scoring model versions, estimates | Kept with the business. Scores and notes are append-only |
 | Domain events, audit logs | Indefinite for now. Policy to be set with legal review; purging audit requires the explicit `riq.allow_audit_purge` session flag |

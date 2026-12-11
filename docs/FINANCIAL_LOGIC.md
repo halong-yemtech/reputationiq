@@ -236,12 +236,22 @@ page allowed if  committed + estimate(next page) ≤ run budget
 
 **Not yet:** organisation-wide daily and monthly windows, per-industry and per-segment budgets, opportunity budgets (Phase 3 onward), and the true-up of estimates against a provider's invoice.
 
+#### Implemented in Phase 3
+
+- **Review retrievals** go through the same gate, with the intended use `analysis`. Each charged page writes a `cost_events` row like any provider call. A retrieval stores its cost: the sum of its provider requests (`review_retrievals.cost_micros`). Provider day and month limits defer pages; there is no separate retrieval budget yet.
+- **Expected value of an opportunity** (`STATISTICAL_MODELS.md` §15.4) is a planning figure, kept in integer micros:
+  - The planning price per case is stored in the scoring model version in **cents** (customer money). It is converted once, as `× 10,000`, into micros for the expected-value arithmetic.
+  - Every expected cost is in micros and rounded to whole micros per term.
+  - The database refuses a score whose contribution is not exactly revenue minus costs.
+- **Acquisition costs to date:** an opportunity's expected acquisition cost includes the actual provider costs already recorded for that business (`provider_requests.cost_micros`).
+- **The planning price is not a price.** It ranks opportunities and is never shown to a customer, quoted or used for an invoice. Prices are set in Phase 5 by versioned pricing rules (`NEGOTIATION_ENGINE.md`), never by scoring or AI.
+
 ## 8. Receivables
 
 Accounts receivable = Σ outstanding on issued, unpaid, non-cancelled invoices. Ageing buckets by days past due: current, 1–30, 31–60, 61–90 and over 90. Disputed invoices are shown separately. Reports separate **invoiced revenue (ex GST)**, **collected cash** and **receivables**, and GST is shown as a liability, never as revenue. Revenue recognition policy is for the accountant to set. The system records the dates (verification, invoice, payment) needed for whichever policy is chosen.
 
 ## 9. Tests
 
-Implemented: cost ledger idempotency, FX conversion and rounding, positive-rate validation and per-job accumulation (`tests/db/job-engine.test.ts`). Phase 2: provider daily and monthly spend limits defer calls and raise one exception per window, charged versus uncharged outcomes, idempotent settlement, run budget pause and resume with added budget (`tests/db/discovery.test.ts`); dollars-to-micros parsing (`tests/unit/discovery.test.ts`).
+Implemented: cost ledger idempotency, FX conversion and rounding, positive-rate validation and per-job accumulation (`tests/db/job-engine.test.ts`). Phase 2: provider daily and monthly spend limits defer calls and raise one exception per window, charged versus uncharged outcomes, idempotent settlement, run budget pause and resume with added budget (`tests/db/discovery.test.ts`); dollars-to-micros parsing (`tests/unit/discovery.test.ts`). Phase 3: dollars-to-cents parsing and formatting (`tests/unit/intelligence-ui-logic.test.ts`), a hand-computed expected value in integer micros (`tests/unit/opportunity-scoring.test.ts`), the database's exact revenue-minus-costs check, and review retrieval cost (25,000 micros per mock page) (`tests/db/opportunities.test.ts`, `review-intelligence.test.ts`).
 
 Phase 5 and 7: pricing parity (TypeScript and SQL), GST rounding at boundaries (for example subtotals ending in 5 after scaling), invoice totals constraint, partial-success billing under each billing term, duplicate-billing prevention under redelivered events, invoice numbering under concurrency, payment-reference check digit, every reconciliation case in §5.3, refund reversal, reminder stop conditions, and maker–checker enforcement for bank details (same-person approval rejected, `aal1` rejected).

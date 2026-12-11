@@ -49,9 +49,27 @@ Every event row (`public.domain_events`) carries: unique id, `seq` (monotonic cu
 
 No event carries a business name, address, phone number or review text; consumers read those through RLS.
 
+### Phase 3 catalogue (implemented)
+
+| Event | Entity | Metadata |
+| --- | --- | --- |
+| `review.analysis_requested` | review_retrieval | `business_id`, `provider_key`, `trigger` (staff, bulk, discovery) |
+| `review.retrieval_finished` | review_retrieval | `business_id`, `provider_key`, `outcome` (completed, failed, cancelled), `completeness` (complete, sample, null), `pages`, `reviews_returned`, `reviews_new`, `reviews_changed` |
+| `review.assessment_completed` | business | `assessor_key`, `assessor_version`, `assessed`, `flagged`, `confirmed`, `needs_review` |
+| `review.assessment_verified` | review_assessment | `business_id`, `decision` (confirm, correct), `classification`, `eligibility`, `previous_classification` |
+| `opportunity.identified` | opportunity | `business_id`, `compliance_status` |
+| `opportunity.scored` | opportunity | `business_id`, `score`, `expected_contribution_micros`, `model_version_id`, `flags` (not broadcast) |
+| `opportunity.status_changed` | opportunity | `business_id`, `from`, `to`, `reason_code` (a disqualification code, `compliance_changed`, `merged` or null) |
+| `opportunity.lead_updated` | opportunity | `business_id`, `changed` (owner_id, next_action, next_action_due_at) |
+| `scoring.model_changed` | scoring_model_version | `version`, `previous_model_version_id` |
+| `statistics.refresh_requested` | organisation | `trigger` (schedule, staff) (not broadcast) |
+| `statistics.estimates_refreshed` | organisation | `model_version_id`, `estimates`, `material_change` |
+
+Phase 3 events carry no review text either. Spec §23 names `review.retrieved`, `review.assessed`, `opportunity.created` and `opportunity.qualified`. They are implemented as `review.retrieval_finished`, `review.assessment_completed`, `opportunity.identified` and `opportunity.status_changed` (`to = qualified`).
+
 ### Planned catalogue (specification §23; added with the phase that implements it)
 
-`review.retrieved`, `review.assessed`, `opportunity.created`, `opportunity.qualified` (P3) · `email.approved`, `email.sent`, `email.delivered`, `email.bounced`, `email.replied`, `contact.unsubscribed` (P4) · `negotiation.started`, `quote.generated`, `quote.accepted`, `agreement.confirmed`, `authorisation.verified` (P5) · `case.created`, `case.approved`, `case.submitted`, `review.status_checked`, `case.removal_verified`, `case.rejected` (P6) · `invoice.created`, `invoice.sent`, `payment.received`, `payment.reconciled`, `transaction.closed` (P7).
+`email.approved`, `email.sent`, `email.delivered`, `email.bounced`, `email.replied`, `contact.unsubscribed` (P4) · `negotiation.started`, `quote.generated`, `quote.accepted`, `agreement.confirmed`, `authorisation.verified` (P5) · `case.created`, `case.approved`, `case.submitted`, `review.status_checked`, `case.removal_verified`, `case.rejected` (P6) · `invoice.created`, `invoice.sent`, `payment.received`, `payment.reconciled`, `transaction.closed` (P7).
 
 ## 2. Dispatch
 
@@ -144,7 +162,9 @@ Each workflow instance (`workflow_executions`) tracks the stage, status (`pendin
 | `riq-trigger-worker` | every 10 s | POST to the worker if ready jobs exist and fewer than 2 runs are active (needs Vault secrets) |
 | `riq-reap-job-leases` | every minute | Fix state of expired leases |
 | `riq-discovery-scheduler` | every minute | `schedule_due_discovery_runs()`: abandon stale provider requests, fail orphaned runs, start due scheduled and continuous runs (§9.4) |
-| `riq-maintenance` | daily 03:17 UTC | Purge dispatched outbox > 7 d and worker runs > 30 d; fail worker runs stuck > 15 min; drop locks expired > 1 d; delete provider snapshots past `retain_until` and finished `provider_requests` > 180 d (costs stay in `cost_events`); delete pgmq archive rows > 30 d and cron run history > 7 d. Deletes run in batches of 50,000. |
+| `riq-review-scheduler` | every minute | `schedule_review_analysis()`: fail orphaned review retrievals; when `review_analysis.auto_on_discovery` is on, queue analyses for recently discovered businesses (§10.3) |
+| `riq-intelligence-hourly` | hourly at :23 | `hourly_intelligence_sweep()`: request fresh probability estimates per organisation; score businesses with potential cases but no opportunity (§10.3) |
+| `riq-maintenance` | daily 03:17 UTC | Purge dispatched outbox > 7 d and worker runs > 30 d; fail worker runs stuck > 15 min; drop locks expired > 1 d; delete provider snapshots and stored reviews (with their assessments and observations, then recompute those businesses' indicators) past `retain_until`, and finished `provider_requests` > 180 d (costs stay in `cost_events`); delete pgmq archive rows > 30 d and cron run history > 7 d. Deletes run in batches of 50,000. |
 
 ## 9. Data acquisition (Phase 2)
 
@@ -208,3 +228,49 @@ On the final attempt the handler fails the run (`discovery_fail_run`, `discovery
 | `discovery.budget_exhausted` | warning | A run paused at its budget |
 | `discovery.run_failed` | error | A run failed |
 | `discovery.provider_unavailable` | warning | A scheduled run was skipped because its provider is not approved |
+
+## 10. Review intelligence and opportunities (Phase 3)
+
+### 10.1 Handlers
+
+| Handler | Trigger | Queue | Attempts | Backoff | Lease | Timeout | Controls |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `review.fetch_page` | Queued by the retrieval (first page on request, then one page at a time) | `jobs_default` | 5 | 15–900 s | 120 s | 40 s | `all_automation`, `provider_calls` |
+| `review.assess` | Queued after the last page; chains itself in batches of 100 | `jobs_default` | 5 | 10–600 s | 60 s | 20 s | `all_automation` |
+| `opportunity.score` | `review.assessment_completed`, `review.assessment_verified`, staff rescore, sweeps | `jobs_default` | 5 | 10–600 s | 60 s | 20 s | `all_automation` |
+| `opportunity.rescore_sweep` | `statistics.estimates_refreshed` with `material_change` | `jobs_bulk` | 5 | 10–600 s | 60 s | 20 s | `all_automation` |
+| `statistics.refresh_estimates` | `statistics.refresh_requested`, `scoring.model_changed` | `jobs_default` | 5 | 10–600 s | 120 s | 30 s | `all_automation` |
+
+**Delivery is at least once, and every handler is idempotent:**
+- A page already recorded is skipped.
+- An assessment is recorded only if the review still has none and its text hash still matches what was assessed.
+- A score is recorded once per job.
+- Estimates are upserted.
+
+### 10.2 One retrieval, step by step
+
+1. `request_review_analysis` (or the bulk form, or the scheduler) checks the licence and freshness, creates the retrieval and queues page 1.
+2. `review_fetch_begin` checks the lease, the retrieval, that the business is active, and the licence again. It then opens a guarded provider request through `provider_call_begin`, the same gate as discovery (§9.2), for the use `analysis`.
+3. The adapter returns a page (the mock in simulation; no live adapter exists).
+4. `review_fetch_record` stores the page and records observations. It then either queues the next page, or finishes the retrieval: completeness, cost from the provider requests, `review.retrieval_finished`, indicators refreshed, assessment queued.
+5. `review.assess` reads up to 100 unassessed reviews (`review_assessment_batch`) and runs the versioned assessor. `record_review_assessments` validates every field again in SQL. When nothing is left, `review.assessment_completed` is published.
+6. That event queues `opportunity.score`. `opportunity_score_begin` creates the opportunity if the business has potential cases and returns the inputs, active model and estimates. The handler computes the score in TypeScript, and `record_opportunity_score` checks the arithmetic and stores it.
+
+**Errors** follow §9.3. On the final attempt a page failure fails the retrieval (`review.retrieval_failed` exception), so it never stays running with no job behind it.
+
+### 10.3 Scheduling
+
+- **Automatic analysis after discovery** (off by default) covers active businesses discovered in the last 7 days with at least `review_analysis.auto_min_reviews` listed reviews, never analysed. Limits: up to 20 per organisation per minute and `review_analysis.auto_daily_limit` per rolling 24 hours (default 200). Nothing is queued while `all_automation` or `provider_calls` is paused.
+- **Hourly:** a statistics refresh per organisation with an active model, deduplicated per hour. Businesses with potential cases but no opportunity (for example after a failed scoring job) are scored, up to 200 per organisation.
+- **Rescoring after a material change** runs in batches of 200 opportunities per job.
+
+### 10.4 Exceptions raised
+
+| Category | Severity | When |
+| --- | --- | --- |
+| `review.retrieval_failed` | warning | A retrieval failed (licence withdrawn, provider error after retries) |
+| `opportunity.compliance_lost` | warning | A qualified lead lost compliance eligibility and went back to assessed |
+| `opportunity.no_scoring_model` | warning | Scoring found no active model version |
+
+Provider refusals and limits raise the `provider.*` exceptions of §9.5.
+

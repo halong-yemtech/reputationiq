@@ -2,7 +2,7 @@
 
 Operations CRM and automation platform for an Australian reputation-management business that provides **legitimate** Google review dispute services on a success-fee basis.
 
-> **Status: Phase 2 of 9 (data acquisition).** Phase 1 built authentication, the multi-tenant database, the event engine, the durable job queue and the Automation Control Centre. Phase 2 added data provider configuration and the guarded call path, discovery campaigns and runs, the business database with deduplication and merging, coverage, and API cost tracking against a synthetic mock provider. Outreach, negotiation, cases, invoicing and analytics arrive in later phases. See [`PROGRESS.md`](PROGRESS.md) and [`PROJECT_PLAN.md`](PROJECT_PLAN.md).
+> **Status: Phase 3 of 9 (review intelligence).** Phase 1 built authentication, the multi-tenant database, the event engine, the durable job queue and the Automation Control Centre. Phase 2 added data provider configuration and the guarded call path, discovery campaigns and runs, the business database with deduplication and merging, coverage, and API cost tracking against a synthetic mock provider. Phase 3 added licensed review retrieval, versioned policy-based review assessment with human verification, opportunity scoring with compliance kept separate, Beta-Binomial probability estimates, and lead management. Outreach, negotiation, cases, invoicing and the remaining analytics arrive in later phases. See [`PROGRESS.md`](PROGRESS.md) and [`PROJECT_PLAN.md`](PROJECT_PLAN.md).
 >
 > Everything runs in **simulation mode**. No email is sent, no real provider is called (only the synthetic mock exists), nothing is reported to Google and no money moves.
 
@@ -67,7 +67,7 @@ The database layer is fully testable without Docker: `pnpm test:db` applies ever
 | [docs/PROVIDER_INTERFACE.md](docs/PROVIDER_INTERFACE.md) | Business data providers: interface, configuration, guarded call path, SSRF guard, mock (Phase 2) |
 | [docs/EMAIL_ENGINE.md](docs/EMAIL_ENGINE.md) | Outbound/inbound email design (Phase 4) |
 | [docs/NEGOTIATION_ENGINE.md](docs/NEGOTIATION_ENGINE.md) | AI negotiation and pricing guardrails (Phase 5) |
-| [docs/STATISTICAL_MODELS.md](docs/STATISTICAL_MODELS.md) | Every formula, denominator, interval and limitation |
+| [docs/STATISTICAL_MODELS.md](docs/STATISTICAL_MODELS.md) | Every formula, denominator, interval and limitation; what Phase 3 implements (§15) |
 | [docs/FINANCIAL_LOGIC.md](docs/FINANCIAL_LOGIC.md) | Money, GST, invoicing, reconciliation, cost ledger |
 | [docs/SECURITY.md](docs/SECURITY.md) | Threat model and controls |
 | [docs/COMPLIANCE.md](docs/COMPLIANCE.md) | Spam Act, Privacy Act, ACL, Google policy guardrails |

@@ -7,7 +7,8 @@ Every formula, denominator, assumption, method, uncertainty interval and known l
 | Part | Status |
 | --- | --- |
 | §13 Operational formulas (retry backoff, cost FX conversion, health thresholds, load measurement) | **Implemented and tested** in Phase 1 |
-| §2–§12 Funnel, Bayesian, survival, experiments, unit economics, forecasting, validation | **Specified, not implemented.** Foundations in Phase 3, the remainder in Phase 8 |
+| §5 Wilson, Beta-Binomial, shrinkage; §6.1–6.2 expected value; opportunity score | **Implemented and tested** in Phase 3 (§15) |
+| §3–§4 funnel, §7 survival, §8 experiments, §9 forecasting, §10 validation, §6.3 unit economics | **Specified, not implemented.** Phase 8 |
 
 Until an analytic is implemented and validated against the test cases in §14, the UI shows no numbers for it.
 
@@ -424,3 +425,132 @@ LLM confidence (for example in reply classification or negotiation) is never tre
 | Sample size | p₁ 0.10, p₂ 0.15, α 0.05, power 0.8 | 686 per arm |
 | Monte Carlo | Same seed and inputs, run twice and in different chunk orders | Bit-identical results |
 | Assignment | Fixed experiment and unit ids | Stable arm; allocation within ±1% over 100,000 synthetic ids; no unit in two experiments of one layer |
+
+## 15. Implemented in Phase 3
+
+Code: `src/lib/statistics/beta.ts` (methods), `src/lib/intelligence/stages.ts` (stages), `estimates.ts` (per-stage estimates), `scoring.ts` (score and expected value). The database stores the results and checks them (`supabase/migrations/20261211001000_opportunities.sql`).
+
+### 15.1 Methods
+
+- **Wilson interval** (§5.1), **Beta CDF** (continued fraction, modified Lentz), **Beta quantile** (safeguarded Newton with bisection, tolerance 1e-10), **posterior** (§5.2) and **shrinkage prior** (§5.3).
+- **Known-answer tests:** the Wilson, Beta quantile and Posterior rows of §14 pass, plus closed-form and binomial-sum oracles (`tests/unit/statistics.test.ts`).
+- **Low evidence:** `n < 30` or a 95% interval wider than 0.20.
+- **Display:** `formatEstimate` gives "67% (16–99%), n = 1, low evidence". A single success is never shown as 100%.
+
+### 15.2 Separated stage probabilities (spec §8)
+
+Each stage is a conditional probability with its own unit. None is combined with another except along the documented chain in §6.1.
+
+| Stage | Condition | Unit | Outcome data from |
+| --- | --- | --- | --- |
+| `suitable_prospect` | Qualified, among assessed opportunities a person decided on | Business | **Phase 3** |
+| `email_delivery` | Delivered, given sent | Message | Phase 4 |
+| `reply` | Replied, given delivered | Business | Phase 4 |
+| `positive_reply` | Positive, given a reply | Business | Phase 4 |
+| `agreement` | Agreement, given a positive reply | Business | Phase 5 |
+| `dispute_success` | Removal verified, given a submitted eligible case | Review case | Phase 6 |
+| `payment` | Paid, given a verified success | Invoice | Phase 7 |
+| `flag_confirmation` | A person confirmed a potential violation the assessor flagged | Review assessment | **Phase 3** |
+
+**Phase 3 outcomes** (`statistics_outcome_counts`):
+- `suitable_prospect`:
+  - success: qualified;
+  - failure: disqualified by a person, except as a duplicate;
+  - pending: identified or assessed.
+- `flag_confirmation`, over assessments the assessor flagged as potentially eligible:
+  - success: a person confirmed a potential violation;
+  - failure: corrected to anything else;
+  - pending: not yet verified.
+
+Stages without a data source yet are stored with `data_status = 'no_data_source'` and zero counts. Their estimate is the configured prior, and the UI labels it as an assumption.
+
+**Synthetic data:**
+- A live organisation's estimates never count synthetic outcomes.
+- In simulation every outcome is synthetic, so the estimates are computed from them and labelled synthetic.
+
+### 15.3 Estimates per segment
+
+- **Segments:** the organisation, each industry and each state, for every stage of the active scoring model version.
+- **Organisation prior:** the stage's configured `Beta(α₀, β₀)`.
+- **Segment prior:** the shrinkage prior of §5.3, with the stage's configured prior in place of Laplace's `+1/+2`:
+
+```
+μ  = (α₀ + s_G − s_g) / (α₀ + β₀ + n_G − n_g)        (organisation rate without g)
+α  = m μ,   β = m (1 − μ),   m = shrinkage_strength (default 20)
+```
+
+With `Beta(1, 1)` this is exactly §5.3.
+
+**Stored values:**
+- Each row holds the prior, its source (`configured` or `shrinkage`), successes, failures, pending, the posterior, the 95% interval and the low-evidence flag, all to 6 decimal places.
+- The database rejects any row whose posterior does not follow from its prior and counts (`α = α₀ + s`, `β = β₀ + f`, mean `= α/(α+β)`, tolerance 1e-5).
+
+**When estimates are recomputed:**
+- every hour;
+- when staff ask;
+- when a model version is activated.
+
+A material change (any posterior mean moving by more than 0.005, or the set of rows changing) queues a rescore of every open opportunity, in batches of 200.
+
+### 15.4 Opportunity score and expected value
+
+**Estimates used:** per stage, the business's industry estimate if one exists, otherwise the organisation's, otherwise the prior (flag `prior_only`).
+
+**Expected cases:**
+```
+E[cases] = confirmed + flagged_unverified × P(flag_confirmation)
+```
+- Only retrieved, assessed reviews count.
+- A provider's sample is never scaled up to the listing's review count (spec §7).
+
+**Expected value** (§6.1, §6.2). Every amount is in integer micros, rounded once per term:
+```
+P(agreement)  = P(delivery) × P(reply) × P(positive) × P(agreement)
+E[revenue]    = P(agreement) × E[cases] × P(dispute_success) × P(payment) × price_per_case_cents × 10 000
+E[acquisition]= costs to date for this business + E[#messages] × c_email + c_contact
+E[negotiation]= P(delivery)·P(reply)·P(positive) × (c_ai + support_minutes × labour_rate/60)
+E[delivery]   = P(agreement) × E[cases] × (assessment + reporting minutes) × labour_rate/60
+E[monitoring] = P(agreement) × E[cases] × checks_per_case × c_check
+E[collection] = P(agreement) × (1 − (1 − P(success))^E[cases]) × (c_processing + reminders × c_email)
+E[contribution] = E[revenue] − Σ costs
+```
+
+**Collection** is charged once per business: one invoice, raised when at least one case succeeds. `P(suitable_prospect)` is never multiplied into the value; it feeds the "historical conversion" component only.
+
+**Score** (0–100): the weighted mean of ten components, each clamped to 0–100. Weights are configurable per model version.
+
+| Component | Formula |
+| --- | --- |
+| Industry suitability | Configured per industry, else the default |
+| Business size | `100 × ln(1 + reviews) / ln(1 + size_reviews)` |
+| Contact details on record | 50 for a phone, 50 for a website (not consent) |
+| Reputation indicators | `70 × min(1, negative_share / 0.3) + 30 × min(1, recent_negative / 3)` |
+| Potential legitimate cases | `100 × E[cases] / full_cases` |
+| Expected service revenue | `100 × E[revenue] / full_revenue` |
+| Acquisition cost | `100 − 100 × E[acquisition] / zero_acquisition` |
+| Operational cost | `100 − 100 × (other costs) / zero_operational` |
+| Historical conversion | `100 × P(suitable_prospect)` |
+| Expected contribution | `100 × E[contribution] / full_contribution`, 0 if not positive |
+
+**Flags:**
+- `sample_only`: the reviews are a provider sample;
+- `no_reviews`;
+- `prior_only`: some stage has no observations;
+- `low_evidence`;
+- `unverified_cases`: flags a person has not verified.
+
+**What the database checks:**
+- `expected_contribution = expected_revenue − Σ costs` exactly;
+- components and score are whole numbers from 0 to 100;
+- flags are known values.
+
+Every score is stored with its model version and scorer version (`1.0.0`).
+
+**Compliance is not part of the score.** A business is eligible only when a person has confirmed a potential violation, and the database refuses to qualify an ineligible one whatever its score (`BUSINESS_RULES.md` §2.11).
+
+### 15.5 Limitations
+
+- Until Phases 4–7 record outcomes, six of the eight stages are assumptions. Expected values are planning estimates for ranking, not forecasts.
+- `P(flag_confirmation)` treats flags as exchangeable across classifications. A per-classification rate waits for enough verified data.
+- The planning price is an assumption stored in the model version. It is never a quoted price or term; prices are set in Phase 5 by pricing rules, never by scoring or AI.
+

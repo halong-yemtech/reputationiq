@@ -157,8 +157,120 @@ Rules for branches, commit messages, pull requests and identity are in `docs/GIT
   - the GitHub branch ruleset and merge settings (`GIT_WORKFLOW.md` §7);
   - moving the push token out of the remote URL (§8).
 
-## Next: Phase 3 (review intelligence)
+## Phase 3: Review intelligence ✅ (code complete, simulation only; see "Not yet verified")
 
-1. Review retrieval and monitoring through the provider gate, stored under licence rules apart from CRM records, with observations ("returned" / "not returned") rather than removal assumptions.
-2. Policy-based review assessment against Google's published content policies, with evidence and human confirmation. A low rating or negative sentiment is never grounds for a report.
-3. Opportunities and qualification, scoring and probability estimates with the known-answer tests in `STATISTICAL_MODELS.md`.
+Work is on branch `feat/review-intelligence`, not yet committed.
+
+### Delivered
+
+**Database (2 migrations, 10 new tables, 60 in total, all with RLS)**
+- **Review intelligence** (`20261211000900_review_intelligence.sql`):
+  - Permissions `reviews.read`, `reviews.analyse`, `reviews.verify`, and settings `review_analysis.*` (page limit; automatic analysis after discovery, off by default).
+  - **Retrieval through the provider gate**, with the intended use `analysis`, one page per job:
+    - The licence (analysis permitted, storage, retention) is checked at request time and again before every page.
+    - A retrieval is `complete` only when the provider says so and every page was read. Otherwise it is a `sample`, labelled as one and never extrapolated.
+    - Reviews are stored apart from CRM records until the licence's retention ends. A changed text is re-assessed, with the earlier assessment kept as history.
+    - Observations are `returned`, or `not_returned` for reviews a complete retrieval did not return. **A review that is not returned is never treated as removed.**
+  - **Assessments:**
+    - immutable and versioned (assessor key and version, input hash);
+    - validated again in SQL: strict fields, eligibility tied to the classification, evidence spans inside the text;
+    - human verification (confirm, or correct with a note) under a state machine, audited, with an event.
+  - **Per-business indicators** (aggregates only), refreshed on every path that changes reviews.
+  - **Merges and retention:** merges move reviews. Retention purges reviews with their assessments and recomputes indicators.
+- **Opportunities and statistics** (`20261211001000_opportunities.sql`):
+  - Permissions `opportunities.read`/`.manage`, `scoring.manage` (sensitive) and `analytics.read`.
+  - **Versioned scoring models:** drafts only change; one active version, seeded per organisation; validated identically in SQL and Zod.
+  - **Probability estimates** per stage and segment, with a Beta-Binomial conjugacy check on write.
+  - **Opportunities** with **compliance kept separate from scoring:**
+    - eligible only when a person has confirmed a potential violation;
+    - a check constraint makes `qualified` impossible otherwise, so no score or automation can qualify an ineligible business;
+    - a lead that loses eligibility drops back, with an exception for staff.
+  - **Score history and notes:** append-only. Leads carry an owner, a next action and a due date.
+- **Engine additions:**
+  - 11 event types and 5 job handlers (`review.fetch_page`, `review.assess`, `opportunity.score`, `opportunity.rescore_sweep`, `statistics.refresh_estimates`);
+  - 2 cron jobs (`riq-review-scheduler` every minute, `riq-intelligence-hourly`);
+  - 4 state machines (`review_retrieval`, `review_verification`, `scoring_model`, `opportunity`);
+  - 16 new user RPCs (46 in total) and 10 new service RPCs, each checking permission or lease, auditing and publishing.
+
+**Logic in TypeScript** (`src/lib/statistics/`, `src/lib/intelligence/`)
+- **Statistics:** Wilson interval, Beta CDF and quantile (Lentz continued fraction, safeguarded Newton), posterior, leave-one-out shrinkage prior, and the low-evidence rule. "67% (16–99%), n = 1, low evidence", never 100% from one trial.
+- **The 14 classifications of §7**, with policy area, eligibility, evidence and required verification:
+  - genuine complaints, low ratings and reviews with too little to assess are never grounds for a dispute;
+  - legal issues go to legal review, not to a policy report.
+- **The `rules` assessor 1.0.0:** deterministic. It records evidence spans (code points) and reasons, its output is validated with Zod, and review text is treated as data (instructions in it are ignored).
+- **Eight separated stage probabilities**, each with its own unit and condition. Only the documented funnel chain is multiplied, and stages without outcome data yet are labelled as prior-only assumptions.
+- **Opportunity scoring:**
+  - ten configurable components, and expected value in integer micros with costs weighted by stage;
+  - collection is charged once per business;
+  - expected cases count only retrieved, assessed reviews; a sample is never scaled up;
+  - flags for sample, prior-only, low evidence and unverified cases.
+- **Mock provider reviews:** scenario templates (one or more per classification, labelled "[Synthetic review]"), up to 40 per listing, with `partial` completeness beyond that.
+
+**Application (7 new routes, plus a card on the business page)**
+- **Review Assessments** (`/reviews/assessments`): filterable, keyset-paged current assessments, with evidence highlighted and verification.
+- **Review Analysis Queue** (`/reviews/queue`): flags awaiting a person, recent retrievals (complete or sample, cost) and "Analyse businesses" in bulk.
+- **Business page:** a review-intelligence card with the dataset label, star distribution, flagged/confirmed counts, stored reviews with assessments, "Analyse reviews" and verification.
+- **Potential Opportunities** (`/opportunities`) and **Leads** (`/leads`), sorted by score, value, recency or due date.
+- **Opportunity detail:** compliance (separate from the score), score breakdown (components with weights, stage probabilities used, expected economics), potential cases with verification, the lead editor, append-only notes, score history, and qualify, disqualify, reopen and rescore actions.
+- **Scoring Models** (`/opportunities/scoring`): versions, the active weights and assumptions, a draft editor (money entered in dollars, stored as cents or micros) and activation with a reason.
+- **Probability Models** (`/analytics/probabilities`): estimates per stage with 95% credible intervals, n, pending, the prior, and segments with observed outcomes; manual refresh.
+- The five Phase 3 navigation items are enabled.
+
+**Documentation:**
+- `STATISTICAL_MODELS.md` §15 is new (what is implemented, the formulas, the limitations).
+- Phase 3 sections were added to `BUSINESS_RULES` (§2.10–2.14 and the state machines), `AUTOMATION_RULES` (§10, events and cron), `DATABASE_SCHEMA`, `COMPLIANCE` (§5, §6, §9, §10, §10a), `SECURITY`, `TESTING`, `FINANCIAL_LOGIC` (§7.2), `PROVIDER_INTERFACE`, `ARCHITECTURE` and the README.
+- Spec §35's "statistical models and model versions" map to `scoring_model_versions` and `probability_estimates` for now.
+
+### Found and fixed while testing
+
+- `update_lead` appended to a `text[]` with an untyped literal (`v_changed || 'owner_id'`), which Postgres reads as an array literal. Every lead update failed; it now uses `array_append`.
+- `opportunity.identified` was keyed by business. A re-created opportunity hit `RQ003` and dead-lettered its scoring job. The event is now keyed by opportunity.
+- An invalid assessment-list cursor raised a raw cast error. It now returns the staff-facing `22023`.
+- **Insufficient information** (rating only, or a few words) was `needs_review`. Such a review made its business an opportunity and filled the verification queue, which in effect treated a low rating as grounds. It is now `not_eligible`, because nothing in it can be confirmed. A person can still correct it later, for example from the business's records.
+- Synthetic outcomes are now excluded from a **live** organisation's estimates (`STATISTICAL_MODELS.md` §1.6). In simulation they are used and labelled.
+
+### Verified (2026-12-11)
+
+| Check | Result |
+| --- | --- |
+| `pnpm typecheck` | ✅ clean |
+| `pnpm lint` | ✅ clean |
+| `pnpm test`: 41 files, 471 tests | ✅ all pass (unit 17 files / 215 tests, components 9 / 28, db 15 / 228; about 2 minutes) |
+| `pnpm build` (by the e2e web server) | ✅ all 7 new routes compiled |
+| `pnpm test:e2e`: 9 Playwright tests against a production build | ✅ all pass (signed-out redirects for every new route included) |
+
+**New database suites** (real handlers, mock provider, PGlite):
+- `review-intelligence.test.ts`, 13 tests;
+- `opportunities.test.ts`, 13 tests;
+- `read-models-intelligence.test.ts`, 5 tests;
+- `parity` gained classification, stage, component and scoring-config parity (20 accept/reject cases);
+- `event-contracts` now drives all 11 new events.
+
+Coverage is listed in `docs/TESTING.md` §2.
+
+**Measured performance** (PGlite harness, single process, not production; `docs/TESTING.md` §5):
+- Setup: 27 synthetic businesses analysed in bulk.
+- Result: 99 pages, 978 reviews fetched, stored and assessed, and 20 opportunities scored.
+- Time: 5.4–5.5 s over two runs (about 18 pages/s, 180 reviews/s). A statistics refresh plus rescoring 20 opportunities took 0.33–0.37 s.
+- What this means: provider latency is excluded, and the figures say nothing about Supabase capacity.
+
+### Not yet verified
+
+- **The hosted Supabase project.** The two new migrations have **not** been applied to it. Apply them with `supabase db push --remote` after a `--dry-run` preview, with the owner's go-ahead.
+- **Authenticated pages in a browser.** They have been compiled and type-checked, and their queries contract-tested on PGlite. None has been rendered against real data in a browser.
+- **Any live provider.** None is selected. Review retrieval has only run against the mock. A real review provider's licence must be reviewed for storage, analysis, display and training rights before use (`COMPLIANCE.md` §11.3).
+
+### Known limitations and decisions
+
+- **The assessor is keyword rules**, deterministic and versioned. It is meant to triage for a person, not to decide: precision on real reviews is unmeasured, and every flag needs human confirmation before it counts. An AI or ML assessor can be added behind the same `ReviewAssessor` interface and SQL validation, subject to the data-use terms.
+- **Six of the eight stage probabilities are assumptions until Phases 4–7 record outcomes.** Expected values are planning figures for ranking. `P(flag_confirmation)` is pooled across classifications.
+- **The planning price per case** lives in the scoring model as an assumption. It is never a quoted price or term.
+- **Budgets:** review retrievals are limited by the provider's day and month budgets and the page limit. There is no per-retrieval or per-opportunity budget yet.
+- **Monitoring** (re-checking a review's status after a report) is Phase 6.
+- **Compliance wording:** the interface says "potential violation" and never "fake", "illegal" or "removable". Customer-facing wording waits for Phase 4–5 templates and legal review.
+
+## Next: Phase 4 (outreach)
+
+1. Contacts with provenance, and marketing eligibility that fails closed. Public availability is not consent, and missing or uncertain consent blocks sending. Suppression on unsubscribe, bounce and complaint.
+2. Versioned, approved templates; campaigns and sequences with administrator approval for the first activation; idempotent sending through a sandbox email adapter only.
+3. Inbound webhooks with signature verification, threading, a unified inbox and manual takeover. Inbound content is data, never instructions.

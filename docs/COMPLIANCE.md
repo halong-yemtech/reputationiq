@@ -64,6 +64,19 @@ The company should confirm whether it is an APP entity (the turnover threshold, 
 - If a supported and authorised reporting integration becomes available, it can be added through a provider adapter **only after compliance verification**.
 - Google data obtained through third-party providers is subject to those providers' terms and Google's terms. See §6.
 
+**Implemented in Phase 3 (assessment only; nothing is reported):**
+- **The classifications:**
+  - 14 classifications, with the published policy area each relates to (`src/lib/intelligence/classification.ts`, our reading for legal review).
+  - Genuine complaints, negative sentiment, low ratings and "insufficient information" are always `not_eligible`. Potential legal issues are `needs_review`, for legal review or the business's records.
+- **The assessor and its records:**
+  - The assessor is deterministic and versioned. It records its evidence (character offsets into the review) and reasons.
+  - Its output is immutable. A person confirms or corrects it, with a note for corrections, and every decision is audited.
+- **Eligibility:**
+  - A business is compliance-eligible only when a person has confirmed a potential policy violation. Assessor flags, scores and expected values never make it eligible.
+  - The database enforces this with a check constraint and by re-checking at qualification.
+- **What staff see:** no review is described as fake, illegal or removable. Staff see "potential violation", the classification, and whether a person has verified it. Customer-facing wording waits for Phase 4–5 templates and legal review.
+- **Review text is untrusted data.** The assessor ignores instructions in it (tested), and the interface renders it as text.
+
 ## 6. Data provider licences
 
 A provider subscription does not by itself grant rights to collect, store, analyse or reuse Google review content (`PROVIDER_INTERFACE.md` §1, §7):
@@ -79,6 +92,18 @@ A provider subscription does not by itself grant rights to collect, store, analy
 - Provider place IDs are stored only when the provider configuration allows it (`store_place_ids`).
 - The provider form warns that model training may be ticked only when the provider's terms explicitly allow it. No training pipeline exists.
 - No review content is stored in Phase 2. The mock models reviews that a provider stops returning as `not_returned`, never as removed.
+
+**Implemented in Phase 3** (`BUSINESS_RULES.md` §2.10):
+- **Licence checks:**
+  - Review retrieval uses the intended use `analysis`. A request is refused unless the review capability lists `analysis`, allows storage and sets a retention period.
+  - The licence is checked again before every page, so a withdrawn licence stops a retrieval and nothing more is stored.
+- **Storage and retention:** reviews are stored in `review_cache`, apart from CRM records, with the permitted uses and `retain_until`. The daily maintenance job deletes expired reviews together with their assessments and observations.
+- **Samples:**
+  - A retrieval is `complete` only when the provider says so and every page was read; anything less is a `sample`.
+  - Sample figures are labelled and never scaled up to the listing's reported review count.
+  - A sample says nothing about reviews it did not include.
+- **Removals:** a stored review a complete retrieval did not return is recorded as `not_returned`. It is never treated as removed. Removal verification is a Phase 6 process with its own evidence.
+- **No training:** the assessor is rules, not a trained model. No review content is used to train anything.
 
 ## 7. AI use
 
@@ -108,6 +133,7 @@ Intended production regions: Supabase `ap-southeast-2` (Sydney) and Vercel funct
 | Consent evidence and unsubscribe records | While marketing continues, plus 5 years | Proposed |
 | Email bodies and conversations not linked to an agreement | 2 years after the conversation closes | Proposed |
 | External provider data (snapshots) | Per licence (`retain_until`); never stored when the licence does not allow storage | **Implemented** (Phase 2) |
+| Review content, its assessments and observations | Per licence (`retain_until`); never stored when the licence does not allow storage and analysis | **Implemented** (Phase 3) |
 | Provider request log (no content, only outcome, timing and cost) | 180 days; costs remain in the cost ledger | **Implemented** (Phase 2) |
 
 Purges run as bounded background jobs and are audited by count, not by content.
@@ -133,8 +159,14 @@ Purges run as bounded background jobs and are audited by count, not by content.
 | Unknown provider kind, or live mode with no live adapter installed | No call; the job fails permanently | Implemented (Phase 2) |
 | Custom endpoint host not on the owner-approved list, or local, internal or reserved | Approval refused; the request guard refuses the connection | Implemented (Phase 2; the guard is ready for the first live adapter) |
 | Licence storage terms missing | Nothing stored beyond the CRM record | Implemented (Phase 2) |
+| Review licence does not permit analysis or storage, or is withdrawn mid-retrieval | No retrieval, or the retrieval fails and stores nothing further | Implemented (Phase 3) |
+| No human-confirmed potential violation | Opportunity not compliance-eligible; qualification refused whatever the score (check constraint) | Implemented (Phase 3) |
+| A qualified lead's eligibility lost | Back to assessed in the same transaction, exception raised | Implemented (Phase 3) |
+| Assessor output malformed (unknown field, eligibility not following the classification, evidence outside the text) | Rejected by the database (`22023`) | Implemented (Phase 3) |
+| Review not returned by a complete retrieval | Recorded as `not_returned`, never as removed | Implemented (Phase 3) |
+| Synthetic outcomes in a live organisation | Excluded from probability estimates | Implemented (Phase 3) |
 
-## 10a. Synthetic data (Phase 2)
+## 10a. Synthetic data (Phase 2 and 3)
 
 All Phase 2 data comes from the seeded mock provider. Every record it produces is flagged `is_synthetic` (businesses, snapshots, provider requests, costs, events, campaigns and runs) and labelled **Synthetic** in the interface. The mock's businesses are fictitious:
 - names are composed from word lists;
@@ -144,6 +176,11 @@ All Phase 2 data comes from the seeded mock provider. Every record it produces i
 - contact details the mock returns carry `consent: "unknown"`, which is ineligible for sending (§2). Phase 2 stores no contacts.
 
 A check constraint ties `kind = 'mock'` to `is_synthetic` on provider configurations, so the mock provider can never produce records marked as real.
+
+**Phase 3:**
+- The mock's reviews are written for test scenarios, one per classification. Each text starts with "[Synthetic review]" and is flagged `is_synthetic`.
+- Assessments, opportunities, scores and estimates computed from them are flagged and labelled too.
+- A live organisation's estimates never count synthetic outcomes.
 
 ## 11. Launch gates (require explicit owner approval)
 

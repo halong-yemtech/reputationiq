@@ -155,6 +155,10 @@ Custom base URLs come from an admin form and are treated as untrusted:
 - **Place IDs** are stored as identifiers only when the configuration's `store_place_ids` is true.
 - **No training on Google-sourced content** unless the provider's terms explicitly permit it. `ml_training` is never a default permitted use, and the form warns when it is ticked.
 - **Usage log retention:** `provider_requests` rows are deleted after 180 days.
+- **Reviews (Phase 3).** `get_business_reviews` is called with the intended use `analysis`. Before a retrieval starts and again before every page, the database requires that the capability lists `analysis`, has `may_store` and has a retention period.
+  - Reviews go to `review_cache`, apart from CRM records, with `permitted_uses` and `retain_until` from the capability, and are purged with their assessments when retention ends.
+  - A page's `completeness` must be `complete` or `partial`. A retrieval is `complete` only if every page said `complete` and the last page had no next token. Otherwise it is a `sample` and is labelled as one.
+  - Reviews a complete retrieval did not return are recorded as `not_returned`, never as removed.
 
 ## 8. Health, usage and cost monitoring
 
@@ -170,6 +174,11 @@ Not yet built: reconciling a provider's self-reported usage (`getProviderUsage`)
 - **Realistic quirks.** Paging with opaque tokens bound to the search, an occasional repeated result at a page boundary, duplicate listings across pages (formatting variants that match deterministically, and near-duplicates that go to the review queue), detail drift between calls, and reviews that are temporarily not returned.
 - **Fault injection (per provider configuration):** failure rate, rate-limit rate (429 with `Retry-After` 30 s), latency, and a downtime switch. Faults are deterministic per attempt, so retries can succeed.
 - **Contacts** always carry `consent: "unknown"`.
+- **Reviews.**
+  - Up to 40 per listing (`MOCK_REVIEW_CAP`), 10 per page. A listing with more is returned as `partial`, so the sample path is exercised.
+  - Texts come from scenario templates, one or more per classification (`src/lib/providers/mock/reviews.ts`), so the assessor can be tested against known answers.
+  - Rating-only reviews are included.
+  - `missing_review_rate` (default 0.02) makes reviews temporarily not returned.
 
 ## 10. Adding a real provider (checklist)
 
