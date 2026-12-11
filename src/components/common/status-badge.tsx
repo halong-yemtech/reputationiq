@@ -134,6 +134,18 @@ const STATUS_TONES: Record<string, Tone> = {
   chargeable: "ok",
   invoiced: "info",
   void: "neutral",
+  issued: "info",
+  partially_paid: "warning",
+  paid: "ok",
+  overdue: "critical",
+  disputed: "warning",
+  written_off: "neutral",
+  imported: "neutral",
+  matched: "info",
+  unmatched: "warning",
+  exception: "critical",
+  reconciled: "ok",
+  proposed: "warning",
 };
 
 export function toneForStatus(status: string): Tone {

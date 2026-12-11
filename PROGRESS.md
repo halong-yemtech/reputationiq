@@ -370,9 +370,7 @@ Work was on branch `feat/p5-negotiation`.
 - When the model refuses or returns invalid output, the proposal is recorded as an escalation for a person, never retried in a loop.
 - AI cost is an estimate (list prices converted to AUD) and is marked as such in the cost ledger.
 
-## Phase 6: Review case management ✅ (code complete, simulation only; see "Not yet verified")
-
-Work is on branch `feat/p6-review-cases`.
+## Phase 6: Review case management ✅ (code complete, simulation only; merged to `main` in PR #4)
 
 ### Delivered
 
@@ -410,6 +408,51 @@ Work is on branch `feat/p6-review-cases`.
 - A removal-verified case stays open (monitored for reappearance) until it is paid; closing it as successful is part of invoicing (Phase 7).
 - Staff "check now" is limited to once an hour per case.
 
-## Next: Phase 7 (finance)
+## Phase 7: Finance ✅ (code complete, simulation only; see "Not yet verified")
 
-1. Invoices from chargeable outcomes with GST, restricted banking settings (maker-checker with MFA), bank-transaction reconciliation (never from email), payment reminders, and closing cases as successful when paid.
+Work is on branch `feat/p7-finance`.
+
+### Delivered
+
+**Database** (`20261211001700_finance.sql`, 8 new tables, 97 in total, all with RLS):
+- **Bank details** (`banking_details`): versioned and immutable. A change is proposed and approved by two different owners or admins, both in an MFA session (`aal2` from the JWT); cancelling needs no MFA. Approved details take effect after `billing.bank_change_delay_hours` (default 24). Audit entries mask the account to its last 3 digits. No AI, template or inbound path can propose a change.
+- **Invoices** (`invoices`, `invoice_lines`, `invoice_counters`): verified removals are added to the agreement's draft by the `invoice.create_for_outcomes` handler (or by staff from the agreement page), respecting the billing terms. Issuing allocates a gap-free number (`INV-000001`) and a payment reference with ISO 7064 check digits, freezes the active bank details onto the invoice, and queues the payment request in the client's conversation from the latest approved `payment_request` template. The invoice becomes `sent` only when the email is sent. Issued invoices are immutable apart from status. An outcome is on at most one unreleased invoice line; cancelling releases it.
+- **Payments** (`bank_imports`, `bank_transactions`, `payment_allocations`): CSV statements (≤ 2,000 rows) de-duplicated per line; the `payments.reconcile` job matches by payment reference first, sends overpayments, duplicates and ambiguous matches to exceptions, treats negative lines against a referenced invoice as refunds, and only proposes payer-and-amount matches for a person to confirm (unless `billing.auto_match_by_name` is on). Manual payments need a statement-line reference; an email is never evidence.
+- **Reminders** (`invoice_reminders`, `billing.send_reminder` handler): before due, overdue and escalation on `billing.reminder_schedule`, from the approved `payment_reminder` template; never while disputed, paused or under an arrangement; gated by `payment_reminders`. Escalation raises an exception.
+- **Closing the loop:** a paid invoice closes its cases as successful; an agreement with every case closed and every invoice settled completes and publishes `transaction.closed`.
+- `riq-billing-hourly` activates approved bank details, auto-issues drafts (`billing.auto_issue`; skipping reappeared outcomes), marks overdue invoices and queues reminders.
+- Email rendering fills invoice and bank variables only from the invoice's frozen snapshot.
+- 8 permissions, 6 settings, 3 state machines, 9 event types, 3 handlers, 1 cron job, 11 user RPCs and 3 service RPCs.
+
+**Pages:** Invoices (views by status), the invoice page (lines, amounts, frozen bank details, payments, reminders, emails, actions with reasons, PDF), Bank Transfers (statement import with preview, manual payment, transactions, imports), Reconciliation (proposals, allocate, settle, dismiss), Accounts Receivable (aging and by client), Expenses (cost ledger by category, provider and day) and Banking Settings (TOTP enrolment and verification through Supabase Auth, proposals, maker-checker decisions, history). Agreements list their invoices.
+
+**Invoice PDF:** generated on demand by a small built-in PDF writer (standard Helvetica, A4, wrapping and page breaks; "DRAFT" and "SYNTHETIC" labels).
+
+### Checked (2026-12-11)
+
+| Check | Result |
+| --- | --- |
+| `pnpm typecheck` | ✅ clean |
+| `pnpm lint` | ✅ clean |
+| All 17 migrations applied to an in-memory database | ✅ (97 tables) |
+| Event contracts (the Phase 6 lifecycle continued: draft invoice, MFA maker-checker bank details, issue and send, reminders, statement import, reconciliation to paid, agreement completion), parity, security posture | ✅ 115 passed |
+| Unit and component tests | ✅ 269 passed |
+| Invoice PDF opened and rendered with poppler (4-page sample) | ✅ |
+
+### Not yet verified
+
+- **Tests:** no dedicated Phase 7 tests yet (each reconciliation case, refund reversal, reminder stop conditions, same-person approval and `aal1` refusals, CSV parser formats, read-model contracts).
+- **The hosted Supabase project:** this migration is not applied, and MFA (TOTP) must be enabled in Supabase Auth before bank details can be changed.
+- **Tax and legal review:** invoice wording, GST treatment and ATO tax invoice requirements must be confirmed by an accountant before production.
+
+### Known limitations and decisions
+
+- Payment requests are replies in the client's negotiation conversation, so an invoice needs one (and an approved template); otherwise it stays `issued` with an exception. They carry the commercial footer that replies get.
+- PDFs are rendered on demand from the stored record, not stored.
+- A removal-verified case is monitored until its invoice is paid; once closed as successful, monitoring stops.
+- Bank detail changes are not yet emailed to owners and admins; they appear in the audit log and activity feed.
+- No credit notes: a wrong invoice is disputed, cancelled and reissued.
+
+## Next: Phase 8 (analytics)
+
+1. Bayesian probability models, cohorts, survival (Kaplan–Meier), A/B tests, Monte Carlo, forecasting, profitability and the executive dashboard (specification §24–33).

@@ -8,10 +8,12 @@ import { StatusBadge, humanise, toneForStatus } from "@/components/common/status
 import { SyntheticBadge } from "@/components/common/synthetic-badge";
 import { AuthorityActions, TerminateAgreementButton } from "@/components/commercial/agreement-actions";
 import { SendAgreementButton } from "@/components/commercial/negotiation-actions";
+import { CreateInvoiceButton } from "@/components/finance/invoice-actions";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatAud } from "@/lib/commercial/pricing";
-import { agreementContentSchema, fetchAgreement, fetchProfileNames, QueryError, type AgreementDetail } from "@/lib/data/queries";
+import { agreementContentSchema, fetchAgreement, fetchAgreementInvoices, fetchProfileNames, QueryError, type AgreementDetail } from "@/lib/data/queries";
+import { formatAudCents } from "@/lib/money";
 import { createClient } from "@/lib/supabase/server";
 import { bpsToPercent, isUuid } from "@/lib/validation/schemas";
 import { can, requireOrganisation } from "@/server/auth/session";
@@ -37,7 +39,10 @@ export default async function AgreementPage(props: PageProps<"/agreements/[agree
   if (!d) notFound();
   const a = d.agreement;
   const content = agreementContentSchema.safeParse(a.content).data;
-  const names = await fetchProfileNames(await createClient(), [a.authority_verified_by, a.created_by].filter((x): x is string => Boolean(x)));
+  const client = await createClient();
+  const names = await fetchProfileNames(client, [a.authority_verified_by, a.created_by].filter((x): x is string => Boolean(x)));
+  const canInvoices = can(org, "invoices.read");
+  const invoices = canInvoices ? await fetchAgreementInvoices(client, a.id) : [];
   const canManage = can(org, "agreements.manage");
   const open = ["draft", "sent", "accepted", "active"].includes(a.status);
 
@@ -136,6 +141,29 @@ export default async function AgreementPage(props: PageProps<"/agreements/[agree
               ))}
             </CardContent>
           </Card>
+          {canInvoices ? (
+            <Card>
+              <CardHeader>
+                <CardTitle>Invoices</CardTitle>
+                <CardDescription>Drafted automatically when a removal is verified.</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-2 text-sm">
+                {invoices.length === 0 ? <p className="text-foreground-light">None yet.</p> : null}
+                {invoices.map((i) => (
+                  <div key={i.id} className="flex items-center justify-between gap-2">
+                    <Link href={`/invoices/${i.id}`} className="text-brand-link hover:underline">
+                      {i.number_label ?? "Draft"}
+                    </Link>
+                    <span className="flex items-center gap-2">
+                      <span className="tabular-nums">{formatAudCents(i.total_cents)}</span>
+                      <StatusBadge tone={toneForStatus(i.status)}>{humanise(i.status)}</StatusBadge>
+                    </span>
+                  </div>
+                ))}
+                {can(org, "invoices.manage") && ["active", "completed"].includes(a.status) ? <CreateInvoiceButton agreementId={a.id} /> : null}
+              </CardContent>
+            </Card>
+          ) : null}
           <Card>
             <CardHeader>
               <CardTitle>Record</CardTitle>

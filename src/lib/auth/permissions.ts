@@ -56,6 +56,14 @@ export const PERMISSIONS = [
   "cases.manage",
   "cases.verify",
   "cases.approve",
+  "invoices.read",
+  "invoices.manage",
+  "invoices.cancel",
+  "invoices.write_off",
+  "payments.read",
+  "payments.import",
+  "payments.confirm",
+  "banking.manage",
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -87,7 +95,7 @@ export const ROLE_PERMISSIONS: Record<RoleKey, readonly Permission[]> = {
     "inbox.read", "inbox.reply", "inbox.resume_automation",
     "pricing.read", "negotiations.read", "negotiations.manage",
     "agreements.read", "agreements.manage", "agreements.verify",
-    "cases.read", "cases.manage", "cases.verify", "cases.approve",
+    "cases.read", "cases.manage", "cases.verify", "cases.approve", "invoices.read",
   ],
   finance: [
     "members.read", "automation.read", "automation.pause", "events.read",
@@ -95,6 +103,7 @@ export const ROLE_PERMISSIONS: Record<RoleKey, readonly Permission[]> = {
     "opportunities.read", "analytics.read",
     "contacts.read", "campaigns.read", "inbox.read",
     "pricing.read", "negotiations.read", "agreements.read", "cases.read",
+    "invoices.read", "invoices.manage", "invoices.cancel", "payments.read", "payments.import", "payments.confirm",
   ],
   sales: [
     "members.read", "automation.read", "automation.pause", "events.read", "exceptions.read",
@@ -110,7 +119,7 @@ export const ROLE_PERMISSIONS: Record<RoleKey, readonly Permission[]> = {
     "members.read", "automation.read", "events.read", "exceptions.read", "costs.read",
     "businesses.read", "discovery.read", "reviews.read", "opportunities.read", "analytics.read",
     "templates.read", "campaigns.read",
-    "pricing.read", "negotiations.read", "cases.read",
+    "pricing.read", "negotiations.read", "cases.read", "invoices.read", "payments.read",
   ],
   viewer: ["members.read", "events.read", "businesses.read"],
 };

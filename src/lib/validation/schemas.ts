@@ -5,6 +5,7 @@ import { INDUSTRY_KEYS, STATE_CODES } from "@/lib/discovery/reference";
 import { CLASSIFICATIONS } from "@/lib/intelligence/classification";
 import { scoringConfigSchema } from "@/lib/intelligence/scoring";
 import { audToCents, audToMicros } from "@/lib/money";
+import { isValidAbn } from "@/lib/identity/abn";
 import type { PricingConfig } from "@/lib/commercial/pricing";
 
 /**
@@ -963,4 +964,75 @@ export const recordCaseDecisionSchema = z.object({
 export const verifyCaseRemovalSchema = z.object({
   caseId: z.uuid(),
   note: z.string().trim().min(10, "Describe what you checked.").max(1000),
+});
+
+// ---------------------------------------------------------------------------
+// Phase 7: banking, invoices and payments
+// ---------------------------------------------------------------------------
+const digits = (v: string) => v.replace(/\D/g, "");
+
+export const bankingProposalSchema = z.object({
+  bankName: z.string().trim().min(2, "Enter the bank's name.").max(120),
+  accountName: z.string().trim().min(2, "Enter the account name.").max(200),
+  bsb: z.string().trim().refine((v) => /^\d{6}$/.test(digits(v)), "A BSB is six digits."),
+  accountNumber: z.string().trim().refine((v) => /^\d{5,10}$/.test(digits(v)), "An account number is 5 to 10 digits."),
+  businessName: z.string().trim().min(2, "Enter the business name shown on invoices.").max(200),
+  abn: z.string().trim().refine((v) => isValidAbn(v), "Enter a valid ABN."),
+  businessAddress: z.string().trim().max(400).optional().default(""),
+  paymentInstructions: z.string().trim().max(1000).optional().default(""),
+  paymentTermsDays: z.coerce.number().int().min(1, "Between 1 and 90 days.").max(90, "Between 1 and 90 days."),
+  reason: z.string().trim().min(10, "Say why the details are changing (10+ characters).").max(1000),
+});
+
+export const bankingDecisionSchema = z
+  .object({ id: z.uuid(), decision: z.enum(["approve", "reject", "cancel"]), note: z.string().trim().max(1000).optional().default("") })
+  .refine((v) => v.decision === "approve" || v.note.length >= 5, { message: "Give a reason of at least 5 characters.", path: ["note"] });
+
+export const INVOICE_ACTIONS = [
+  "issue", "send", "dispute", "resolve_dispute", "pause_reminders", "resume_reminders", "record_arrangement", "clear_arrangement", "cancel", "write_off",
+] as const;
+const INVOICE_ACTIONS_NEEDING_REASON = new Set(["dispute", "resolve_dispute", "pause_reminders", "record_arrangement", "cancel", "write_off"]);
+
+export const invoiceActionSchema = z
+  .object({ invoiceId: z.uuid(), action: z.enum(INVOICE_ACTIONS), reason: z.string().trim().max(1000).optional().default("") })
+  .refine((v) => !INVOICE_ACTIONS_NEEDING_REASON.has(v.action) || v.reason.length >= 5, {
+    message: "Give a reason of at least 5 characters.",
+    path: ["reason"],
+  });
+
+export const createInvoiceSchema = z.object({ agreementId: z.uuid() });
+
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Choose a date.");
+
+export const manualPaymentSchema = z.object({
+  invoiceId: z.uuid("Choose an invoice."),
+  amount: z.string().trim().refine((v) => (audToCents(v) ?? 0) > 0, "Enter an amount in dollars, e.g. 250.00."),
+  date: isoDate,
+  evidenceReference: z.string().trim().min(5, "Identify the bank statement line (5+ characters).").max(300),
+  note: z.string().trim().max(1000).optional().default(""),
+});
+
+export const resolveTransactionSchema = z
+  .object({
+    transactionId: z.uuid(),
+    action: z.enum(["allocate", "settle", "dismiss"]),
+    invoiceId: z.union([z.uuid(), z.literal("")]).optional().default(""),
+    amount: z.string().trim().optional().default(""),
+    note: z.string().trim().max(1000).optional().default(""),
+  })
+  .superRefine((v, ctx) => {
+    if (v.action === "allocate" && !v.invoiceId) ctx.addIssue({ code: "custom", path: ["invoiceId"], message: "Choose an invoice." });
+    if (v.action === "allocate" && v.amount && audToCents(v.amount.replace(/^-/, "")) === null) {
+      ctx.addIssue({ code: "custom", path: ["amount"], message: "Enter an amount in dollars, or leave it empty for the full amount." });
+    }
+    if (v.action !== "allocate" && v.note.length < 5) ctx.addIssue({ code: "custom", path: ["note"], message: "Give a reason of at least 5 characters." });
+  });
+
+export const statementRowSchema = z.object({
+  date: isoDate,
+  amount_cents: z.number().int().refine((v) => v !== 0),
+  description: z.string().max(500).nullable(),
+  reference: z.string().max(200).nullable(),
+  payer_name: z.string().max(200).nullable(),
+  bank_transaction_id: z.string().max(200).nullable(),
 });

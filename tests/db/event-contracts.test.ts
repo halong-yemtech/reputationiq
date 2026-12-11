@@ -324,12 +324,94 @@ beforeAll(async () => {
   await as3("select public.confirm_case_submission($1, 'appeal', 'google_support_form', null, true)", [caseId]);
   // case.removal_verified (official decision): one chargeable outcome, client notified
   await asChecker("select public.record_case_decision($1, 'removed', 'Google emailed the business: the review was removed on appeal.', null)", [caseId]);
-  const outcome = await db.query<{ total_cents: string; status: string }>("select total_cents, status from public.case_outcomes where case_id = $1", [caseId]);
-  expect(outcome.rows[0]?.status).toBe("chargeable");
+  // invoice.created: drafted at once, waiting for bank details
+  await drainJobs(db);
+  const draftInvoice = await db.query<{ id: string; status: string; total_cents: string }>(
+    "select id, status, total_cents from public.invoices where agreement_id = $1",
+    [agreement],
+  );
+  expect(draftInvoice.rows[0]?.status, "a draft invoice waits for bank details").toBe("draft");
   // case.reappeared: the provider still returns the review
   await db.query("update public.review_cases set last_check_at = now() - interval '2 hours' where id = $1", [caseId]);
   await asChecker("select public.advance_review_case($1, 'request_check', null)", [caseId]);
   await drainJobs(db);
+
+  // Phase 7. banking.details_changed: proposed by the owner and approved by a second admin, both in MFA sessions.
+  await db.query(
+    `insert into public.system_settings (organisation_id, key, value) values
+       ($1, 'billing.bank_change_delay_hours', '0'),
+       ($1, 'billing.reminder_schedule', '{"before_due_days": 30, "overdue_days": [1, 14], "escalate_after_days": 21}')`,
+    [p3.orgId],
+  );
+  const admin = await createUser(db, "admin3@example.com", "Second Admin");
+  await addMember(db, p3.orgId, admin, "admin");
+  const withMfa = <T,>(user: string, sql: string, params: unknown[]) =>
+    db.transaction(async (tx) => {
+      await tx.query("set local role authenticated");
+      await tx.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: user, role: "authenticated", aal: "aal2" })]);
+      return tx.query<T>(sql, params);
+    });
+  const bank = await withMfa<{ v: string }>(p3.userId, "select public.propose_banking_details($1, $2::jsonb, $3) as v", [
+    p3.orgId,
+    JSON.stringify({
+      bank_name: "Example Bank", account_name: "Contract Co Pty Ltd", bsb: "062-000", account_number: "12345678",
+      business_name: "Contract Co Pty Ltd", abn: "51824753556", default_payment_terms_days: 14,
+    }),
+    "Initial company bank account",
+  ]);
+  await withMfa(admin, "select public.decide_banking_details($1, 'approve', 'Checked against the bank letter')", [bank.rows[0]!.v]);
+  // Approved templates for invoices and reminders (bank details only through variables).
+  for (const [category, body] of [
+    ["payment_request", "Invoice {{invoice_number}} for {{invoice_amount}} is due on {{payment_due_date}}. Pay to {{account_name}}, BSB {{bsb}}, account {{account_number}}, reference {{payment_reference}}."],
+    ["payment_reminder", "A reminder that {{invoice_amount}} on invoice {{invoice_number}} is due on {{payment_due_date}}. Reference {{payment_reference}}."],
+  ] as const) {
+    const tpl = await one<string>("select public.upsert_email_template($1, null, $2::jsonb) as v", [
+      p3.orgId,
+      JSON.stringify({ category, name: `Contract ${category}`, is_commercial: false }),
+    ]);
+    const ver = await one<string>("select public.save_email_template_version($1, null, $2::jsonb) as v", [
+      tpl,
+      JSON.stringify({
+        subject: "Invoice {{invoice_number}}",
+        text_body: body,
+        variables: ["invoice_number", "invoice_amount", "payment_due_date", "payment_reference"]
+          .concat(category === "payment_request" ? ["account_name", "bsb", "account_number"] : [])
+          .map((name) => ({ name, required: true })),
+      }),
+    ]);
+    await as3("select public.set_email_template_version_status($1, 'submit', null)", [ver]);
+    await as3("select public.set_email_template_version_status($1, 'approve', null)", [ver]);
+  }
+  // invoice.status_changed (issued), then invoice.sent once the email goes
+  await as3("select public.update_invoice($1, 'issue', null)", [draftInvoice.rows[0]!.id]);
+  await drainJobs(db);
+  const issued = await db.query<{ status: string; payment_reference: string; total_cents: string }>(
+    "select status, payment_reference, total_cents from public.invoices where id = $1",
+    [draftInvoice.rows[0]!.id],
+  );
+  expect(issued.rows[0]?.status, "the invoice email was sent").toBe("sent");
+  // invoice.reminder_sent (the schedule above makes a before-due reminder due now)
+  await db.query("select private.billing_hourly()");
+  await drainJobs(db);
+  // payment.statement_imported, payment.received, payment.reconciled; the invoice is paid and its case closes
+  const today = new Date().toISOString().slice(0, 10);
+  await as3("select public.import_bank_statement($1, 'statement.csv', null, $2::jsonb)", [
+    p3.orgId,
+    JSON.stringify([
+      { date: today, amount_cents: Number(issued.rows[0]!.total_cents), description: "Transfer", reference: issued.rows[0]!.payment_reference },
+      { date: today, amount_cents: 1234, description: "Unrelated deposit", payer_name: "Someone Else" },
+    ]),
+  ]);
+  await drainJobs(db);
+  const paid = await db.query<{ status: string }>("select status from public.invoices where id = $1", [draftInvoice.rows[0]!.id]);
+  expect(paid.rows[0]?.status, "paid from a verified bank transaction").toBe("paid");
+  // transaction.closed: every case of the agreement is final and the invoice is paid
+  await as3(
+    `select public.advance_review_case(c.id, 'close', 'Not pursued in the contract test')
+     from public.review_cases c where c.agreement_id = $1 and c.status not in ('closed_successful', 'closed_unsuccessful', 'not_eligible')`,
+    [agreement],
+  );
+  await db.query("select private.close_agreement_if_complete($1)", [agreement]);
 
   await ingest({ type: "delivery", event_id: "c-spam", provider_message_id: sent.provider_message_id, status: "complained" });
   // contact.unsubscribed, conversation.changed

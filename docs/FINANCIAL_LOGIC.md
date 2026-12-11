@@ -9,7 +9,8 @@ How money is represented, priced, billed, collected, reconciled and budgeted (sp
 | §1 money representation for operational costs, §7.1 cost ledger | **Implemented and tested** (Phase 1: `cost_events`, `public.record_cost_event`) |
 | §7.2 budgets: data-provider daily and monthly limits, discovery run budgets, provider call costing | **Implemented and tested** (Phase 2) |
 | §7.2 budgets for industries, geographic segments, opportunities and organisation-wide windows; reconciliation against provider bills | Specified, not implemented |
-| §2–§6, §8 | Specified. Pricing in Phase 5, billing and payments in Phase 7 |
+| §2–§3 pricing, GST, chargeable outcomes | **Implemented** (Phase 5 pricing, Phase 6 outcomes) |
+| §4 invoices, §5 payments and reconciliation, §6 banking details, §8 receivables | **Implemented** (Phase 7, `20261211001700_finance.sql`; see "Phase 7 implementation notes" below) |
 
 The tax and accounting statements below summarise our understanding for design purposes. **They must be confirmed by a registered tax agent or accountant before production.**
 
@@ -114,9 +115,9 @@ Amounts are stored, not recomputed later, and a check constraint enforces `total
 
 ### 4.5 Status
 
-`draft → issued → sent → partially_paid → paid`, with `overdue`, `disputed`, `cancelled` and `written_off` per `BUSINESS_RULES.md` §4.10. `overdue` is set by a daily job when `due_date < today` (organisation time zone, default `Australia/Sydney`) and the balance is positive. Writing off needs `invoices.write_off` (owner or admin), a reason and an audit entry.
+`draft → issued → sent → partially_paid → paid`, with `overdue`, `disputed`, `cancelled` and `written_off` per `BUSINESS_RULES.md` §4.10. `overdue` is set by the hourly billing job (`riq-billing-hourly`) when `due_date < today` (organisation time zone, default `Australia/Sydney`) and the balance is positive. Writing off needs `invoices.write_off` (owner or admin), a reason and an audit entry.
 
-Invoices are sent through approved templates (`EMAIL_ENGINE.md`). PDFs are generated server-side from the stored invoice record, stored in a private bucket, and served through short-lived signed URLs.
+Invoices are sent through approved templates (`EMAIL_ENGINE.md`). PDFs are generated server-side, on demand, from the stored invoice record and its frozen bank snapshot (`/invoices/<id>/pdf`, signed-in staff with `invoices.read` only, `cache-control: private, no-store`). They are not stored: the stored record is the source of truth, and the same record always renders the same document. Storing issued PDFs in a private bucket is a later option if the accountant requires the exact file sent.
 
 ## 5. Payments and reconciliation
 
@@ -163,11 +164,21 @@ The company bank details (bank name, account holder name, BSB, account number, p
 - **Restricted interface:** Banking Settings is visible only to owners and admins (`banking.manage`).
 - **Strong authentication:** changes require an MFA session (`aal2`), checked in the RPC through `auth.jwt()->>'aal'`.
 - **Maker–checker:** a change is a *proposal*. A **different** owner or admin must approve it, also with `aal2`. Proposer and approver cannot be the same person (enforced in SQL).
-- **Cooling-off and notification:** an approved change takes effect after a configurable delay (default 24 hours). All owners and admins are notified when it is proposed, approved and activated, and any of them can cancel it during the delay.
+- **Cooling-off and notification:** an approved change takes effect after a configurable delay (`billing.bank_change_delay_hours`, default 24 hours), activated by the hourly billing job. Any owner or admin can cancel it during the delay. Each step publishes `banking.details_changed` and appears in the activity feed; email notification of owners and admins is not built yet.
 - **Audit:** every proposal, approval, rejection, cancellation and activation is in `audit_logs` (old and new values masked except the last 3 digits).
 - **No AI or inbound path:** no AI tool, template variable or inbound email can create a proposal. Emails asking to change payment details are treated as security threats (`EMAIL_ENGINE.md` §6.2).
 - **Snapshots:** each invoice stores the bank details it was issued with, so a later change does not alter issued invoices. Reissuing with new details is an explicit, audited action.
 - **Format validation only:** the BSB must be 6 digits and the account number digits only. The system does not verify the account with the bank.
+
+### Phase 7 implementation notes
+
+- **Invoice creation:** `case.removal_verified` → job `invoice.create_for_outcomes` adds the outcome to the agreement's open draft (or a new one); the `on_completion` billing term waits until every case is closed. Staff can also create an invoice from the agreement page. Auto-issue (`billing.auto_issue`, hourly) skips drafts holding an outcome whose review reappeared; a person decides those.
+- **Issuing** allocates the number and payment reference, sets the dates, freezes the active bank details onto the invoice, and queues the payment request as a reply in the client's negotiation conversation, rendered from the latest approved `payment_request` template. If there is no conversation, sending identity or approved template, the invoice stays `issued` and an exception (`billing.invoice_not_sent`) is raised. The invoice becomes `sent` only when the email is actually sent; a blocked, bounced or failed email raises an exception.
+- **Statements:** CSV import (≤ 2,000 rows, ≤ 900 KB) is parsed on the server, fingerprinted (SHA-256) and de-duplicated by the bank's transaction id or a hash of the line. Each new credit publishes `payment.received`; reconciliation runs in the `payments.reconcile` job, 200 transactions per run.
+- **Manual payments** need `payments.confirm` and a statement-line reference; the database rejects an email as evidence.
+- **Reminders:** `billing.reminder_schedule` (`before_due_days`, `overdue_days`, `escalate_after_days`). Only the most advanced reminder that is due is sent; earlier ones are marked skipped, so a late-imported invoice does not receive a burst of reminders. Escalation raises an exception for a person instead of emailing.
+- **Completion:** a paid invoice closes its cases (`removal_verified → closed_successful`); an agreement whose cases are all closed and invoices all settled becomes `completed` and publishes `transaction.closed`.
+- **Not built yet:** email notification of bank detail changes, credit notes (cancel and reissue instead), bank data API or accounting integrations.
 
 ## 7. Operational costs and budgets
 
