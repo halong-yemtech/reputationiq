@@ -521,6 +521,221 @@ export const opportunityFiltersSchema = z.object({
   cursor: z.string().max(200).optional().catch(undefined),
 });
 
+// Outreach (Phase 4) -------------------------------------------------------------
+
+export const CONSENT_BASES = ["express", "inferred_existing_relationship", "inferred_conspicuous_publication", "none"] as const;
+export const EXPRESS_EVIDENCE_KINDS = ["form_submission", "email", "written", "recorded_call", "agreement"] as const;
+
+export const addContactSchema = z.object({
+  businessId: z.uuid(),
+  kind: z.enum(["email", "phone"]),
+  value: z.string().trim().min(3, "Enter the address or number.").max(254),
+  displayName: z.string().trim().max(200).optional(),
+  roleTitle: z.string().trim().max(120).optional(),
+  source: z.enum(["staff_entry", "customer_supplied"]),
+  sourceDetail: z.string().trim().min(5, "Say where the contact came from (at least 5 characters).").max(500),
+});
+export type AddContactValues = z.input<typeof addContactSchema>;
+
+export const recordConsentSchema = z
+  .object({
+    contactId: z.uuid(),
+    basis: z.enum(CONSENT_BASES),
+    evidenceKind: z.string().trim().max(40).optional(),
+    reference: z.string().trim().max(300).optional(),
+    url: z.string().trim().max(2000).optional(),
+    capturedAt: z.string().trim().optional(),
+    note: z.string().trim().max(1000).optional(),
+    noOptOutStatement: z.boolean().optional(),
+    relevantToRole: z.boolean().optional(),
+  })
+  .superRefine((v, ctx) => {
+    if (v.basis === "none") return;
+    if (!v.reference || v.reference.length < 3) ctx.addIssue({ code: "custom", path: ["reference"], message: "Reference the evidence." });
+    if (!v.capturedAt || Number.isNaN(Date.parse(v.capturedAt))) {
+      ctx.addIssue({ code: "custom", path: ["capturedAt"], message: "When was the evidence captured?" });
+    } else if (Date.parse(v.capturedAt) > Date.now() + 5 * 60_000) {
+      ctx.addIssue({ code: "custom", path: ["capturedAt"], message: "The date cannot be in the future." });
+    }
+    if (v.basis === "express" && !(EXPRESS_EVIDENCE_KINDS as readonly string[]).includes(v.evidenceKind ?? "")) {
+      ctx.addIssue({ code: "custom", path: ["evidenceKind"], message: "Choose the kind of evidence." });
+    }
+    if (v.basis === "inferred_conspicuous_publication") {
+      if (!v.url || !/^https?:\/\//.test(v.url)) ctx.addIssue({ code: "custom", path: ["url"], message: "Give the address where it is published." });
+      if (!v.noOptOutStatement || !v.relevantToRole) {
+        ctx.addIssue({ code: "custom", path: ["relevantToRole"], message: "Both confirmations are required." });
+      }
+    }
+  });
+export type RecordConsentValues = z.input<typeof recordConsentSchema>;
+
+/** Form values -> the evidence object record_marketing_consent validates again. */
+export function consentEvidence(v: z.output<typeof recordConsentSchema>): { basis: string; evidence: Record<string, unknown> } {
+  if (v.basis === "none") return { basis: "none", evidence: v.note ? { note: v.note } : {} };
+  const evidence: Record<string, unknown> = {
+    kind:
+      v.basis === "express" ? v.evidenceKind : v.basis === "inferred_existing_relationship" ? "existing_relationship" : "publication",
+    reference: v.reference,
+    captured_at: v.capturedAt ? new Date(v.capturedAt).toISOString() : undefined,
+  };
+  if (v.note) evidence.note = v.note;
+  if (v.basis === "inferred_conspicuous_publication") {
+    evidence.url = v.url;
+    evidence.no_opt_out_statement = v.noOptOutStatement === true;
+    evidence.relevant_to_role = v.relevantToRole === true;
+  }
+  return { basis: v.basis, evidence };
+}
+
+export const consentDecisionSchema = z.object({ consentId: z.uuid(), note: z.string().trim().min(5).max(500) });
+export const contactIdSchema = z.object({ contactId: z.uuid() });
+export const updateContactSchema = z.object({
+  contactId: z.uuid(),
+  status: z.enum(["active", "invalid", "removed"]).optional(),
+  statusReason: z.string().trim().max(300).optional(),
+  isHarvested: z.boolean().optional(),
+});
+
+export const addSuppressionSchema = z.object({
+  organisationId: z.uuid(),
+  kind: z.enum(["address", "domain"]),
+  value: z.string().trim().min(3, "Enter an address or domain.").max(254),
+  reason: z.enum(["declined", "staff", "legal_request"]),
+  note: z.string().trim().max(500).optional(),
+});
+export const removeSuppressionSchema = z.object({
+  suppressionId: z.uuid(),
+  reason: decision,
+  consentId: z.uuid().optional(),
+});
+export const outreachPolicyFormSchema = z
+  .object({
+    organisationId: z.uuid(),
+    allow: z.boolean(),
+    legalReviewReference: z.string().trim().max(300).optional(),
+    reason: decision,
+  })
+  .refine((v) => !v.allow || (v.legalReviewReference?.length ?? 0) >= 5, {
+    path: ["legalReviewReference"],
+    message: "Reference the legal review (at least 5 characters).",
+  });
+export const contactFetchSchema = z.object({ businessId: z.uuid() });
+
+const audSchema = z.coerce.number().int("Whole numbers only.");
+export const sendingIdentitySchema = z.object({
+  organisationId: z.uuid(),
+  identityId: z.uuid().optional(),
+  label: z.string().trim().min(2).max(120),
+  fromName: z.string().trim().min(1).max(120),
+  fromAddress: z.email("Enter a valid address.").trim().toLowerCase(),
+  replyDomain: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(/^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/, "Enter a domain such as reply.outreach.example."),
+  providerKey: z.enum(["simulated", "resend"]),
+  companyName: z.string().trim().min(2).max(200),
+  companyAbn: z.string().trim().max(20).optional(),
+  postalAddress: z.string().trim().min(10, "Give a postal address (at least 10 characters).").max(300),
+  dailyLimit: audSchema.min(1).max(10000),
+  perMinuteLimit: audSchema.min(1).max(120),
+  costPerEmail: z.string().trim().refine((v) => audToMicros(v) !== null, "Enter an amount such as 0.001."),
+});
+export type SendingIdentityValues = z.input<typeof sendingIdentitySchema>;
+export const identityStatusSchema = z.object({
+  identityId: z.uuid(),
+  status: z.enum(["approved", "suspended", "retired"]),
+  reason: optionalNote,
+});
+
+export const emailTemplateSchema = z.object({
+  organisationId: z.uuid(),
+  templateId: z.uuid().optional(),
+  category: z.string().trim().max(40),
+  name: z.string().trim().min(3, "At least 3 characters.").max(120),
+  description: z.string().trim().max(500).optional(),
+  isCommercial: z.boolean().default(true),
+});
+export const templateVersionSchema = z.object({
+  templateId: z.uuid(),
+  versionId: z.uuid().optional(),
+  subject: z.string().trim().min(1, "Write a subject.").max(300),
+  textBody: z.string().min(1, "Write the plain-text version.").max(50000),
+  htmlBody: z.string().max(200000).optional(),
+  requiredVariables: z.array(z.string()).max(21).default([]),
+  lockedClaims: z.array(z.string().trim().min(3).max(500)).max(20).default([]),
+});
+export type TemplateVersionValues = z.input<typeof templateVersionSchema>;
+export const templateActionSchema = z.object({
+  versionId: z.uuid(),
+  action: z.enum(["submit", "approve", "reject", "retire"]),
+  note: optionalNote,
+});
+export const testEmailSchema = z.object({ versionId: z.uuid(), identityId: z.uuid() });
+
+export const emailCampaignFormSchema = z
+  .object({
+    organisationId: z.uuid(),
+    campaignId: z.uuid().optional(),
+    name: z.string().trim().min(3, "At least 3 characters.").max(120),
+    description: z.string().trim().max(1000).optional(),
+    sendingIdentityId: z.uuid("Choose a sending identity."),
+    states: z.array(z.enum(STATE_CODES)).default([]),
+    industryKeys: z.array(z.enum(INDUSTRY_KEYS)).default([]),
+    minScore: z.string().trim().optional(),
+    dailySendLimit: audSchema.min(1).max(5000),
+    maxRecipients: audSchema.min(1).max(100000),
+    budgetAud: z.string().trim().refine((v) => audToMicros(v) !== null, "Enter an amount such as 20."),
+    windowStart: audSchema.min(0).max(23),
+    windowEnd: audSchema.min(1).max(24),
+    sendDays: z.array(z.coerce.number().int().min(1).max(7)).min(1, "Choose at least one day."),
+    steps: z
+      .array(z.object({ templateVersionId: z.uuid("Choose a template version."), delayDays: audSchema.min(0).max(60) }))
+      .min(1, "Add at least one step.")
+      .max(5),
+  })
+  .superRefine((v, ctx) => {
+    if (v.windowEnd <= v.windowStart) ctx.addIssue({ code: "custom", path: ["windowEnd"], message: "The window must end after it starts." });
+    if (v.minScore && !/^\d{1,3}$/.test(v.minScore)) ctx.addIssue({ code: "custom", path: ["minScore"], message: "0–100." });
+    v.steps.forEach((s, i) => {
+      if (i > 0 && s.delayDays < 1) ctx.addIssue({ code: "custom", path: ["steps", i, "delayDays"], message: "Follow-ups wait 1–60 days." });
+    });
+  });
+export type EmailCampaignFormValues = z.input<typeof emailCampaignFormSchema>;
+
+export function emailCampaignPayload(v: z.output<typeof emailCampaignFormSchema>): Record<string, unknown> {
+  return {
+    name: v.name,
+    description: v.description || null,
+    sending_identity_id: v.sendingIdentityId,
+    audience: { states: v.states, industry_keys: v.industryKeys, min_score: v.minScore ? Number(v.minScore) : null },
+    daily_send_limit: v.dailySendLimit,
+    max_recipients: v.maxRecipients,
+    budget_micros: audToMicros(v.budgetAud),
+    send_window_start: v.windowStart,
+    send_window_end: v.windowEnd,
+    send_days: v.sendDays,
+    steps: v.steps.map((s, i) => ({ template_version_id: s.templateVersionId, delay_days: i === 0 ? 0 : s.delayDays })),
+  };
+}
+
+export const campaignActionSchema = z.object({
+  campaignId: z.uuid(),
+  action: z.enum(["submit", "approve", "reject", "activate", "pause", "resume", "cancel"]),
+  reason: optionalNote,
+});
+export const messageActionSchema = z.object({ messageId: z.uuid(), action: z.enum(["retry", "cancel"]), reason: reason });
+
+export const conversationActionSchema = z.object({
+  conversationId: z.uuid(),
+  action: z.enum(["mark_read", "take_over", "resume", "close", "reopen", "needs_attention"]),
+  reason: optionalNote,
+});
+export const conversationReplySchema = z.object({
+  conversationId: z.uuid(),
+  body: z.string().trim().min(1, "Write a reply.").max(20000),
+});
+
 /** Route parameters are untrusted: check ids before querying (an invalid uuid would be a database error). */
 export function isUuid(value: string): boolean {
   return z.uuid().safeParse(value).success;

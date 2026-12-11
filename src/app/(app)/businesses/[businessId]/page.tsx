@@ -9,13 +9,16 @@ import { SyntheticBadge } from "@/components/common/synthetic-badge";
 import { BusinessRecordActions } from "@/components/businesses/business-record-actions";
 import { CandidateActions } from "@/components/businesses/candidate-actions";
 import { MatchSignals } from "@/components/businesses/match-signals";
+import { ContactsPanel } from "@/components/outreach/contacts-panel";
 import { ReviewIntelligenceCard } from "@/components/reviews/review-intelligence-card";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import {
+  fetchBusinessContacts,
   fetchBusinessDetail,
   fetchBusinessReviewIntelligence,
+  fetchProfileNames,
   fetchOpportunityIdForBusiness,
   QueryError,
   type BusinessDetail,
@@ -58,10 +61,19 @@ export default async function BusinessPage(props: PageProps<"/businesses/[busine
   const b = detail.business;
   const canManage = can(org, "businesses.manage");
   const client = await createClient();
-  const [reviews, opportunityId] = await Promise.all([
+  const [reviews, opportunityId, contacts] = await Promise.all([
     can(org, "reviews.read") ? fetchBusinessReviewIntelligence(client, b.id) : null,
     can(org, "opportunities.read") ? fetchOpportunityIdForBusiness(client, b.id) : null,
+    can(org, "contacts.read") ? fetchBusinessContacts(client, b.id) : null,
   ]);
+  const contactNames = contacts
+    ? Object.fromEntries(
+        await fetchProfileNames(
+          client,
+          contacts.flatMap((c) => c.consents.flatMap((m) => [m.recorded_by, m.verified_by].filter((x): x is string => Boolean(x)))),
+        ),
+      )
+    : {};
   const providerKeys = [
     ...new Set(detail.identifiers.filter((i) => i.kind === "provider_id").map((i) => i.namespace)),
   ].sort();
@@ -241,6 +253,26 @@ export default async function BusinessPage(props: PageProps<"/businesses/[busine
                 ))}
               </TableBody>
             </Table>
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {contacts ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Contacts and marketing eligibility</CardTitle>
+            <CardDescription>
+              Eligibility is checked again immediately before every commercial email. Missing or uncertain consent blocks sending.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <ContactsPanel
+              businessId={b.id}
+              contacts={contacts}
+              canManage={can(org, "contacts.manage") && b.status === "active"}
+              canVerify={can(org, "compliance.manage")}
+              names={contactNames}
+            />
           </CardContent>
         </Card>
       ) : null}

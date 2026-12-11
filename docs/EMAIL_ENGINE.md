@@ -2,7 +2,9 @@
 
 Templates, outbound sending, inbound processing and the unified inbox (specification §9–12).
 
-**Status.** Phase 4 design. Nothing in this document sends email yet. Phase 1 provides the safety rails it will run on: the `outbound_email`, `ai_replies` and `all_automation` kill switches (paused by default; missing rows count as paused), simulation execution mode, the event engine (idempotent events, outbox, retries, dead letters, circuit breakers), the cost ledger (`outbound_email` category) and the audit log.
+**Status.** Implemented in Phase 4 against a simulated provider (see "Implementation notes" at the end). No real email can be sent: no live adapter exists.
+
+**Previously:** Phase 4 design. Nothing in this document sends email yet. Phase 1 provides the safety rails it will run on: the `outbound_email`, `ai_replies` and `all_automation` kill switches (paused by default; missing rows count as paused), simulation execution mode, the event engine (idempotent events, outbox, retries, dead letters, circuit breakers), the cost ledger (`outbound_email` category) and the audit log.
 
 **No live email** is sent until the owner selects a provider (Resend or another configurable provider), supplies credentials, approves the templates and explicitly approves going live.
 
@@ -207,3 +209,24 @@ Views: all, unread, new replies, interested, active negotiations, awaiting custo
 ## 10. Tests (Phase 4)
 
 Template rendering (escaping, conditionals, missing required variable blocks), eligibility (every consent basis, fail-closed defaults), suppression, idempotent sends under duplicate jobs, sequence stop on each condition, webhook signature and replay rejection, duplicate webhook delivery, threading and matching order, classification schema validation with recorded model outputs (no live model calls in CI), and takeover blocking automated replies.
+
+## 11. Implementation notes (Phase 4)
+
+Migrations `20261211001100_contacts_consent.sql`, `20261211001200_email_outbound.sql`, `20261211001300_inbound_inbox.sql`. Code in `src/lib/email/`, handlers `contacts.fetch`, `email.send`, `email.simulate_events`, `email.process_inbound`.
+
+| Design point | As built |
+| --- | --- |
+| Eligibility (§3) | `private.marketing_eligibility(contact)`. Consent records are append-only (`marketing_consents`); inferred bases need verification by a **second** person (`compliance.manage`). Conspicuous publication is off until the **owner** turns on the policy with a legal-review reference (`outreach_policies`). Provider contacts also need the licence to permit `outreach`. Harvested addresses are never eligible |
+| Sender identification (§2.3) | Instead of requiring placeholders in every template, the system appends a footer to every commercial email: company legal name, ABN, postal address, contact address and the unsubscribe link. Templates cannot remove it |
+| Template states (§2.1) | `draft → in_review → approved → retired`, `in_review → draft`. Approval needs `templates.approve`; text containing "SAMPLE — replace" or a BSB-and-number pattern cannot be approved. HTML may not contain scripts, frames, forms or event handlers |
+| Rendering (§2.3) | `src/lib/email/template.ts`. Variables used outside `{{#if}}` are always required, as are declared ones; a missing one blocks the message (`email.render_failed` exception). Prices, invoices and bank details resolve to empty until Phases 5 and 7, so templates needing them block |
+| Campaign states (§4.1) | `draft → pending_approval → approved → active ⇄ paused → completed / cancelled`. A material change (identity, audience, steps, limits, budget, window) after approval returns the campaign to `pending_approval`; resume checks the approval hash. The approver must differ from the creator when another approver exists |
+| Pre-send gate (§4.2) | `email_send_begin`, in order: message and campaign state, enrolment, identity approved (else the campaign pauses; traffic is never moved), conversation takeover, eligibility now, opportunity still qualified and eligible, template still approved, sending window in the recipient's state time zone, campaign and identity daily limits, identity per-minute limit, budget (pauses the campaign, never raised automatically) |
+| Message states | `queued → sending → sent → delivered / bounced / complained`; `blocked`, `failed`, `cancelled`. One active sequence per business (unique index) |
+| Delivery (§4.3) | Applied by `ingest_email_event` in the webhook's transaction. Out-of-order events are stored, not applied. Hard bounce and complaint suppress and stop outreach; three soft bounces in 30 days suppress |
+| Unsubscribe (§4.6) | Tokens are HMAC-signed (`UNSUBSCRIBE_TOKEN_SECRET`), valid 400 days. `/u/[token]` shows a page with one button (link scanners cannot unsubscribe anyone); `POST /api/unsubscribe` is the RFC 8058 one-click endpoint. Without the secret and `APP_BASE_URL`, commercial email is blocked |
+| Inbound (§6) | `POST /api/webhooks/email/simulated`: HMAC-SHA256 over `timestamp.body` (`EMAIL_WEBHOOK_SECRET`), 5-minute tolerance, dedupe by event id. Matching: reply alias, In-Reply-To, References, then sender. HTML is converted to text and never rendered; attachments are recorded as metadata only |
+| Classification (§6.2) | Deterministic rules (`src/lib/email/inbound-rules.ts`), applied to the new part of the reply only: payment-detail changes (critical exception, automation paused), unsubscribe, complaint, automatic reply / out of office (sequences wait `email.auto_reply_pause_days`), clear refusals. Everything else is "needs a person". AI classification is Phase 5 |
+| Inbox (§8) | Views: all open, unread, needs a person, new replies, awaiting customer, taken over, closed, unmatched. Takeover pauses automation for the conversation; a staff reply takes over automatically. Resume needs `inbox.resume_automation` and a reason |
+| Simulation (§7) | `SimulatedEmailProvider` (deterministic ids, no network). `email.simulate_events` produces delivery, bounce, complaint and labelled synthetic replies through the same ingestion RPC, each delivered twice to exercise deduplication. Simulated identities may only use reserved example domains |
+

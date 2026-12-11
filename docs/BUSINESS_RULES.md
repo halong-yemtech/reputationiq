@@ -150,6 +150,15 @@ Applied to every listing in `private.ingest_business` (called by `discovery_reco
 - **Scoring** (`opportunity.score`) runs after assessment, after each verification, on staff request and after material changes to estimates. Every score is kept with its model and scorer versions. Formulas: `STATISTICAL_MODELS.md` §15.
 - **Estimates** (`statistics.refresh_estimates`) are recomputed hourly, on staff request and on model activation. Method: `STATISTICAL_MODELS.md` §15.
 
+## 2c. Implemented processes (Phase 4: outreach)
+
+Details in `EMAIL_ENGINE.md` §11 and `COMPLIANCE.md` §2.
+- **Contacts** are entered by staff (with their source) or fetched from a provider under licence. A published address is never consent.
+- **Eligibility** for commercial email is decided by the database immediately before every send: express consent with evidence, or verified inferred consent; never with a suppression, a harvested address, or a provider contact whose licence excludes outreach.
+- **Templates** are owner-supplied, versioned and approved; approved versions never change.
+- **Campaigns** need an administrator's approval before the first activation and after any material change. One active sequence per business. Any real reply, unsubscribe, hard bounce, complaint, decline, loss of eligibility or of the opportunity's qualification stops the sequence; automatic replies pause it.
+- **Inbox:** a person can take over a conversation, which holds automated mail until someone with `inbox.resume_automation` resumes it with a reason. Staff replies answer a message from the contact and take over automatically.
+
 ## 3. Implemented state machines
 
 Enforced by the `private.enforce_state_machine` trigger (an invalid move raises `RQ001`). Mirrored in `src/lib/state-machines/definitions.ts`, and the tables below are generated from that file. `tests/db/parity.test.ts` proves the mirror equals the database.
@@ -323,6 +332,9 @@ Each becomes an enforced state machine in the phase shown. Transition lists are 
 **Implemented** in Phase 2: see §2.8 and the `discovery_run` state machine in §3.
 
 ### 4.2 Contact eligibility (P4)
+**Implemented** in Phase 4 as a computed decision (`private.marketing_eligibility`) rather than a stored state: eligible, needs verification, not eligible, suppressed. The Phase 4 state machines are `sending_identity`, `email_template_version`, `email_campaign`, `campaign_enrolment`, `email_message` and `conversation` (mirrored in `src/lib/state-machines/definitions.ts`).
+
+Original draft:
 `unknown → eligible | ineligible | needs_review`; `eligible → suppressed` (unsubscribe, hard bounce, complaint). `suppressed` is terminal for marketing. **Public availability of an address is not consent.** Missing or uncertain consent resolves to `ineligible` (fail closed). Eligibility is re-checked immediately before every commercial message.
 
 ### 4.3 Opportunity (P3)

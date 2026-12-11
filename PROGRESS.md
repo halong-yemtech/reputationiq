@@ -269,8 +269,63 @@ Coverage is listed in `docs/TESTING.md` §2.
 - **Monitoring** (re-checking a review's status after a report) is Phase 6.
 - **Compliance wording:** the interface says "potential violation" and never "fake", "illegal" or "removable". Customer-facing wording waits for Phase 4–5 templates and legal review.
 
-## Next: Phase 4 (outreach)
+## Phase 4: Outreach ✅ (code complete, simulation only; **not tested**, see "Not yet verified")
 
-1. Contacts with provenance, and marketing eligibility that fails closed. Public availability is not consent, and missing or uncertain consent blocks sending. Suppression on unsubscribe, bounce and complaint.
-2. Versioned, approved templates; campaigns and sequences with administrator approval for the first activation; idempotent sending through a sandbox email adapter only.
-3. Inbound webhooks with signature verification, threading, a unified inbox and manual takeover. Inbound content is data, never instructions.
+Work is on branch `feat/p4-outreach`.
+
+### Delivered
+
+**Database (3 migrations, 14 new tables, 74 in total, all with RLS)**
+- **Contacts and consent** (`20261211001100`):
+  - contacts from staff entry or a licensed provider fetch (`contacts.fetch`, use `display`);
+  - append-only consent evidence, verified by a second person for inferred bases;
+  - suppression by address or domain;
+  - the owner-only outreach policy (conspicuous publication off until a legal review is referenced);
+  - `private.marketing_eligibility`, the single fail-closed decision.
+- **Outbound** (`20261211001200`):
+  - sending identities (simulated provider restricted to reserved example domains; real providers need SPF/DKIM/DMARC verified);
+  - versioned templates with review and approval;
+  - campaigns with approval before the first activation and after material changes;
+  - sequence steps, enrolments (one active sequence per business), the message queue and delivery events;
+  - the pre-send gate (`email_send_begin`) and `riq-email-scheduler`.
+- **Inbound and inbox** (`20261211001300`):
+  - signed-webhook ingestion (delivery outcomes applied in the same transaction; inbound mail matched by alias, In-Reply-To, References, then sender);
+  - deterministic inbound processing, unsubscribe, takeover and staff replies.
+- 13 permissions, 19 event types, 4 handlers, 6 state machines, 1 cron job, 29 user RPCs and 12 service RPCs.
+
+**Logic** (`src/lib/email/`): template language and renderer (escaping, conditionals, required variables), message composition with the compliance footer and `List-Unsubscribe` headers, the simulated provider, signed unsubscribe tokens, webhook signature verification and normalisation, inbound rules, and the outcome simulator.
+
+**Routes:** `POST /api/webhooks/email/[provider]`, `POST /api/unsubscribe` (one-click), `/u/[token]` (public unsubscribe page).
+
+**Pages:** Campaigns (list, new, detail with edit, audience count, approval and run actions, recipients), Email Templates (list, versions, editor with live preview, approval, test send to yourself), Email Queue, Delivery Monitoring (rates with Wilson intervals), Unified Inbox (views, thread, business context, takeover, staff reply), Email Settings (identities), Compliance (policy, suppression list), and a contacts card on the business page.
+
+**Configuration:** new optional variables `APP_BASE_URL`, `UNSUBSCRIBE_TOKEN_SECRET`, `EMAIL_WEBHOOK_SECRET` (`.env.example`). Without the first two, commercial email is blocked; without the third, the webhook answers 503.
+
+### Checked (2026-12-11)
+
+| Check | Result |
+| --- | --- |
+| `pnpm typecheck` | ✅ clean |
+| `pnpm lint` | ✅ clean |
+| All 14 migrations applied to an in-memory database | ✅ (74 tables) |
+| `pnpm test`, `pnpm build`, `pnpm test:e2e` | **Not run.** Development first, as the owner asked; testing follows separately |
+
+### Not yet verified
+
+- **Tests:** no Phase 4 tests were written or run. `tests/db/contacts-consent.test.ts` was written early and never run. Parity, event-contract and security-posture tests were updated for the new permissions, events, handlers, RPCs and cron job, but not run. Read-model and component tests for the new pages do not exist yet.
+- **The hosted Supabase project:** the Phase 3 and Phase 4 migrations are not applied.
+- **Any real email:** only the simulated provider exists. A real provider needs the owner's selection, terms review, domain verification and explicit approval to go live.
+
+### Known limitations and decisions
+
+- Reply classification is rules only (unsubscribe, complaint, automatic reply, payment-detail changes, clear refusals); everything else goes to a person. AI classification is Phase 5.
+- The compliance footer is appended by the system instead of being required as template placeholders.
+- Attachments on inbound mail are recorded as metadata only; files are not stored (evidence handling is Phase 6).
+- Opportunity states are unchanged: outreach status lives on enrolments and conversations. Deal states arrive with Phase 5.
+- Template A/B testing and per-version performance tracking are Phase 8.
+
+## Next: Phase 5 (negotiation)
+
+1. AI reply classification with structured output, recorded model outputs and human correction.
+2. Controlled autonomous negotiation within validated boundaries; the pricing engine and versioned pricing rules (AI never sets prices or terms).
+3. Quotations and customer agreements with acceptance snapshots and authority verification.

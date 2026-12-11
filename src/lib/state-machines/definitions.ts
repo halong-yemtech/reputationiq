@@ -158,6 +158,73 @@ export const opportunityMachine = define({
   ],
 });
 
+export const sendingIdentityMachine = define({
+  key: "sending_identity",
+  initial: ["pending_verification"],
+  terminal: ["retired"],
+  transitions: [
+    ["pending_verification", "approved"], ["pending_verification", "retired"],
+    ["approved", "suspended"], ["approved", "retired"],
+    ["suspended", "approved"], ["suspended", "retired"],
+  ],
+});
+
+export const emailTemplateVersionMachine = define({
+  key: "email_template_version",
+  initial: ["draft"],
+  terminal: ["retired"],
+  transitions: [
+    ["draft", "in_review"], ["draft", "retired"],
+    ["in_review", "draft"], ["in_review", "approved"], ["in_review", "retired"],
+    ["approved", "retired"],
+  ],
+});
+
+export const conversationMachine = define({
+  key: "conversation",
+  initial: ["open"],
+  terminal: [],
+  transitions: [
+    ["open", "needs_attention"], ["open", "closed"],
+    ["needs_attention", "open"], ["needs_attention", "closed"],
+    ["closed", "open"], ["closed", "needs_attention"],
+  ],
+});
+
+export const emailCampaignMachine = define({
+  key: "email_campaign",
+  initial: ["draft"],
+  terminal: ["completed", "cancelled"],
+  transitions: [
+    ["draft", "pending_approval"], ["draft", "cancelled"],
+    ["pending_approval", "draft"], ["pending_approval", "approved"], ["pending_approval", "cancelled"],
+    ["approved", "active"], ["approved", "pending_approval"], ["approved", "cancelled"],
+    ["active", "paused"], ["active", "completed"], ["active", "cancelled"],
+    ["paused", "active"], ["paused", "pending_approval"], ["paused", "cancelled"], ["paused", "completed"],
+  ],
+});
+
+export const campaignEnrolmentMachine = define({
+  key: "campaign_enrolment",
+  initial: ["active"],
+  terminal: ["completed", "stopped"],
+  transitions: [["active", "completed"], ["active", "stopped"]],
+});
+
+export const emailMessageMachine = define({
+  key: "email_message",
+  initial: ["queued"],
+  terminal: ["cancelled"],
+  transitions: [
+    ["queued", "sending"], ["queued", "blocked"], ["queued", "cancelled"],
+    ["sending", "sent"], ["sending", "queued"], ["sending", "blocked"], ["sending", "failed"],
+    ["sent", "delivered"], ["sent", "bounced"], ["sent", "complained"],
+    ["delivered", "complained"], ["delivered", "bounced"],
+    ["blocked", "queued"], ["blocked", "cancelled"],
+    ["failed", "queued"], ["failed", "cancelled"],
+  ],
+});
+
 export const STATE_MACHINES = [
   backgroundJobMachine,
   workflowExecutionMachine,
@@ -173,6 +240,12 @@ export const STATE_MACHINES = [
   reviewVerificationMachine,
   scoringModelMachine,
   opportunityMachine,
+  sendingIdentityMachine,
+  emailTemplateVersionMachine,
+  conversationMachine,
+  emailCampaignMachine,
+  campaignEnrolmentMachine,
+  emailMessageMachine,
 ] as const;
 
 export type BackgroundJobStatus = (typeof backgroundJobMachine.transitions)[number][number];
@@ -189,6 +262,9 @@ export type ReviewRetrievalStatus = (typeof reviewRetrievalMachine.transitions)[
 export type ReviewVerificationStatus = (typeof reviewVerificationMachine.transitions)[number][number];
 export type ScoringModelStatus = (typeof scoringModelMachine.transitions)[number][number];
 export type OpportunityStatus = (typeof opportunityMachine.transitions)[number][number];
+export type EmailCampaignStatus = (typeof emailCampaignMachine.transitions)[number][number];
+export type EmailMessageStatus = (typeof emailMessageMachine.transitions)[number][number];
+export type ConversationStatus = (typeof conversationMachine.transitions)[number][number];
 
 export function statesOf<S extends string>(machine: StateMachineDefinition<S>): S[] {
   const states = new Set<S>([...machine.initial, ...machine.terminal]);

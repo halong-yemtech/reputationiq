@@ -16,6 +16,9 @@ Source of truth: `supabase/migrations/`. This document summarises it. When they 
 | `20261211000700_business_identity.sql` | Normalisation and matching functions; legal entities, businesses, locations, identifiers, match candidates, merge history, licensed provider snapshots; ingest, merge and refresh RPCs; the `business.refresh` handler |
 | `20261211000800_discovery.sql` | Discovery campaigns, runs, segments, pages and coverage; run budget, checkpoint and failover logic; the `discovery.fetch_page` handler; scheduler and maintenance additions |
 | `20261211000900_review_intelligence.sql` | Phase 3 review permissions and settings; review retrievals, the licensed review cache, observations, immutable versioned assessments with human verification, per-business indicators; the `review.fetch_page` and `review.assess` handlers; review scheduler; retention added to maintenance |
+| `20261211001100_contacts_consent.sql` | Phase 4 contacts (staff or licensed provider fetch), append-only consent evidence, suppression, the owner-only outreach policy, `private.marketing_eligibility`; `contacts.fetch` handler |
+| `20261211001200_email_outbound.sql` | Sending identities, versioned templates, conversations, campaigns, sequence steps, enrolments, the outbound message queue and delivery events; pre-send gate RPCs; `email.send` and `email.simulate_events`; `riq-email-scheduler` |
+| `20261211001300_inbound_inbox.sql` | Inbound email, webhook ingestion, deterministic inbound processing, unsubscribe, the inbox RPCs; `email.process_inbound` |
 | `20261211001000_opportunities.sql` | Phase 3 opportunity permissions; versioned scoring models (seeded per organisation), probability estimates, opportunities with compliance kept apart from scoring, append-only score history and notes; the `opportunity.score`, `opportunity.rescore_sweep` and `statistics.refresh_estimates` handlers; hourly intelligence sweep |
 
 ## Conventions
@@ -28,7 +31,9 @@ Source of truth: `supabase/migrations/`. This document summarises it. When they 
 - Text limits and enum-like values are enforced with `check` constraints; JSON columns check `jsonb_typeof` and size.
 - Schema `private` holds helpers and internals. It is not exposed through the API (`authenticated` has `usage` only so RLS policies can call its helpers).
 
-## Tables (60)
+## Tables (74)
+
+Phase 4 adds 14 (`EMAIL_ENGINE.md` §11): `business_contacts`, `marketing_consents`, `suppression_entries`, `outreach_policies`, `sending_identities`, `email_templates`, `email_template_versions`, `conversations`, `email_campaigns`, `email_sequence_steps`, `campaign_enrolments`, `email_messages`, `email_delivery_events`, `inbound_emails`. Consent records, suppression entries and approved template versions keep what was recorded; only verification, withdrawal or removal fields change, once. Spec §35's `marketing_consents`, `suppression_entries`, `email_templates`, `email_template_versions`, `email_campaigns`, `email_sequences` (steps), `email_queue` and `outbound_messages` (one table, `email_messages`), `inbound_messages` (`inbound_emails`), `email_threads` and `conversations` (one table), `email_events` (`email_delivery_events`) are covered; `conversation_messages` is the union of outbound and inbound mail in `get_conversation`.
 
 ### Tenancy and access
 | Table | Purpose | RLS read |

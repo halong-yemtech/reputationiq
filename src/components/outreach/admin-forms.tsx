@@ -1,0 +1,350 @@
+"use client";
+
+import { zodResolver } from "@hookform/resolvers/zod";
+import { PlusIcon } from "lucide-react";
+import { useState, useTransition } from "react";
+import { Controller, useForm } from "react-hook-form";
+import { toast } from "sonner";
+import { ReasonDialog } from "@/components/common/reason-dialog";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
+import type { SendingIdentityRow } from "@/lib/data/queries";
+import { microsToAudInput } from "@/lib/money";
+import { addSuppressionSchema, sendingIdentitySchema, type SendingIdentityValues } from "@/lib/validation/schemas";
+import { addSuppression, removeSuppression, setOutreachPolicy } from "@/server/actions/contacts";
+import { saveSendingIdentity, setSendingIdentityStatus } from "@/server/actions/email";
+
+export function IdentityDialog({ organisationId, identity }: { organisationId: string; identity?: SendingIdentityRow }) {
+  const [open, setOpen] = useState(false);
+  const form = useForm<SendingIdentityValues>({
+    resolver: zodResolver(sendingIdentitySchema),
+    defaultValues: identity
+      ? {
+          organisationId,
+          identityId: identity.id,
+          label: identity.label,
+          fromName: identity.from_name,
+          fromAddress: identity.from_address,
+          replyDomain: identity.reply_domain,
+          providerKey: identity.provider_key as "simulated" | "resend",
+          companyName: identity.company_name,
+          companyAbn: identity.company_abn ?? "",
+          postalAddress: identity.postal_address,
+          dailyLimit: identity.daily_limit,
+          perMinuteLimit: identity.per_minute_limit,
+          costPerEmail: microsToAudInput(identity.cost_micros_per_email),
+        }
+      : {
+          organisationId,
+          label: "Simulated outreach",
+          fromName: "",
+          fromAddress: "outreach@reputationiq.example",
+          replyDomain: "reply.reputationiq.example",
+          providerKey: "simulated",
+          companyName: "",
+          companyAbn: "",
+          postalAddress: "",
+          dailyLimit: 200,
+          perMinuteLimit: 10,
+          costPerEmail: "0.001",
+        },
+  });
+  const e = form.formState.errors;
+  const submit = form.handleSubmit(async (values) => {
+    const r = await saveSendingIdentity(values);
+    if (r.ok) {
+      toast.success(identity ? "Identity saved." : "Identity created. Approve it before it can send.");
+      setOpen(false);
+    } else {
+      for (const [k, m] of Object.entries(r.fieldErrors ?? {})) form.setError(k as keyof SendingIdentityValues, { message: m[0] });
+      if (!r.fieldErrors) form.setError("fromAddress", { message: r.error });
+    }
+  });
+  const text = (name: keyof SendingIdentityValues, label: string, hint?: string) => (
+    <Field data-invalid={Boolean(e[name])}>
+      <FieldLabel htmlFor={`id-${name}`}>{label}</FieldLabel>
+      <Input id={`id-${name}`} {...form.register(name)} />
+      {hint ? <FieldDescription>{hint}</FieldDescription> : null}
+      <FieldError errors={[e[name]]} />
+    </Field>
+  );
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        {identity ? (
+          <Button size="sm" variant="ghost">
+            Edit
+          </Button>
+        ) : (
+          <Button>
+            <PlusIcon /> New identity
+          </Button>
+        )}
+      </DialogTrigger>
+      <DialogContent className="sm:max-w-2xl">
+        <form onSubmit={submit} className="space-y-4">
+          <DialogHeader>
+            <DialogTitle>{identity ? "Edit sending identity" : "New sending identity"}</DialogTitle>
+            <DialogDescription>
+              The simulated provider only accepts reserved example domains, so nothing it produces can be mistaken for real mail. A real
+              provider needs its domain&apos;s SPF, DKIM and DMARC verified before approval. Changing the address, domain or provider of an
+              approved identity suspends it until it is approved again.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {text("label", "Label")}
+            <Field>
+              <FieldLabel htmlFor="id-provider">Provider</FieldLabel>
+              <Controller
+                control={form.control}
+                name="providerKey"
+                render={({ field }) => (
+                  <Select value={field.value} onValueChange={field.onChange}>
+                    <SelectTrigger id="id-provider" className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="simulated">Simulated (no email leaves the system)</SelectItem>
+                      <SelectItem value="resend">Resend (not connected; cannot be approved yet)</SelectItem>
+                    </SelectContent>
+                  </Select>
+                )}
+              />
+            </Field>
+            {text("fromName", "From name")}
+            {text("fromAddress", "From address")}
+            {text("replyDomain", "Reply domain", "Replies go to reply+<token>@ this domain.")}
+            {text("companyName", "Company legal name", "Shown in every commercial email (Spam Act sender identification).")}
+            {text("companyAbn", "ABN (optional)")}
+            {text("costPerEmail", "Cost per email (AUD)")}
+            {text("dailyLimit", "Emails per day")}
+            {text("perMinuteLimit", "Emails per minute")}
+          </div>
+          <Field data-invalid={Boolean(e.postalAddress)}>
+            <FieldLabel htmlFor="id-postal">Postal address</FieldLabel>
+            <Textarea id="id-postal" rows={2} {...form.register("postalAddress")} />
+            <FieldError errors={[e.postalAddress]} />
+          </Field>
+          <DialogFooter>
+            <Button type="submit" disabled={form.formState.isSubmitting}>
+              Save
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function IdentityStatusActions({ identity }: { identity: SendingIdentityRow }) {
+  const [pending, start] = useTransition();
+  const set = (status: "approved" | "suspended" | "retired", reason?: string) =>
+    setSendingIdentityStatus({ identityId: identity.id, status, reason }).then((r) => {
+      if (r.ok) toast.success(`Identity ${status}.`);
+      return r;
+    });
+  return (
+    <div className="flex justify-end gap-1">
+      {identity.status !== "approved" && identity.status !== "retired" ? (
+        <Button
+          size="sm"
+          disabled={pending}
+          onClick={() =>
+            start(async () => {
+              const r = await set("approved");
+              if (!r.ok) toast.error(r.error);
+            })
+          }
+        >
+          Approve
+        </Button>
+      ) : null}
+      {identity.status === "approved" ? (
+        <ReasonDialog
+          trigger={
+            <Button size="sm" variant="outline">
+              Suspend
+            </Button>
+          }
+          title="Suspend this identity"
+          description="It stops sending at once and its active campaigns pause. Traffic is never moved to another identity."
+          confirmLabel="Suspend"
+          required
+          onConfirm={(reason) => set("suspended", reason)}
+        />
+      ) : null}
+      {identity.status !== "retired" ? (
+        <ReasonDialog
+          trigger={
+            <Button size="sm" variant="ghost">
+              Retire
+            </Button>
+          }
+          title="Retire this identity"
+          description="It can never send again."
+          confirmLabel="Retire"
+          required
+          destructive
+          onConfirm={(reason) => set("retired", reason)}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+export function OutreachPolicyForm({
+  organisationId,
+  allow,
+  reference,
+  isOwner,
+}: {
+  organisationId: string;
+  allow: boolean;
+  reference: string | null;
+  isOwner: boolean;
+}) {
+  const [next, setNext] = useState(allow);
+  const [ref, setRef] = useState(reference ?? "");
+  return (
+    <div className="space-y-3">
+      <Field orientation="horizontal">
+        <Switch id="pol-allow" checked={next} onCheckedChange={setNext} disabled={!isOwner} />
+        <FieldLabel htmlFor="pol-allow">Allow inferred consent from conspicuous publication</FieldLabel>
+      </Field>
+      <Field>
+        <FieldLabel htmlFor="pol-ref">Legal review reference</FieldLabel>
+        <Input id="pol-ref" value={ref} onChange={(e) => setRef(e.target.value)} disabled={!isOwner} />
+        <FieldDescription>
+          Required to turn it on. Even then each address needs recorded evidence and a second person&apos;s verification. Public
+          availability alone is never consent.
+        </FieldDescription>
+      </Field>
+      {isOwner ? (
+        <ReasonDialog
+          trigger={<Button disabled={next === allow && (ref || null) === reference}>Save policy</Button>}
+          title={next ? "Turn on inferred consent from publication" : "Turn off inferred consent from publication"}
+          description={next ? "Only with a legal review that approved this policy." : "Addresses relying on it stop being eligible at once."}
+          confirmLabel="Save"
+          required
+          minLength={10}
+          onConfirm={(reason) =>
+            setOutreachPolicy({ organisationId, allow: next, legalReviewReference: ref || undefined, reason }).then((r) => {
+              if (r.ok) toast.success("Policy saved.");
+              return r;
+            })
+          }
+        />
+      ) : (
+        <p className="text-xs text-foreground-lighter">Only an owner can change this policy.</p>
+      )}
+    </div>
+  );
+}
+
+export function AddSuppressionForm({ organisationId }: { organisationId: string }) {
+  const form = useForm({
+    resolver: zodResolver(addSuppressionSchema),
+    defaultValues: { organisationId, kind: "address" as const, value: "", reason: "staff" as const, note: "" },
+  });
+  const submit = form.handleSubmit(async (v) => {
+    const r = await addSuppression(v);
+    if (r.ok) {
+      toast.success("Suppressed. No email will be sent to it.");
+      form.reset({ organisationId, kind: v.kind, value: "", reason: v.reason, note: "" });
+    } else form.setError("value", { message: r.error });
+  });
+  return (
+    <form onSubmit={submit} className="flex flex-wrap items-end gap-2">
+      <Controller
+        control={form.control}
+        name="kind"
+        render={({ field }) => (
+          <Select value={field.value} onValueChange={field.onChange}>
+            <SelectTrigger className="w-32" aria-label="Kind">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="address">Address</SelectItem>
+              <SelectItem value="domain">Domain</SelectItem>
+            </SelectContent>
+          </Select>
+        )}
+      />
+      <Field data-invalid={Boolean(form.formState.errors.value)} className="min-w-64 flex-1">
+        <FieldLabel htmlFor="sup-value" className="sr-only">
+          Address or domain
+        </FieldLabel>
+        <Input id="sup-value" placeholder="name@example.com or example.com" {...form.register("value")} />
+        <FieldError errors={[form.formState.errors.value]} />
+      </Field>
+      <Controller
+        control={form.control}
+        name="reason"
+        render={({ field }) => (
+          <Select value={field.value} onValueChange={field.onChange}>
+            <SelectTrigger className="w-44" aria-label="Reason">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="staff">Staff decision</SelectItem>
+              <SelectItem value="declined">Declined</SelectItem>
+              <SelectItem value="legal_request">Legal request</SelectItem>
+            </SelectContent>
+          </Select>
+        )}
+      />
+      <Button type="submit" disabled={form.formState.isSubmitting}>
+        Suppress
+      </Button>
+    </form>
+  );
+}
+
+export function RemoveSuppressionButton({ suppressionId, needsConsent }: { suppressionId: string; needsConsent: boolean }) {
+  const [consentId, setConsentId] = useState("");
+  return (
+    <ReasonDialog
+      trigger={
+        <Button size="sm" variant="ghost">
+          Remove
+        </Button>
+      }
+      title="Remove this suppression"
+      description={
+        needsConsent ? (
+          <span className="space-y-2">
+            <span className="block">
+              The recipient asked not to be contacted. Record new express consent from them on the business page first, then paste its
+              record ID here.
+            </span>
+            <Input aria-label="Consent record ID" className="font-mono" value={consentId} onChange={(e) => setConsentId(e.target.value)} />
+          </span>
+        ) : (
+          "Email may be sent to it again if it is otherwise eligible."
+        )
+      }
+      confirmLabel="Remove"
+      required
+      minLength={10}
+      onConfirm={(reason) =>
+        removeSuppression({ suppressionId, reason, consentId: consentId || undefined }).then((r) => {
+          if (r.ok) toast.success("Suppression removed.");
+          return r;
+        })
+      }
+    />
+  );
+}

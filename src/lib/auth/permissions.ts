@@ -29,6 +29,19 @@ export const PERMISSIONS = [
   "opportunities.manage",
   "scoring.manage",
   "analytics.read",
+  "contacts.read",
+  "contacts.manage",
+  "compliance.manage",
+  "templates.read",
+  "templates.manage",
+  "templates.approve",
+  "campaigns.read",
+  "campaigns.manage",
+  "campaigns.approve",
+  "email.settings",
+  "inbox.read",
+  "inbox.reply",
+  "inbox.resume_automation",
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -55,20 +68,28 @@ export const ROLE_PERMISSIONS: Record<RoleKey, readonly Permission[]> = {
     "businesses.read", "businesses.manage", "discovery.read", "discovery.manage",
     "reviews.read", "reviews.analyse", "reviews.verify",
     "opportunities.read", "opportunities.manage", "analytics.read",
+    "contacts.read", "contacts.manage",
+    "templates.read", "templates.manage", "campaigns.read", "campaigns.manage",
+    "inbox.read", "inbox.reply", "inbox.resume_automation",
   ],
   finance: [
     "members.read", "automation.read", "automation.pause", "events.read",
     "exceptions.read", "costs.read", "audit.read", "businesses.read", "discovery.read",
     "opportunities.read", "analytics.read",
+    "contacts.read", "campaigns.read", "inbox.read",
   ],
   sales: [
     "members.read", "automation.read", "automation.pause", "events.read", "exceptions.read",
     "businesses.read", "discovery.read", "reviews.read",
     "opportunities.read", "opportunities.manage", "analytics.read",
+    "contacts.read", "contacts.manage",
+    "templates.read", "templates.manage", "campaigns.read", "campaigns.manage",
+    "inbox.read", "inbox.reply",
   ],
   analyst: [
     "members.read", "automation.read", "events.read", "exceptions.read", "costs.read",
     "businesses.read", "discovery.read", "reviews.read", "opportunities.read", "analytics.read",
+    "templates.read", "campaigns.read",
   ],
   viewer: ["members.read", "events.read", "businesses.read"],
 };
