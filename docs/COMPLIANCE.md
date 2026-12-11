@@ -1,0 +1,156 @@
+# Compliance
+
+The legal and policy obligations the system is designed around, and how each one is enforced (specification §37 and throughout).
+
+> **This is an engineering summary, not legal advice.** It records our understanding so that the controls can be built and reviewed. The service terms, agreement wording, privacy policy, consent policy and marketing practices **must be reviewed by qualified legal and commercial professionals before production launch**. That review is a launch gate (§11).
+
+## 1. Principles
+
+1. **Legitimate, policy-based disputes only.** The service helps businesses dispute reviews that appear to breach Google's published content policies, using Google's official tools. It does not remove, suppress or bury genuine customer feedback.
+2. **Fail closed.** When a compliance condition is missing, unknown or cannot be checked, the action is blocked. No automation, AI output, configuration default or staff shortcut overrides a required compliance condition.
+3. **Evidence over assumption.** Consent, authority, success and payment each need recorded evidence. A missing review is not a removal. A customer's claim is not a payment. A public email address is not consent.
+4. **Least data.** Collect and keep only what is needed and permitted, for as long as it is needed and permitted.
+
+## 2. Spam Act 2003 (Cth): commercial email
+
+Our understanding: commercial electronic messages with an Australian link must (a) be sent with consent, (b) accurately identify the sender and how to contact them, and (c) contain a functional unsubscribe facility. Unsubscribe requests must be honoured within five working days, and the facility must keep working for at least 30 days after the message is sent. Address-harvesting software and harvested-address lists must not be used. The burden of proving consent is on the sender. The regulator is ACMA.
+
+Controls (`EMAIL_ENGINE.md` §3–4):
+
+| Obligation | Control |
+| --- | --- |
+| Consent | Per-address `consent_basis` with evidence. `none` and `unknown` are ineligible. Checked immediately before every commercial message |
+| Inferred consent from conspicuous publication | Disabled until an organisation-level policy is approved after legal review. Even then each use needs recorded evidence (conspicuous publication, no "no marketing" statement, relevance to the holder's business role) and human verification. **Public availability alone is never consent** |
+| No harvested lists | Contact sources are recorded per address. Sources flagged as harvested are ineligible. Provider contact data is reviewed for this before a provider is approved |
+| Sender identification | Approved commercial templates must contain the sender block (validated at approval) |
+| Unsubscribe | Signed one-click link and `List-Unsubscribe` headers. Processed immediately. Tokens valid for at least 30 days |
+| Proof | Consent evidence, eligibility checks and send records are retained (§9) |
+
+## 3. Privacy Act 1988 (Cth) and the Australian Privacy Principles
+
+The company should confirm whether it is an APP entity (the turnover threshold, and exceptions such as trading in personal information). **We design to the APPs regardless**, because the system processes names, work email addresses, phone numbers and correspondence of individuals (sole traders, employees and reviewers).
+
+| APP | Design response |
+| --- | --- |
+| APP 1 (open and transparent management) | Privacy policy (to be drafted and reviewed) describing collection, use, overseas recipients and automated decisions |
+| APP 3 (collection) | Collect only what the workflows need. Provider data is limited to licensed fields |
+| APP 5 (notification) | Notification text in first-contact templates and on the agreement page |
+| APP 6 (use and disclosure) | Data is used for the purpose collected. Analytics use operational data only (`STATISTICAL_MODELS.md` §1) |
+| APP 7 (direct marketing) | Opt-out on every message. Suppression honoured across campaigns. The source of contact details is recorded so it can be disclosed on request |
+| APP 8 (cross-border disclosure) | Overseas processors (AI provider, email provider, possibly the data provider) are disclosed. Data is hosted in Australia where possible (§8) |
+| APP 10 and 13 (quality, correction) | Staff can correct contact records. Corrections are audited |
+| APP 11 (security, destruction) | RLS, encryption in transit and at rest (platform), secrets in Vault, retention purges (§9) |
+| APP 12 (access) | Export of a person's records on verified request (Phase 9) |
+
+- **Notifiable Data Breaches scheme:** an incident response runbook (Phase 9) covers assessment within 30 days and notification to the OAIC and affected individuals for eligible breaches.
+- **Privacy and Other Legislation Amendment Act 2024:** our understanding is that it introduced a statutory tort for serious invasions of privacy and transparency obligations about automated decisions that significantly affect individuals, with the latter commencing 10 December 2026. Automated outreach eligibility and negotiation decisions may be in scope. **Legal advisers should confirm applicability**, and the privacy policy should describe these decisions if so.
+- **Reviewer personal information:** review text and reviewer display names are used only for assessing a dispute, only where the licence permits storage, and are deleted at `retain_until`.
+
+## 4. Australian Consumer Law (Competition and Consumer Act 2010, Sch 2)
+
+| Risk | Control |
+| --- | --- |
+| Misleading or deceptive conduct; false or misleading representations | No guarantees of removal. No claim that a review is fake, illegal or removable without a human-verified assessment. No deceptive urgency. Enforced by the negotiation validator and template approval (`NEGOTIATION_ENGINE.md` §5) |
+| Misleading consumers about a business's reputation (the ACCC's guidance on online reviews warns against suppressing genuine negative reviews) | Only policy-violating reviews are disputed. Requests to remove genuine reviews are escalated and declined |
+| Unfair contract terms (standard form contracts with consumers and small businesses; penalties apply since November 2023) | Agreement terms are drafted for review by legal professionals. Versions are immutable and tied to acceptance snapshots |
+| Consumer guarantees (may apply to business customers below the monetary threshold) | Terms must not purport to exclude them (legal review) |
+| Price presentation | Quotes show the GST-inclusive total prominently (`FINANCIAL_LOGIC.md` §2.1) |
+
+## 5. Google policies
+
+- Reviews are assessed against Google's published policies for user-contributed content on Maps. **A low star rating or negative sentiment is never grounds for a report.**
+- Reports are made through Google's official mechanisms (the Business Profile reporting tools and the official appeal path), by or on behalf of the business with its authorisation. We do not assume a public reporting or deletion API exists.
+- **Prohibited:** fabricated reports, mass reporting, automated submission through unofficial means, multiple accounts or coordinated reporting to influence moderation, and bypassing any Google protection. The reporting workflow (Phase 6) has a human approval step and manual submission confirmation. It has no bulk-submit function by design.
+- If a supported and authorised reporting integration becomes available, it can be added through a provider adapter **only after compliance verification**.
+- Google data obtained through third-party providers is subject to those providers' terms and Google's terms. See §6.
+
+## 6. Data provider licences
+
+A provider subscription does not by itself grant rights to collect, store, analyse or reuse Google review content (`PROVIDER_INTERFACE.md` §1, §7):
+
+- Each provider capability declares permitted uses, storage permission and retention. Undeclared means not permitted.
+- External data is stored apart from our CRM records, with `retain_until`, and purged when it expires.
+- Partial provider samples are never presented as complete review populations.
+- **No model training on Google-sourced content** unless the applicable terms explicitly allow it (`STATISTICAL_MODELS.md` §10.5).
+
+**Implemented in Phase 2** (`PROVIDER_INTERFACE.md` §5, §7):
+- Every call names its intended use (discovery uses `discovery`, a refresh uses `display`). The database refuses the call if the capability is disabled or the use is not in its declared permitted uses; the refusal is recorded as a `provider.call_rejected` exception.
+- Provider fields are kept in `external_business_snapshots`, apart from the CRM record, and only when the capability declares `may_store` with a retention period. Each row carries the permitted uses and `retain_until`, and is deleted by the daily maintenance job when it expires. The CRM record (name, address, identifiers) remains.
+- Provider place IDs are stored only when the provider configuration allows it (`store_place_ids`).
+- The provider form warns that model training may be ticked only when the provider's terms explicitly allow it. No training pipeline exists.
+- No review content is stored in Phase 2. The mock models reviews that a provider stops returning as `not_returned`, never as removed.
+
+## 7. AI use
+
+- **Inbound content is data.** Instructions in emails cannot change rules, prices, terms, payment details or permissions (`EMAIL_ENGINE.md` §6.3).
+- **No AI pricing or terms.** The model selects among system-computed options. Validators reject invented numbers and terms (`NEGOTIATION_ENGINE.md` §1, §5).
+- **No AI payment changes.** No AI path can alter banking details or payment instructions (`FINANCIAL_LOGIC.md` §6).
+- **Human escalation** for complaints, threats, legal issues, requests to suppress genuine reviews, unsupported claims, out-of-limit discounts, ambiguous agreement and unverified authority.
+- **Disclosure** of AI-drafted correspondence is a policy decision for legal review. The automated-decision transparency point in §3 may require it.
+- **Overseas processing** by the AI provider is an APP 8 disclosure (§3).
+
+## 8. Hosting and data location
+
+Intended production regions: Supabase `ap-southeast-2` (Sydney) and Vercel functions in `syd1`. AI and email providers may process data overseas, and this is disclosed. Backups follow the Supabase project's plan, and the retention purges in §9 also apply to restored data.
+
+## 9. Retention
+
+| Data | Retention | Status |
+| --- | --- | --- |
+| Dispatched outbox rows | 7 days | **Implemented** (`private.run_maintenance`) |
+| Worker run records | 30 days | **Implemented** |
+| Expired job locks | 1 day after expiry | **Implemented** |
+| Queue archives (pgmq) | 30 days | **Implemented** |
+| Cron run history | 7 days | **Implemented** |
+| Domain events, audit logs, background jobs, dead letters | Kept (not purged in Phase 1) | Policy to be set (proposed: audit logs 7 years) |
+| Invoices, payments, bank detail history | 5 years from the transaction (our understanding of the ATO record-keeping requirement) | Proposed |
+| Agreements and acceptance snapshots | 7 years after completion (covers typical contract limitation periods) | Proposed, for legal review |
+| Consent evidence and unsubscribe records | While marketing continues, plus 5 years | Proposed |
+| Email bodies and conversations not linked to an agreement | 2 years after the conversation closes | Proposed |
+| External provider data (snapshots) | Per licence (`retain_until`); never stored when the licence does not allow storage | **Implemented** (Phase 2) |
+| Provider request log (no content, only outcome, timing and cost) | 180 days; costs remain in the cost ledger | **Implemented** (Phase 2) |
+
+Purges run as bounded background jobs and are audited by count, not by content.
+
+## 10. Fail-closed rules (implemented and specified)
+
+| Condition | Behaviour | Status |
+| --- | --- | --- |
+| Kill switch row missing | Treated as paused | Implemented |
+| Organisation execution mode not `live`, or `LIVE_SIDE_EFFECTS_ENABLED` not exactly `true` | Simulation, so no real side effects | Implemented |
+| Unknown state or transition | Rejected (`RQ001`) | Implemented |
+| Permission check fails or role unknown | Rejected (`42501`) | Implemented |
+| Event metadata has unknown keys | Rejected (strict schema) | Implemented |
+| Worker secret missing or wrong | 503 or 401, no work done | Implemented |
+| Consent missing or uncertain | Send blocked | Phase 4 |
+| Required template variable missing | Send blocked, exception raised | Phase 4 |
+| AI output fails validation, or the model refuses | Not executed, human task created | Phase 5 |
+| Authority to act unverified | Agreement held, escalated | Phase 5 |
+| Success evidence missing | No chargeable outcome | Phase 6–7 |
+| Payment evidence missing | Invoice not marked paid | Phase 7 |
+| Provider licence does not permit the intended use, capability disabled, provider not approved | No call, exception raised, discovery run failed with the reason | Implemented (Phase 2) |
+| Budget exhausted (provider day or month, discovery run) | Deferred or paused, never auto-raised | Implemented (Phase 2) |
+| Unknown provider kind, or live mode with no live adapter installed | No call; the job fails permanently | Implemented (Phase 2) |
+| Custom endpoint host not on the owner-approved list, or local, internal or reserved | Approval refused; the request guard refuses the connection | Implemented (Phase 2; the guard is ready for the first live adapter) |
+| Licence storage terms missing | Nothing stored beyond the CRM record | Implemented (Phase 2) |
+
+## 10a. Synthetic data (Phase 2)
+
+All Phase 2 data comes from the seeded mock provider. Every record it produces is flagged `is_synthetic` (businesses, snapshots, provider requests, costs, events, campaigns and runs) and labelled **Synthetic** in the interface. The mock's businesses are fictitious:
+- names are composed from word lists;
+- telephone numbers come from ranges the ACMA reserves for fictitious use;
+- websites use the reserved `.example` domain;
+- ABNs and ACNs are random but checksum-valid, so one could coincide with a real registration. They are never looked up or used outside the simulation;
+- contact details the mock returns carry `consent: "unknown"`, which is ineligible for sending (§2). Phase 2 stores no contacts.
+
+A check constraint ties `kind = 'mock'` to `is_synthetic` on provider configurations, so the mock provider can never produce records marked as real.
+
+## 11. Launch gates (require explicit owner approval)
+
+1. Legal review of service terms, agreement and acceptance flow, privacy policy, consent policy (including whether inferred consent is used at all) and marketing templates.
+2. Accountant review of GST treatment, invoice format, numbering and retention.
+3. Provider selection, with licence review for storage, display, analysis and training rights.
+4. Email provider selection, sending domain authentication (SPF, DKIM, DMARC), and approved sending identities.
+5. Banking details entered through the maker–checker flow with MFA.
+6. Security review and test pass (Phase 9).
+7. Owner approval to deploy to production, set an organisation to `live`, set `LIVE_SIDE_EFFECTS_ENABLED=true` and resume the relevant kill switches. Each is a separate, audited decision.

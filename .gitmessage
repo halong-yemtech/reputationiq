@@ -1,0 +1,16 @@
+
+# <type>(<scope>): <subject>
+#   max 72 characters · imperative ("add", not "added") · lower case · no full stop
+#
+# Body (optional): what changed and why. Blank line after the subject; wrap at 100.
+#
+# Footer (optional):
+#   BREAKING CHANGE: <what breaks and how to migrate>
+#   Refs: #<issue>
+#
+# Types:  feat fix docs refactor perf test build ci chore revert style
+# Scopes: db auth rbac events jobs worker automation exceptions audit settings security ui api
+#         providers discovery businesses identity coverage deps config git release (+ later phases)
+#
+# Only your own identity: no Co-authored-by trailers and no tool attribution.
+# Rules: docs/GIT_WORKFLOW.md

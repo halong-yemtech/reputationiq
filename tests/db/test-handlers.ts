@@ -1,0 +1,83 @@
+import { z } from "zod";
+import { DeferJob, DependencyError, PermanentError, RetryableError } from "@/lib/jobs/errors";
+import { businessRefreshHandler } from "@/lib/jobs/handlers/business-refresh";
+import { discoveryFetchPageHandler } from "@/lib/jobs/handlers/discovery-fetch-page";
+import { selfTestHandler } from "@/lib/jobs/handlers/self-test";
+import { defineHandler, type JobHandler } from "@/lib/jobs/types";
+import type { Db } from "./harness";
+
+export type EchoMode = "ok" | "retryable" | "dependency" | "permanent" | "defer" | "hang";
+
+/** Mutable override so a test can change behaviour between attempts (e.g. before replay). */
+export const echoBehaviour: { override: EchoMode | null; calls: number } = { override: null, calls: 0 };
+
+/** Test-only business handler: respects kill switches and a circuit breaker. */
+export const businessEchoHandler = defineHandler({
+  key: "test.business_echo",
+  description: "Test-only business handler",
+  config: {
+    category: "business",
+    queue: "jobs_default",
+    maxAttempts: 3,
+    backoffBaseSeconds: 1,
+    backoffMaxSeconds: 5,
+    leaseSeconds: 30,
+    timeoutMs: 300,
+    controlKeys: ["all_automation", "outbound_email"],
+    dependencyKey: "email:sandbox",
+    subscribesTo: [],
+  },
+  payloadSchema: z.object({ mode: z.enum(["ok", "retryable", "dependency", "permanent", "defer", "hang"]) }),
+  async run(ctx, payload) {
+    echoBehaviour.calls += 1;
+    const mode = echoBehaviour.override ?? payload.mode;
+    switch (mode) {
+      case "ok":
+        return { result: { echoed: true, attempt: ctx.job.attempt } };
+      case "retryable":
+        throw new RetryableError("transient failure");
+      case "dependency":
+        throw new DependencyError("sandbox mailbox unavailable");
+      case "permanent":
+        throw new PermanentError("invalid recipient");
+      case "defer":
+        throw new DeferJob("rate_limited", 42);
+      case "hang":
+        await new Promise((resolve) => setTimeout(resolve, 5_000));
+        return {};
+    }
+  },
+});
+
+export const testRegistry: ReadonlyMap<string, JobHandler<unknown>> = new Map([
+  [selfTestHandler.key, selfTestHandler as JobHandler<unknown>],
+  [businessEchoHandler.key, businessEchoHandler as JobHandler<unknown>],
+  [discoveryFetchPageHandler.key, discoveryFetchPageHandler as JobHandler<unknown>],
+  [businessRefreshHandler.key, businessRefreshHandler as JobHandler<unknown>],
+]);
+
+export async function registerTestHandlers(db: Db): Promise<void> {
+  const c = businessEchoHandler.config;
+  await db.query(
+    `insert into public.job_handlers (key, description, category, queue_name, max_attempts,
+       backoff_base_seconds, backoff_max_seconds, lease_seconds, control_keys, dependency_key)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+    [
+      businessEchoHandler.key,
+      businessEchoHandler.description,
+      c.category,
+      c.queue,
+      c.maxAttempts,
+      c.backoffBaseSeconds,
+      c.backoffMaxSeconds,
+      c.leaseSeconds,
+      c.controlKeys,
+      c.dependencyKey,
+    ],
+  );
+  // A handler the database knows about but the TypeScript registry does not.
+  await db.query(
+    `insert into public.job_handlers (key, description, category, queue_name, control_keys)
+     values ('test.unregistered', 'Exists only in SQL', 'system', 'jobs_bulk', '{}')`,
+  );
+}

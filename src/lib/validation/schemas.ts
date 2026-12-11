@@ -1,0 +1,412 @@
+import { z } from "zod";
+import { ROLE_KEYS } from "@/lib/auth/permissions";
+import { AUTOMATION_CONTROL_KEYS } from "@/lib/jobs/types";
+import { audToMicros } from "@/lib/money";
+
+/**
+ * Input schemas shared by forms (React Hook Form + zodResolver) and Server
+ * Actions. The database re-validates everything; these give fast, friendly
+ * feedback and reject malformed input before any network call.
+ */
+export const REASON_MIN = 5;
+export const REASON_MAX = 500;
+
+const reason = z
+  .string()
+  .trim()
+  .min(REASON_MIN, `Please give a reason of at least ${REASON_MIN} characters.`)
+  .max(REASON_MAX, `Keep it under ${REASON_MAX} characters.`);
+const optionalNote = z.string().trim().max(REASON_MAX).optional();
+
+export const signInSchema = z.object({
+  email: z.email("Enter a valid email address.").trim().toLowerCase(),
+  password: z.string().min(1, "Enter your password."),
+  next: z.string().optional(),
+});
+
+export const createOrganisationSchema = z.object({
+  name: z.string().trim().min(2, "At least 2 characters.").max(200, "At most 200 characters."),
+});
+
+export const setAutomationControlSchema = z
+  .object({
+    organisationId: z.uuid(),
+    controlKey: z.enum(AUTOMATION_CONTROL_KEYS),
+    paused: z.boolean(),
+    reason: optionalNote,
+  })
+  .refine((v) => v.paused || (v.reason?.length ?? 0) >= REASON_MIN, {
+    path: ["reason"],
+    message: `Explain why it is safe to resume (at least ${REASON_MIN} characters).`,
+  });
+
+export const requestSelfTestSchema = z.object({
+  organisationId: z.uuid(),
+  simulatedFailures: z.coerce.number().int().min(0).max(5),
+});
+
+export const retryDeadLetterSchema = z.object({ deadLetterId: z.uuid(), note: optionalNote });
+export const discardDeadLetterSchema = z.object({ deadLetterId: z.uuid(), note: reason });
+
+export const resetCircuitBreakerSchema = z.object({
+  organisationId: z.uuid(),
+  dependencyKey: z.string().regex(/^[a-z][a-z0-9_]*:[a-z0-9_.-]+$/),
+  note: reason,
+});
+
+export const EXCEPTION_STATUSES = ["open", "acknowledged", "resolved", "dismissed"] as const;
+
+export const updateExceptionStatusSchema = z
+  .object({ exceptionId: z.uuid(), status: z.enum(EXCEPTION_STATUSES), note: optionalNote })
+  .refine((v) => !["resolved", "dismissed"].includes(v.status) || (v.note?.length ?? 0) >= 1, {
+    path: ["note"],
+    message: "Add a note explaining the resolution.",
+  });
+
+export const addMemberSchema = z.object({
+  organisationId: z.uuid(),
+  email: z.email("Enter a valid email address.").trim().toLowerCase(),
+  roleKey: z.enum(ROLE_KEYS),
+});
+
+export const updateMembershipSchema = z.object({
+  membershipId: z.uuid(),
+  roleKey: z.enum(ROLE_KEYS),
+  status: z.enum(["active", "suspended"]),
+});
+
+/** Allows only same-origin relative paths (prevents open redirects after sign-in). */
+export function safeNextPath(value: string | null | undefined, fallback = "/"): string {
+  if (!value || !value.startsWith("/") || value.startsWith("//") || value.startsWith("/\\")) return fallback;
+  try {
+    const url = new URL(value, "http://localhost");
+    if (url.origin !== "http://localhost") return fallback;
+    return `${url.pathname}${url.search}`;
+  } catch {
+    return fallback;
+  }
+}
+
+export function fieldErrors(error: z.ZodError): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const issue of error.issues) {
+    const key = issue.path.map(String).join(".") || "form";
+    (out[key] ??= []).push(issue.message);
+  }
+  return out;
+}
+
+// =============================================================================
+// Phase 2: discovery, businesses and providers
+// =============================================================================
+
+/** Optional whole number entered as text ("" -> undefined). */
+const optionalInt = (label: string, min: number, max: number) =>
+  z
+    .string()
+    .trim()
+    .refine((v) => v === "" || (/^\d+$/.test(v) && Number(v) >= min && Number(v) <= max), {
+      message: `${label} must be a whole number from ${min} to ${max}.`,
+    });
+const requiredInt = (label: string, min: number, max: number) =>
+  z
+    .string()
+    .trim()
+    .refine((v) => /^\d+$/.test(v) && Number(v) >= min && Number(v) <= max, {
+      message: `${label} must be a whole number from ${min} to ${max}.`,
+    });
+const optionalDecimal = (label: string, min: number, max: number) =>
+  z
+    .string()
+    .trim()
+    .refine((v) => v === "" || (/^\d+(\.\d+)?$/.test(v) && Number(v) >= min && Number(v) <= max), {
+      message: `${label} must be a number from ${min} to ${max}.`,
+    });
+const audAmount = (label: string, { min = 0, required = true } = {}) =>
+  z
+    .string()
+    .trim()
+    .refine((v) => (!required && v === "") || (audToMicros(v) !== null && audToMicros(v)! >= min), {
+      message: `${label} must be an amount in dollars, such as 25 or 0.032.`,
+    });
+
+/** "2000, 2150 2750" -> ["2000", "2150", "2750"] (commas or whitespace). */
+export function splitList(value: string | undefined): string[] {
+  return (value ?? "").split(/[\s,]+/).filter(Boolean);
+}
+
+export const SCHEDULE_MODES = ["on_demand", "scheduled", "continuous"] as const;
+
+export const campaignFormSchema = z
+  .object({
+    organisationId: z.uuid(),
+    campaignId: z.uuid().optional(),
+    name: z.string().trim().min(3, "At least 3 characters.").max(120),
+    description: z.string().trim().max(1000),
+    providerConfigId: z.uuid("Choose a data provider."),
+    fallbackProviderConfigId: z.string(),
+    states: z.array(z.string()).min(1, "Choose at least one state or territory."),
+    industryKeys: z.array(z.string()).min(1, "Choose at least one industry."),
+    city: z.string().trim().max(80),
+    suburb: z.string().trim().max(80),
+    postcodes: z.string().trim().max(400),
+    keyword: z.string().trim().max(80),
+    categories: z.string().trim().max(800),
+    minRating: optionalDecimal("Minimum rating", 1, 5),
+    maxRating: optionalDecimal("Maximum rating", 1, 5),
+    minReviews: optionalInt("Minimum reviews", 0, 1_000_000),
+    maxReviews: optionalInt("Maximum reviews", 0, 1_000_000),
+    scheduleMode: z.enum(SCHEDULE_MODES),
+    scheduleIntervalMinutes: optionalInt("Interval", 15, 43_200),
+    pageSize: requiredInt("Results per page", 1, 50),
+    maxPagesPerSegment: requiredInt("Pages per segment", 1, 100),
+    runBudgetAud: audAmount("Budget per run", { min: 1 }),
+    incremental: z.boolean(),
+  })
+  .superRefine((v, ctx) => {
+    if (v.fallbackProviderConfigId && v.fallbackProviderConfigId === v.providerConfigId) {
+      ctx.addIssue({ code: "custom", path: ["fallbackProviderConfigId"], message: "Choose a different provider as the fallback." });
+    }
+    if (v.scheduleMode !== "on_demand") {
+      const minimum = v.scheduleMode === "scheduled" ? 60 : 15;
+      if (v.scheduleIntervalMinutes === "" || Number(v.scheduleIntervalMinutes) < minimum) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["scheduleIntervalMinutes"],
+          message: `Set an interval of at least ${minimum} minutes.`,
+        });
+      }
+    }
+  });
+export type CampaignFormValues = z.infer<typeof campaignFormSchema>;
+
+/** Form values -> criteria object for upsert_discovery_campaign (validated again there). */
+export function campaignCriteria(v: CampaignFormValues): Record<string, unknown> {
+  const criteria: Record<string, unknown> = { country: "AU", states: v.states, industry_keys: v.industryKeys };
+  if (v.city) criteria.city = v.city;
+  if (v.suburb) criteria.suburb = v.suburb;
+  const postcodes = splitList(v.postcodes);
+  if (postcodes.length) criteria.postcodes = postcodes;
+  if (v.keyword) criteria.keyword = v.keyword;
+  const categories = v.categories.split(",").map((c) => c.trim()).filter(Boolean);
+  if (categories.length) criteria.categories = categories;
+  if (v.minRating) criteria.min_rating = Number(v.minRating);
+  if (v.maxRating) criteria.max_rating = Number(v.maxRating);
+  if (v.minReviews) criteria.min_reviews = Number(v.minReviews);
+  if (v.maxReviews) criteria.max_reviews = Number(v.maxReviews);
+  return criteria;
+}
+
+export const setCampaignStatusSchema = z
+  .object({ campaignId: z.uuid(), status: z.enum(["active", "paused", "archived"]), reason: optionalNote })
+  .refine((v) => v.status !== "archived" || (v.reason?.length ?? 0) >= REASON_MIN, {
+    path: ["reason"],
+    message: `Say why the campaign is being archived (at least ${REASON_MIN} characters).`,
+  });
+
+export const startDiscoveryRunSchema = z.object({ campaignId: z.uuid(), ignoreFreshness: z.boolean() });
+
+export const controlDiscoveryRunSchema = z
+  .object({
+    runId: z.uuid(),
+    action: z.enum(["pause", "resume", "cancel"]),
+    reason: optionalNote,
+    additionalBudgetAud: z.string().trim().optional(),
+  })
+  .superRefine((v, ctx) => {
+    if (v.action === "cancel" && (v.reason?.length ?? 0) < REASON_MIN) {
+      ctx.addIssue({ code: "custom", path: ["reason"], message: `Give a reason of at least ${REASON_MIN} characters.` });
+    }
+    if (v.additionalBudgetAud && audToMicros(v.additionalBudgetAud) === null) {
+      ctx.addIssue({ code: "custom", path: ["additionalBudgetAud"], message: "Enter an amount in dollars, such as 2.50." });
+    }
+  });
+
+export const mergeBusinessesSchema = z.object({ keepBusinessId: z.uuid(), mergeBusinessId: z.uuid(), reason });
+export const resolveMatchCandidateSchema = z
+  .object({ candidateId: z.uuid(), decision: z.enum(["merge", "distinct"]), note: optionalNote })
+  .refine((v) => v.decision === "merge" || (v.note?.length ?? 0) >= REASON_MIN, {
+    path: ["note"],
+    message: `Say why they are different businesses (at least ${REASON_MIN} characters).`,
+  });
+export const requestBusinessRefreshSchema = z.object({
+  businessId: z.uuid(),
+  providerKey: z.string().regex(/^[a-z][a-z0-9_]{1,39}$/).optional(),
+});
+
+export const BUSINESS_STATUSES = ["active", "merged", "archived", "all"] as const;
+export const businessFiltersSchema = z.object({
+  q: z.string().trim().max(120).optional().catch(undefined),
+  status: z.enum(BUSINESS_STATUSES).optional().catch(undefined),
+  synthetic: z.enum(["all", "synthetic", "real"]).optional().catch(undefined),
+  state: z.string().regex(/^[A-Z]{2,3}$/).optional().catch(undefined),
+  industry_key: z.string().regex(/^[a-z_]+$/).optional().catch(undefined),
+  cursor: z.string().max(200).optional().catch(undefined),
+});
+
+// Providers -------------------------------------------------------------------
+
+export const AUTH_TYPES = ["none", "api_key_header", "api_key_query", "bearer", "basic", "oauth2_client_credentials"] as const;
+export const PAGINATION_METHODS = ["none", "cursor", "page_number", "offset_limit", "link_header"] as const;
+
+export const capabilityFormSchema = z.object({
+  capability: z.string(),
+  isEnabled: z.boolean(),
+  endpointPath: z.string().trim().max(300),
+  httpMethod: z.enum(["GET", "POST"]),
+  pagination: z.enum(PAGINATION_METHODS),
+  costPerRequest: audAmount("Cost per request", { required: false }),
+  permittedUses: z.array(z.string()),
+  mayStore: z.boolean(),
+  retentionDays: optionalInt("Retention", 1, 3650),
+  freshnessHours: optionalDecimal("Freshness", 0, 8760),
+  responseMapping: z.string().trim().max(8000),
+});
+export type CapabilityFormValues = z.infer<typeof capabilityFormSchema>;
+
+export const providerFormSchema = z
+  .object({
+    organisationId: z.uuid(),
+    providerConfigId: z.uuid().optional(),
+    key: z.string().trim().toLowerCase().regex(/^[a-z][a-z0-9_]{1,39}$/, "Lowercase letters, digits and underscores; start with a letter."),
+    kind: z.enum(["mock", "http"]),
+    name: z.string().trim().min(2, "At least 2 characters.").max(120),
+    priority: requiredInt("Priority", 0, 1000),
+    baseUrl: z.string().trim().max(300),
+    authType: z.enum(AUTH_TYPES),
+    authParamName: z.string().trim().max(64),
+    timeoutMs: requiredInt("Timeout", 1000, 25_000),
+    rateLimitPerMinute: requiredInt("Requests per minute", 1, 6000),
+    rateLimitPerDay: requiredInt("Requests per day", 1, 1_000_000),
+    maxConcurrency: requiredInt("Concurrent requests", 1, 50),
+    currency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/, "Use a three-letter currency code."),
+    fxRateToAud: optionalDecimal("Exchange rate", 0.0001, 10_000),
+    dailyLimitAud: audAmount("Daily limit", { min: 1 }),
+    monthlyLimitAud: audAmount("Monthly limit", { min: 1 }),
+    storePlaceIds: z.boolean(),
+    notes: z.string().trim().max(2000),
+    mock: z.object({
+      seed: requiredInt("Seed", 0, 2_147_483_647),
+      businessesPerSegment: requiredInt("Businesses per segment", 1, 500),
+      failureRate: optionalDecimal("Failure rate", 0, 1),
+      rateLimitRate: optionalDecimal("Rate-limit rate", 0, 1),
+      latencyMs: requiredInt("Latency", 0, 10_000),
+      duplicateRate: optionalDecimal("Duplicate rate", 0, 1),
+      missingReviewRate: optionalDecimal("Missing review rate", 0, 1),
+      downtime: z.boolean(),
+    }),
+    capabilities: z.array(capabilityFormSchema),
+  })
+  .superRefine((v, ctx) => {
+    if (v.kind === "http" && !/^https:\/\//.test(v.baseUrl)) {
+      ctx.addIssue({ code: "custom", path: ["baseUrl"], message: "Use an https:// address." });
+    }
+    if (v.currency !== "AUD" && !v.fxRateToAud) {
+      ctx.addIssue({ code: "custom", path: ["fxRateToAud"], message: "Set the exchange rate to AUD." });
+    }
+    const daily = audToMicros(v.dailyLimitAud);
+    const monthly = audToMicros(v.monthlyLimitAud);
+    if (daily !== null && monthly !== null && monthly < daily) {
+      ctx.addIssue({ code: "custom", path: ["monthlyLimitAud"], message: "The monthly limit must be at least the daily limit." });
+    }
+    v.capabilities.forEach((c, i) => {
+      if (c.mayStore && !c.retentionDays) {
+        ctx.addIssue({ code: "custom", path: ["capabilities", i, "retentionDays"], message: "Set how long data may be kept." });
+      }
+      if (c.responseMapping) {
+        try {
+          const parsed: unknown = JSON.parse(c.responseMapping);
+          if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("not an object");
+        } catch {
+          ctx.addIssue({ code: "custom", path: ["capabilities", i, "responseMapping"], message: "Enter a JSON object of field paths." });
+        }
+      }
+    });
+  });
+export type ProviderFormValues = z.infer<typeof providerFormSchema>;
+
+/** Form values -> config object for upsert_provider_config (validated again there). */
+export function providerConfigPayload(v: ProviderFormValues): Record<string, unknown> {
+  const rate = (s: string) => (s === "" ? 0 : Number(s));
+  return {
+    key: v.key,
+    kind: v.kind,
+    name: v.name,
+    priority: Number(v.priority),
+    base_url: v.kind === "http" ? v.baseUrl : null,
+    auth_type: v.kind === "http" ? v.authType : "none",
+    auth_param_name: v.kind === "http" && v.authParamName ? v.authParamName : null,
+    timeout_ms: Number(v.timeoutMs),
+    rate_limit_per_minute: Number(v.rateLimitPerMinute),
+    rate_limit_per_day: Number(v.rateLimitPerDay),
+    max_concurrency: Number(v.maxConcurrency),
+    currency: v.currency,
+    fx_rate_to_aud: v.currency === "AUD" ? 1 : Number(v.fxRateToAud),
+    daily_limit_micros: audToMicros(v.dailyLimitAud),
+    monthly_limit_micros: audToMicros(v.monthlyLimitAud),
+    store_place_ids: v.storePlaceIds,
+    notes: v.notes || null,
+    mock_settings:
+      v.kind === "mock"
+        ? {
+            seed: Number(v.mock.seed),
+            businesses_per_segment: Number(v.mock.businessesPerSegment),
+            failure_rate: rate(v.mock.failureRate),
+            rate_limit_rate: rate(v.mock.rateLimitRate),
+            latency_ms: Number(v.mock.latencyMs),
+            duplicate_rate: rate(v.mock.duplicateRate),
+            missing_review_rate: rate(v.mock.missingReviewRate),
+            downtime: v.mock.downtime,
+          }
+        : undefined,
+    capabilities: v.capabilities.map((c) => ({
+      capability: c.capability,
+      is_enabled: c.isEnabled,
+      endpoint_path: v.kind === "http" && c.endpointPath ? c.endpointPath : null,
+      http_method: c.httpMethod,
+      pagination: c.pagination,
+      cost_micros_per_request: c.costPerRequest ? audToMicros(c.costPerRequest) : 0,
+      permitted_uses: c.permittedUses,
+      may_store: c.mayStore,
+      retention_days: c.retentionDays ? Number(c.retentionDays) : null,
+      freshness_seconds: c.freshnessHours ? Math.round(Number(c.freshnessHours) * 3600) : 0,
+      response_mapping: v.kind === "http" && c.responseMapping ? (JSON.parse(c.responseMapping) as unknown) : {},
+    })),
+  };
+}
+
+export const setProviderStatusSchema = z
+  .object({
+    providerConfigId: z.uuid(),
+    status: z.enum(["draft", "approved", "suspended", "retired"]),
+    reason: optionalNote,
+  })
+  .refine((v) => !["suspended", "retired"].includes(v.status) || (v.reason?.length ?? 0) >= REASON_MIN, {
+    path: ["reason"],
+    message: `Give a reason of at least ${REASON_MIN} characters.`,
+  });
+
+export const setProviderCredentialSchema = z.object({
+  providerConfigId: z.uuid(),
+  secret: z
+    .string()
+    .min(8, "Credentials are at least 8 characters.")
+    .max(4096)
+    .regex(/^[\x20-\x7e]+$/, "Use printable characters only."),
+});
+
+export const setAllowedHostSchema = z.object({
+  organisationId: z.uuid(),
+  host: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(/^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/, "Enter a hostname such as api.provider.com (no https://, port or path)."),
+  allowed: z.boolean(),
+  note: optionalNote,
+});
+
+/** Route parameters are untrusted: check ids before querying (an invalid uuid would be a database error). */
+export function isUuid(value: string): boolean {
+  return z.uuid().safeParse(value).success;
+}

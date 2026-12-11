@@ -1,0 +1,42 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { AccessDenied } from "@/components/common/access-denied";
+import { PageHeader } from "@/components/common/page-header";
+import { CampaignForm } from "@/components/discovery/campaign-form";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { fetchCampaign } from "@/lib/data/queries";
+import { createClient } from "@/lib/supabase/server";
+import { isUuid } from "@/lib/validation/schemas";
+import { can, requireOrganisation } from "@/server/auth/session";
+import { campaignFormData } from "../../form-data";
+
+export const metadata: Metadata = { title: "Edit discovery campaign" };
+
+export default async function EditCampaignPage(props: PageProps<"/discovery/[campaignId]/edit">) {
+  const { campaignId } = await props.params;
+  const session = await requireOrganisation();
+  const org = session.active;
+  if (!can(org, "discovery.manage")) return <AccessDenied permission="discovery.manage" />;
+  if (!isUuid(campaignId)) notFound();
+  const supabase = await createClient();
+  const campaign = await fetchCampaign(supabase, org.organisation_id, campaignId);
+  if (!campaign) notFound();
+  const { providers, searchCostMicros } = await campaignFormData(supabase, org.organisation_id);
+  return (
+    <>
+      <PageHeader title={`Edit “${campaign.name}”`} description="Changes apply to the next run. Runs in progress keep their budget." />
+      {campaign.status === "archived" ? (
+        <Alert>
+          <AlertDescription>This campaign is archived and can no longer be changed.</AlertDescription>
+        </Alert>
+      ) : (
+        <CampaignForm
+          organisationId={org.organisation_id}
+          campaign={campaign}
+          providers={providers}
+          searchCostMicros={searchCostMicros}
+        />
+      )}
+    </>
+  );
+}

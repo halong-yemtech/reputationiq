@@ -1,0 +1,81 @@
+/**
+ * RBAC catalogue. The database (public.permissions, public.roles,
+ * public.role_permissions) is the enforcement point; this mirror drives UI
+ * gating only. tests/db/parity.test.ts keeps both identical.
+ */
+export const PERMISSIONS = [
+  "organisation.manage",
+  "members.read",
+  "members.manage",
+  "audit.read",
+  "settings.manage",
+  "automation.read",
+  "automation.pause",
+  "automation.resume",
+  "jobs.manage",
+  "events.read",
+  "exceptions.read",
+  "exceptions.manage",
+  "costs.read",
+  "businesses.read",
+  "businesses.manage",
+  "discovery.read",
+  "discovery.manage",
+  "providers.manage",
+] as const;
+
+export type Permission = (typeof PERMISSIONS)[number];
+
+export const ROLE_KEYS = ["owner", "admin", "operations", "finance", "sales", "analyst", "viewer"] as const;
+export type RoleKey = (typeof ROLE_KEYS)[number];
+
+export const ROLE_RANK: Record<RoleKey, number> = {
+  owner: 100,
+  admin: 90,
+  operations: 60,
+  finance: 50,
+  sales: 40,
+  analyst: 30,
+  viewer: 10,
+};
+
+export const ROLE_PERMISSIONS: Record<RoleKey, readonly Permission[]> = {
+  owner: PERMISSIONS,
+  admin: PERMISSIONS,
+  operations: [
+    "members.read", "automation.read", "automation.pause", "jobs.manage",
+    "events.read", "exceptions.read", "exceptions.manage",
+    "businesses.read", "businesses.manage", "discovery.read", "discovery.manage",
+  ],
+  finance: [
+    "members.read", "automation.read", "automation.pause", "events.read",
+    "exceptions.read", "costs.read", "audit.read", "businesses.read", "discovery.read",
+  ],
+  sales: [
+    "members.read", "automation.read", "automation.pause", "events.read", "exceptions.read",
+    "businesses.read", "discovery.read",
+  ],
+  analyst: [
+    "members.read", "automation.read", "events.read", "exceptions.read", "costs.read",
+    "businesses.read", "discovery.read",
+  ],
+  viewer: ["members.read", "events.read", "businesses.read"],
+};
+
+export function isPermission(value: string): value is Permission {
+  return (PERMISSIONS as readonly string[]).includes(value);
+}
+
+export function isRoleKey(value: string): value is RoleKey {
+  return (ROLE_KEYS as readonly string[]).includes(value);
+}
+
+/** Roles a member of `actorRole` may grant (ranked at or below their own). */
+export function assignableRoles(actorRole: RoleKey): RoleKey[] {
+  return ROLE_KEYS.filter((role) => ROLE_RANK[role] <= ROLE_RANK[actorRole]);
+}
+
+export function hasPermission(granted: Iterable<string>, permission: Permission): boolean {
+  for (const p of granted) if (p === permission) return true;
+  return false;
+}

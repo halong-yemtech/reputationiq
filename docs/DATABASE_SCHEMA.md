@@ -1,0 +1,182 @@
+# Database schema
+
+Source of truth: `supabase/migrations/`. This document summarises it. When they disagree, the migrations win. Fix this document in the same change.
+
+## Migrations
+
+| File | Contents |
+| --- | --- |
+| `20261211000000_extensions.sql` | `pg_cron`, `pg_net`, `pgmq`, `supabase_vault` |
+| `20261211000100_foundation.sql` | Default-privilege lockdown, `private` schema, utilities (`slugify`, `is_valid_abn`), tenancy, RBAC, RLS helpers |
+| `20261211000200_platform_core.sql` | Audit log, settings, feature flags, kill switches, state-machine engine, exceptions, cost categories |
+| `20261211000300_event_engine.sql` | Event catalogue, domain events, outbox, handlers, subscriptions, workflows, jobs, dead letters, locks, circuit breakers, worker runs, cost ledger, pgmq queues, worker RPCs |
+| `20261211000400_control_centre_api.sql` | User-facing RPCs (context, organisations, members, controls, self-test, dead letters, circuits, exceptions, settings, snapshots) |
+| `20261211000500_realtime_and_schedules.sql` | Realtime broadcast trigger and policy, worker trigger via pg_net + Vault, maintenance, cron schedules |
+| `20261211000600_providers.sql` | Phase 2 permissions; Australian states and industry reference data; provider configuration, capabilities and licence scope, approved destinations, request log, daily usage; the provider call gate (`provider_call_begin`/`provider_call_finish`); Vault-backed credentials; the seeded mock provider |
+| `20261211000700_business_identity.sql` | Normalisation and matching functions; legal entities, businesses, locations, identifiers, match candidates, merge history, licensed provider snapshots; ingest, merge and refresh RPCs; the `business.refresh` handler |
+| `20261211000800_discovery.sql` | Discovery campaigns, runs, segments, pages and coverage; run budget, checkpoint and failover logic; the `discovery.fetch_page` handler; scheduler and maintenance additions |
+
+## Conventions
+
+- **UUID** primary keys (`gen_random_uuid()`), except append-only logs, which use `bigint identity` for cheap cursor pagination (`audit_logs.id`, `domain_events.seq`).
+- Every tenant table has `organisation_id uuid not null references organisations on delete cascade` and an index leading with it.
+- `created_at`/`updated_at` (trigger `private.set_updated_at`). State-machine tables also have `state_entered_at`, stamped by the enforcement trigger.
+- Money: customer amounts in `bigint` cents (from Phase 5); operational costs in `bigint` AUD micro-dollars (`cost_micros`). Provider prices are stored in the provider's currency (micro-units) with an 8-dp FX rate, and converted to AUD micros once, when the cost is recorded.
+- `is_synthetic boolean` on events, jobs, workflows, costs, provider requests, businesses, snapshots, campaigns and runs. Synthetic rows are excluded from business metrics and labelled in the UI.
+- Text limits and enum-like values are enforced with `check` constraints; JSON columns check `jsonb_typeof` and size.
+- Schema `private` holds helpers and internals. It is not exposed through the API (`authenticated` has `usage` only so RLS policies can call its helpers).
+
+## Tables (50)
+
+### Tenancy and access
+| Table | Purpose | RLS read |
+| --- | --- | --- |
+| `organisations` | Tenant; `execution_mode` simulation/live (default simulation); optional ABN (ATO-checked) | members |
+| `profiles` | One per `auth.users` row, synced by trigger; `full_name` editable by self | self + colleagues |
+| `permissions` | 18 permission keys (5 added in Phase 2: `businesses.read`, `businesses.manage`, `discovery.read`, `discovery.manage`, `providers.manage`); `is_sensitive` flag | all authenticated |
+| `roles` | 7 roles with unique `rank` | all authenticated |
+| `role_permissions` | Grants | all authenticated |
+| `memberships` | (organisation, profile) unique; role; `active`/`suspended`; last-owner trigger | members of the org |
+
+### Platform
+| Table | Purpose | RLS read |
+| --- | --- | --- |
+| `audit_logs` | Append-only (trigger blocks update, delete and truncate) | `audit.read` |
+| `setting_definitions` / `system_settings` | Typed, defaulted settings per organisation (monitoring thresholds in Phase 1) | all / members |
+| `feature_flags` | Per-organisation flags | members |
+| `automation_control_types` / `automation_controls` | Kill-switch catalogue and per-organisation state | all / members |
+| `state_machines`, `state_machine_states`, `state_machine_transitions` | Data-driven state machines | all authenticated |
+| `exception_records` | De-duplicated exceptions (open/acknowledged unique per `dedupe_key`) | `exceptions.read` |
+| `cost_categories` | 14 cost categories (specification §32) | all authenticated |
+
+### Event and job engine
+| Table | Purpose | RLS read |
+| --- | --- | --- |
+| `event_types` | Event catalogue (type, version, entity type, broadcast flag) | all authenticated |
+| `domain_events` | Immutable events; `seq` cursor; unique `(organisation_id, idempotency_key)`; metadata ≤ 16 KB | `events.read` |
+| `outbox_events` | Transactional outbox; pending/dispatched/failed with backoff | none (service only) |
+| `job_handlers` | Handler config (queue, attempts, backoff, lease, controls, dependency) | all authenticated |
+| `event_subscriptions` | event type → handler | all authenticated |
+| `workflow_definitions` / `workflow_stages` | Workflow catalogue, stage SLAs | all authenticated |
+| `workflow_executions` | Per-instance status, timings, SLA, waiting/failure reason, retries, cost, pause | `automation.read` |
+| `background_jobs` | Unique `(organisation, handler, idempotency_key)`; lease token and expiry; attempts | `automation.read` |
+| `dead_letter_jobs` | Failed jobs awaiting replay or discard | `automation.read` |
+| `job_locks` | Named mutual-exclusion locks with TTL | none (service only) |
+| `circuit_breakers` | Per (organisation, dependency) breaker state | `automation.read` |
+| `worker_runs` | Shared worker run log (no tenant column) | none directly; timing via `get_system_health` |
+| `cost_events` | Cost ledger: AUD micros, original currency and minor units, FX rate (8 dp), estimate flag; unique idempotency key | `costs.read` |
+
+pgmq queues: `jobs_critical`, `jobs_default`, `jobs_bulk` (tables `pgmq.q_*`, archives `pgmq.a_*`).
+
+### Reference data (Phase 2)
+| Table | Purpose | RLS read |
+| --- | --- | --- |
+| `au_states` | The 8 states and territories | all authenticated |
+| `industries` | 20 industry keys used by discovery criteria and coverage | all authenticated |
+
+### Providers (Phase 2)
+| Table | Purpose | RLS read |
+| --- | --- | --- |
+| `provider_configs` | One per provider and organisation: kind (`mock`/`http`), status (state machine `provider_config`), base URL, auth type, Vault secret id, timeout (1–25 s), rate and concurrency limits, currency and FX rate, daily and monthly spend limits, `store_place_ids`, mock settings | `discovery.read` or `providers.manage`; **column grant excludes `credential_secret_id`** |
+| `provider_capabilities` | Per (provider, capability): enabled, endpoint, method, request params, response mapping, pagination, price per request, permitted uses, `may_store`, `retention_days`, `freshness_seconds` | `discovery.read` or `providers.manage` |
+| `provider_allowed_hosts` | Approved destination hosts for HTTP providers (owners only change them) | `providers.manage` |
+| `provider_requests` | One row per call: capability, intended use, outcome, HTTP status, latency, unit price, currency, FX, estimated and actual cost, items, completeness, job/run/business links; unique idempotency key | `discovery.read` |
+| `provider_usage_daily` | Per (provider, day): request count, error count, cost | `discovery.read` |
+
+### Businesses (Phase 2)
+| Table | Purpose | RLS read |
+| --- | --- | --- |
+| `legal_entities` | ABN (ATO-checked) and ACN with legal name, unique per organisation | `businesses.read` |
+| `businesses` | Canonical business: display and normalised name, legal entity, parent (franchise/branch), structure, industry, categories, domain, E.164 phone, address, coordinates, status (state machine `business`: active, merged, closed), `merged_into_id`, first/last seen | `businesses.read` |
+| `business_locations` | Addresses per provider listing; one primary | `businesses.read` |
+| `business_identifiers` | ABN, ACN, provider ID (namespaced by provider), place ID, domain, phone; source and match rule; unique per business, and a provider listing maps to one business | `businesses.read` |
+| `business_match_candidates` | Possible duplicates for review: score, signals, status (state machine `business_match_candidate`), decision and note; unique per unordered pair | `businesses.read` |
+| `business_merge_history` | Append-only (trigger): kept and merged IDs, method, score, reason, snapshot of the merged record, what moved | `businesses.read` |
+| `external_business_snapshots` | Licensed provider fields (rating, review count, categories, completeness) with `permitted_uses` and `retain_until`; written only when the capability allows storage | `businesses.read` |
+
+### Discovery (Phase 2)
+| Table | Purpose | RLS read |
+| --- | --- | --- |
+| `discovery_campaigns` | Criteria, states and industries, primary and fallback provider, schedule mode and interval, `next_run_at`, page size, max pages per segment, run budget, status (state machine `discovery_campaign`) | `discovery.read` |
+| `discovery_runs` | Snapshot of the campaign at start, status (state machine `discovery_run`), budget and cost, counters, failover and resume counts, waiting, pause and failure reasons | `discovery.read` |
+| `discovery_run_segments` | One per (state, industry): status, provider, page-token checkpoint, pages, empty-page streak, counts, stop reason | `discovery.read` |
+| `discovery_pages` | One per recorded page; primary key (run, page_seq) makes recording idempotent | `discovery.read` |
+| `discovery_coverage` | Per (state, industry): sweeps, last sweep, last run and stop reason, new businesses found | `discovery.read` |
+
+### Planned tables (specification §35)
+Added by the phase that needs them: contacts and provenance (P4 with consent); review cache and observations (P3, kept separate from permanent records under licence rules); assessments, opportunities, scores and probability estimates (P3); consents, suppression, templates and versions, campaigns, sequences, email queue, outbound and inbound messages, threads, email events, conversations and messages (P4); AI decisions, negotiations, offers, pricing rules and versions, quotations, agreements and items, authorisations, clients (P5); review cases, evidence, approvals, report submissions, status checks, outcomes, appeals (P6); invoices and items, bank accounts, bank transactions, payments, payment matches, reminders, expenses (P7); experiments, variants, assignments, results, statistical models and versions, cohorts, forecasts, simulation runs (P8).
+
+## Functions
+
+### User RPCs (`authenticated`; every one checks permission inside)
+| RPC | Permission | Effect |
+| --- | --- | --- |
+| `get_my_context()` | signed in | Profile and active memberships with permissions |
+| `create_organisation(name, slug?)` | signed in | New org, caller becomes owner, switches seeded paused |
+| `add_member_by_email(org, email, role)` | `members.manage` + rank | Adds an existing staff account |
+| `update_membership(id, role, status)` | `members.manage` + rank | Role or status change; last-owner protected |
+| `set_automation_control(org, key, paused, reason?)` | `automation.pause` / `automation.resume` | Kill switch; resume needs a reason; wakes deferred jobs |
+| `set_workflow_execution_paused(id, paused, reason?)` | `automation.pause` / `automation.resume` | Per-workflow pause |
+| `request_pipeline_self_test(org, failures 0–5)` | `jobs.manage` | Synthetic workflow + event |
+| `retry_dead_letter(id, note?)` | `jobs.manage` | Replay |
+| `discard_dead_letter(id, note)` | `jobs.manage` | Discard (note ≥ 5) |
+| `reset_circuit_breaker(org, key, note)` | `jobs.manage` | Close circuit, wake jobs |
+| `update_exception_status(id, status, note?)` | `exceptions.manage` | Transition; note required to resolve or dismiss |
+| `update_system_setting(org, key, value)` | `settings.manage` | Typed setting update |
+| `get_control_centre_snapshot(org)` | `automation.read` | Aggregated Control Centre state |
+| `get_system_health(org)` | `automation.read` | Cron status, worker run timings, trigger configured |
+| `upsert_provider_config(org, id?, config)` | `providers.manage` | Create or change a provider; a material change returns an approved provider to draft |
+| `set_provider_status(id, status, reason?)` | `providers.manage` | Approve (needs credential, approved host, an enabled capability with uses), suspend, retire, back to draft; reason required to suspend or retire |
+| `set_provider_credential(id, secret)` | `providers.manage` | Write-only: stores the secret in Vault |
+| `set_provider_allowed_host(org, host, allowed, note?)` | owner (rank ≥ 100) + `providers.manage` | Approve or remove a destination; refuses local, internal and reserved names |
+| `get_provider_overview(org)` | `discovery.read` | Per-provider status, circuit, usage against limits, failures, latency |
+| `list_businesses(org, filters, limit)` | `businesses.read` | Filtered, keyset-paged list |
+| `get_business_detail(id)` | `businesses.read` | Record, identifiers, candidates (with `keeps_other`), snapshots, locations, merges, children |
+| `list_match_candidates(org, status, limit)` | `businesses.read` | Duplicate review queue |
+| `merge_businesses(kept, merged, reason)` | `businesses.manage` | Manual merge (reason ≥ 5 characters) |
+| `resolve_match_candidate(id, decision, note?)` | `businesses.manage` | Merge, or mark distinct (reason ≥ 5 characters) |
+| `request_business_refresh(id, provider_key)` | `businesses.manage` | Publishes `business.refresh_requested` |
+| `upsert_discovery_campaign(org, id?, campaign)` | `discovery.manage` | Create or change a campaign |
+| `set_discovery_campaign_status(id, status, reason?)` | `discovery.manage` | Activate (needs an approved provider), pause, archive |
+| `start_discovery_run(id, ignore_freshness?)` | `discovery.manage` | Queue a run now; refused while one is active or the last sweep is fresh |
+| `control_discovery_run(id, action, reason?, added_budget?)` | `discovery.manage` | Pause, resume (optionally adding budget), cancel (reason required) |
+| `get_discovery_coverage(org)` | `discovery.read` | Industry × state coverage grid |
+
+The allowlist is exactly these 30 (`tests/db/security-posture.test.ts`).
+
+### Service RPCs (`service_role` only)
+`dispatch_outbox`, `claim_jobs`, `complete_job`, `fail_job`, `defer_job`, `enqueue_job`, `publish_event`, `acquire_job_lock`, `release_job_lock`, `record_cost_event`, `start_worker_run`, `finish_worker_run`, `complete_self_test`; Phase 2: `discovery_begin_page`, `discovery_record_page`, `discovery_fail_run`, `finish_provider_request`, `business_refresh_begin`, `business_refresh_record`. Every Phase 2 service RPC checks the caller still holds the job's lease (`RQ004`).
+
+### Private internals (not callable through the API)
+`publish_event`, `create_job`, `dispatch_outbox`, `dead_letter_job`, `backoff_seconds`, `raise_exception_record`, `wake_deferred_jobs`, `circuit_check`, `circuit_record`, `reap_expired_job_leases`, `trigger_worker`, `run_maintenance`, `write_audit`, `require_permission`, `has_permission`, `member_org_ids`, `permitted_org_ids`, `enforce_state_machine`, `define_state_machine`, `get_setting`, `blocking_controls`, `seed_organisation_defaults`, `broadcast_domain_event`.
+
+Phase 2:
+- **Providers:** `provider_call_begin`, `provider_call_finish`, `provider_reject`, `provider_defer`, `abandon_stale_provider_requests`, `provider_runtime`, `seed_mock_provider`, `default_provider_capabilities`, validators (`validate_mock_settings`, `validate_response_mapping`, `valid_endpoint_path`, `validate_request_params`), `cfg_*` config readers, `require_job_lease`.
+- **Identity:** `normalise_business_name`, `normalise_phone_au`, `normalise_domain`, `normalise_street`, `name_tokens`, `token_jaccard`, `business_match_score`, `business_match_rule`, `match_thresholds`, `is_valid_acn`, `resolve_business`, `ingest_business`, `add_business_identifier`, `upsert_snapshot`, `merge_business_records`, `business_summary`.
+- **Discovery:** `validate_discovery_criteria`, `create_discovery_run`, `enqueue_discovery_page`, `discovery_run_spend`, `pause_discovery_run`, `finish_discovery_run`, `discovery_fresh_until`, `fail_orphaned_discovery_runs`, `schedule_due_discovery_runs`.
+
+## Error codes
+
+| SQLSTATE | Meaning |
+| --- | --- |
+| `42501` | Permission denied (or append-only violation) |
+| `22023` | Invalid input (message written for staff) |
+| `P0002` | Not found |
+| `23505` | Duplicate |
+| `23514` | Business rule (e.g. last owner) |
+| `RQ001` | Invalid state transition |
+| `RQ003` | Idempotency key reused for a different event |
+| `RQ004` | Job lease not held |
+
+## Retention
+
+| Data | Retention |
+| --- | --- |
+| Dispatched outbox rows | 7 days |
+| Worker runs | 30 days |
+| pgmq archive rows | 30 days |
+| Cron run history | 7 days |
+| Expired job locks | 1 day after expiry |
+| Provider snapshots (`external_business_snapshots`) | Until `retain_until` (from the capability's `retention_days`); never written when the licence does not allow storage |
+| Provider request log (`provider_requests`) | 180 days after the request; costs remain in `cost_events` |
+| Domain events, audit logs | Indefinite for now. Policy to be set with legal review; purging audit requires the explicit `riq.allow_audit_purge` session flag |

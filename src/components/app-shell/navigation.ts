@@ -1,0 +1,215 @@
+import {
+  ActivityIcon,
+  BanknoteIcon,
+  BarChart3Icon,
+  BotIcon,
+  BriefcaseIcon,
+  Building2Icon,
+  CalculatorIcon,
+  ClipboardCheckIcon,
+  CpuIcon,
+  FileSearchIcon,
+  FileTextIcon,
+  GaugeIcon,
+  HeartPulseIcon,
+  HouseIcon,
+  InboxIcon,
+  KeyRoundIcon,
+  LayoutDashboardIcon,
+  MailIcon,
+  MapIcon,
+  MegaphoneIcon,
+  MessagesSquareIcon,
+  ScaleIcon,
+  ScrollTextIcon,
+  SearchIcon,
+  ServerCogIcon,
+  SettingsIcon,
+  ShieldCheckIcon,
+  SirenIcon,
+  UsersIcon,
+  WorkflowIcon,
+  WrenchIcon,
+  type LucideIcon,
+} from "lucide-react";
+import type { Permission } from "@/lib/auth/permissions";
+
+/**
+ * Navigation (specification section 34). Each group is a section in the icon
+ * rail; its items appear in the section menu. Items without an `href` are
+ * planned for a later phase: shown disabled with their phase, never linked to
+ * placeholder pages. `permission` hides items the member cannot use.
+ */
+export interface NavItem {
+  title: string;
+  href?: string;
+  icon: LucideIcon;
+  permission?: Permission;
+  phase?: number;
+}
+
+export interface NavGroup {
+  key: string;
+  title: string;
+  /** Rail icon for the section. */
+  icon: LucideIcon;
+  items: NavItem[];
+}
+
+export const NAVIGATION: NavGroup[] = [
+  {
+    key: "overview",
+    title: "Overview",
+    icon: HouseIcon,
+    items: [
+      { title: "Executive Dashboard", icon: LayoutDashboardIcon, phase: 8 },
+      { title: "Live Activity", href: "/activity", icon: ActivityIcon, permission: "events.read" },
+      { title: "Automation Control Centre", href: "/automation", icon: GaugeIcon, permission: "automation.read" },
+      { title: "Exceptions", href: "/exceptions", icon: SirenIcon, permission: "exceptions.read" },
+    ],
+  },
+  {
+    key: "business",
+    title: "Business Intelligence",
+    icon: Building2Icon,
+    items: [
+      { title: "Business Discovery", href: "/discovery", icon: SearchIcon, permission: "discovery.read" },
+      { title: "All Businesses", href: "/businesses", icon: Building2Icon, permission: "businesses.read" },
+      { title: "Industries", href: "/industries", icon: BriefcaseIcon, permission: "discovery.read" },
+      { title: "Geographic Coverage", href: "/coverage", icon: MapIcon, permission: "discovery.read" },
+      { title: "API Providers", href: "/providers", icon: ServerCogIcon, permission: "discovery.read" },
+      { title: "Data Acquisition Jobs", href: "/acquisition-jobs", icon: CpuIcon, permission: "discovery.read" },
+    ],
+  },
+  {
+    key: "reviews",
+    title: "Review Intelligence",
+    icon: FileSearchIcon,
+    items: [
+      { title: "Review Assessments", icon: FileSearchIcon, phase: 3 },
+      { title: "Potential Opportunities", icon: FileSearchIcon, phase: 3 },
+      { title: "Review Analysis Queue", icon: FileSearchIcon, phase: 3 },
+    ],
+  },
+  {
+    key: "acquisition",
+    title: "Customer Acquisition",
+    icon: MegaphoneIcon,
+    items: [
+      { title: "Leads", icon: UsersIcon, phase: 3 },
+      { title: "Campaigns", icon: MailIcon, phase: 4 },
+      { title: "Email Templates", icon: MailIcon, phase: 4 },
+      { title: "Email Queue", icon: MailIcon, phase: 4 },
+      { title: "Delivery Monitoring", icon: MailIcon, phase: 4 },
+    ],
+  },
+  {
+    key: "communication",
+    title: "Communication",
+    icon: MessagesSquareIcon,
+    items: [
+      { title: "Unified Inbox", icon: InboxIcon, phase: 4 },
+      { title: "AI Conversations", icon: BotIcon, phase: 5 },
+      { title: "Active Negotiations", icon: BotIcon, phase: 5 },
+      { title: "Human Takeover", icon: BotIcon, phase: 5 },
+    ],
+  },
+  {
+    key: "commercial",
+    title: "Commercial",
+    icon: BriefcaseIcon,
+    items: [
+      { title: "Sales Pipeline", icon: BriefcaseIcon, phase: 5 },
+      { title: "Quotations", icon: FileTextIcon, phase: 5 },
+      { title: "Agreements", icon: FileTextIcon, phase: 5 },
+      { title: "Pricing Rules", icon: CalculatorIcon, phase: 5 },
+      { title: "Clients", icon: Building2Icon, phase: 5 },
+    ],
+  },
+  {
+    key: "operations",
+    title: "Service Operations",
+    icon: WrenchIcon,
+    items: [
+      { title: "Review Cases", icon: ClipboardCheckIcon, phase: 6 },
+      { title: "Evidence Management", icon: ClipboardCheckIcon, phase: 6 },
+      { title: "Reporting Queue", icon: ClipboardCheckIcon, phase: 6 },
+      { title: "Outcome Monitoring", icon: ClipboardCheckIcon, phase: 6 },
+      { title: "Appeals", icon: ScaleIcon, phase: 6 },
+    ],
+  },
+  {
+    key: "finance",
+    title: "Finance",
+    icon: BanknoteIcon,
+    items: [
+      { title: "Successful Outcomes", icon: BanknoteIcon, phase: 7 },
+      { title: "Invoices", icon: BanknoteIcon, phase: 7 },
+      { title: "Bank Transfers", icon: BanknoteIcon, phase: 7 },
+      { title: "Reconciliation", icon: BanknoteIcon, phase: 7 },
+      { title: "Accounts Receivable", icon: BanknoteIcon, phase: 7 },
+      { title: "Expenses", icon: BanknoteIcon, phase: 7 },
+      { title: "Profitability", icon: BarChart3Icon, phase: 8 },
+    ],
+  },
+  {
+    key: "analytics",
+    title: "Quantitative Analytics",
+    icon: BarChart3Icon,
+    items: [
+      { title: "Conversion Funnels", icon: BarChart3Icon, phase: 8 },
+      { title: "Cohort Analysis", icon: BarChart3Icon, phase: 8 },
+      { title: "Probability Models", icon: BarChart3Icon, phase: 3 },
+      { title: "A/B Testing", icon: BarChart3Icon, phase: 8 },
+      { title: "Forecasting", icon: BarChart3Icon, phase: 8 },
+      { title: "Monte Carlo Simulation", icon: BarChart3Icon, phase: 8 },
+      { title: "Unit Economics", icon: BarChart3Icon, phase: 8 },
+      { title: "Statistical Reports", icon: BarChart3Icon, phase: 8 },
+    ],
+  },
+  {
+    key: "admin",
+    title: "Administration",
+    icon: SettingsIcon,
+    items: [
+      { title: "Automation Workflows", icon: WorkflowIcon, phase: 4 },
+      { title: "Integration Settings", href: "/admin/integrations", icon: ServerCogIcon, permission: "providers.manage" },
+      { title: "Email Settings", icon: MailIcon, phase: 4 },
+      { title: "Banking Settings", icon: BanknoteIcon, phase: 7 },
+      { title: "AI Settings", icon: BotIcon, phase: 5 },
+      { title: "Staff", href: "/admin/staff", icon: UsersIcon, permission: "members.read" },
+      { title: "Permissions", href: "/admin/permissions", icon: KeyRoundIcon, permission: "members.read" },
+      { title: "Compliance", icon: ShieldCheckIcon, phase: 4 },
+      { title: "Audit Logs", href: "/admin/audit-logs", icon: ScrollTextIcon, permission: "audit.read" },
+      { title: "System Health", href: "/admin/system-health", icon: HeartPulseIcon, permission: "automation.read" },
+    ],
+  },
+];
+
+/** Filters out items the member lacks permission for; keeps planned items. */
+export function visibleNavigation(permissions: readonly string[]): NavGroup[] {
+  return NAVIGATION.map((group) => ({
+    ...group,
+    items: group.items.filter((item) => !item.permission || permissions.includes(item.permission)),
+  })).filter((group) => group.items.length > 0);
+}
+
+export function isActiveHref(pathname: string, href: string): boolean {
+  return pathname === href || pathname.startsWith(`${href}/`);
+}
+
+/** The section whose page is currently shown, if any. */
+export function sectionForPath(groups: readonly NavGroup[], pathname: string): NavGroup | undefined {
+  return groups.find((g) => g.items.some((i) => i.href && isActiveHref(pathname, i.href)));
+}
+
+/** Where the rail sends you for a section: its first available page. */
+export function sectionHref(group: NavGroup): string | undefined {
+  return group.items.find((i) => i.href)?.href;
+}
+
+/** Earliest phase in which a section with no available page gets one. */
+export function sectionPhase(group: NavGroup): number | undefined {
+  const phases = group.items.flatMap((i) => (i.phase ? [i.phase] : []));
+  return phases.length > 0 ? Math.min(...phases) : undefined;
+}

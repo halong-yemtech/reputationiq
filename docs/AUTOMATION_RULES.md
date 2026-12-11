@@ -1,0 +1,210 @@
+# Automation rules
+
+How events, jobs, retries and controls behave. These rules are implemented in `supabase/migrations/20261211000300_event_engine.sql` and `src/lib/jobs/` and tested in `tests/db/event-engine.test.ts` and `tests/db/job-engine.test.ts`. Data acquisition (Phase 2, §9) adds `20261211000600_providers.sql`, `20261211000700_business_identity.sql` and `20261211000800_discovery.sql`, tested end to end with the real handlers and the mock provider in `tests/db/discovery.test.ts` (event schemas in `tests/db/event-contracts.test.ts`, handler configuration in `tests/db/parity.test.ts`).
+
+## 1. Events
+
+Every event row (`public.domain_events`) carries: unique id, `seq` (monotonic cursor), `event_type`, `event_version`, `entity_type` and `entity_id`, `correlation_id`, `causation_id`, `occurred_at` and `recorded_at`, actor type and id, `source`, permitted `metadata` (≤ 16 KB, strict per-type schema), `idempotency_key` (unique per organisation), and an `is_synthetic` flag.
+
+- **Immutable.** Update and delete are rejected by trigger. They are only removed when their organisation is deleted.
+- **Idempotent publish.** Re-publishing the same key returns the existing event. Reusing a key for a *different* event raises `RQ003`.
+- **Correlation.** If no correlation id is given, one is inherited from the causing event, or the event's own id is used.
+- **Metadata is minimal by design.** Strict schemas reject unknown keys, so personal data cannot leak into the event log by accident.
+
+### Phase 1 catalogue (implemented)
+
+| Event | Entity | Metadata |
+| --- | --- | --- |
+| `organisation.created` | organisation | `slug` |
+| `membership.created` | membership | `role_key` |
+| `membership.updated` | membership | `role_key`, `status`, `previous_role_key`, `previous_status` |
+| `automation.control_changed` | organisation | `control_key`, `is_paused` |
+| `system.self_test_requested` | workflow_execution | `simulated_failures` (0–5) |
+| `system.self_test_completed` | workflow_execution | `outcome`, `attempts`, `duration_ms` |
+| `job.dead_lettered` | background_job | `handler_key`, `attempts`, `error_class`, `dead_letter_id` |
+| `job.replayed` | background_job | `handler_key`, `dead_letter_id` |
+| `exception.raised` | exception_record | `category`, `severity` |
+| `exception.status_changed` | exception_record | `from`, `to` |
+| `circuit.opened` | circuit_breaker | `dependency_key`, `consecutive_failures` |
+| `circuit.closed` | circuit_breaker | `dependency_key`, `manual_reset?` |
+
+### Phase 2 catalogue (implemented)
+
+| Event | Entity | Metadata |
+| --- | --- | --- |
+| `provider.config_changed` | provider_config | `provider_key`, `change` (created, updated, reverted_to_draft, approved, suspended, retired, draft, credential_set), `status` |
+| `provider.allowed_host_changed` | organisation | `host`, `allowed` |
+| `business.discovered` | business | `provider_key`, `discovery_run_id`, `source` (`discovery`) |
+| `business.match_suggested` | business | `candidate_id`, `candidate_business_id`, `score` |
+| `business.match_resolved` | business | `candidate_id`, `candidate_business_id`, `decision` (`distinct`) |
+| `business.merged` | business (the kept record) | `merged_business_id`, `method` (manual, candidate), `candidate_id`, `score` |
+| `business.refresh_requested` | business | `provider_key` |
+| `business.refreshed` | business | `provider_key`, `outcome` (refreshed, fresh, not_found), `changed_fields` |
+| `discovery.campaign_changed` | discovery_campaign | `change`, `status` |
+| `discovery.run_started` | discovery_run | `campaign_id`, `trigger` (on_demand, scheduled, continuous), `provider_key`, `segments` |
+| `discovery.run_paused` | discovery_run | `reason` (staff, budget_exhausted) |
+| `discovery.run_resumed` | discovery_run | `resume_count`, `added_budget_micros` |
+| `discovery.run_finished` | discovery_run | `status` (completed, failed, cancelled), `pages`, `businesses_new`, `businesses_matched`, `cost_micros` |
+| `discovery.provider_failover` | discovery_run | `from_provider_key`, `to_provider_key`, `segment_index` |
+
+No event carries a business name, address, phone number or review text; consumers read those through RLS.
+
+### Planned catalogue (specification §23; added with the phase that implements it)
+
+`review.retrieved`, `review.assessed`, `opportunity.created`, `opportunity.qualified` (P3) · `email.approved`, `email.sent`, `email.delivered`, `email.bounced`, `email.replied`, `contact.unsubscribed` (P4) · `negotiation.started`, `quote.generated`, `quote.accepted`, `agreement.confirmed`, `authorisation.verified` (P5) · `case.created`, `case.approved`, `case.submitted`, `review.status_checked`, `case.removal_verified`, `case.rejected` (P6) · `invoice.created`, `invoice.sent`, `payment.received`, `payment.reconciled`, `transaction.closed` (P7).
+
+## 2. Dispatch
+
+- `dispatch_outbox(batch ≤ 5000)` locks pending outbox rows with `SKIP LOCKED`. For each one, inside a savepoint, it creates one job per enabled subscription (idempotency key = event id) and marks the row dispatched.
+- **On failure** the row stays pending with backoff `backoff_seconds(attempt, 5, 600)`. After 10 failed attempts it becomes `failed`, and a **critical** `outbox.dispatch_failed` exception is raised.
+- Runs on pg_cron every 5 s, at the start of every worker run, and again when a worker goes idle (to pick up follow-up events).
+
+## 3. Jobs
+
+### Handler configuration
+| Field | Meaning |
+| --- | --- |
+| `category` | `system` (infrastructure) or `business`. Business handlers **must** include the `all_automation` control (DB check constraint). |
+| `queue` | `jobs_critical` → `jobs_default` → `jobs_bulk` (claim priority order) |
+| `maxAttempts` | Attempts before dead-lettering |
+| `backoffBase/MaxSeconds` | Retry backoff bounds |
+| `leaseSeconds` | Exclusive ownership window per attempt |
+| `timeoutMs` | Per-attempt wall-clock limit; `timeoutMs + 2 s < lease` (tested) |
+| `controlKeys` | Kill switches that gate this handler |
+| `dependencyKey` | Circuit breaker key, e.g. `email:resend` |
+
+### Claim gates (in order)
+1. Message stale or duplicate (job not runnable or not yet due): skipped, message removed.
+2. Handler disabled: deferred 300 s (`handler_disabled`).
+3. Any control key paused: deferred 300 s (`paused:<keys>`). **Resuming the switch wakes these jobs immediately.**
+4. Workflow execution paused: deferred (`workflow_paused`).
+5. `attempts ≥ max_attempts`: dead-lettered as `exhausted`.
+6. Circuit `deny`: deferred until the cooldown ends (`circuit_open:<key>`). A `probe` lets one job through.
+7. Otherwise: `running`, `attempts + 1`, new `lease_token`, lease expiry = now + `lease_seconds`, pgmq visibility = lease + 15 s.
+
+Deferral never consumes an attempt.
+
+### Outcomes
+| Thrown by handler | Worker action | Effect |
+| --- | --- | --- |
+| *(returns)* | `complete_job` | `succeeded`; message deleted; circuit success recorded |
+| `RetryableError` / any other error | `fail_job(retryable)` | Retry with backoff, or dead letter when attempts are exhausted |
+| `JobTimeoutError` (timeout exceeded) | `fail_job(timeout)` | Same as retryable |
+| `DependencyError` | `fail_job(dependency)` | Retry, and count a circuit failure |
+| `PermanentError`, invalid payload, unknown handler | `fail_job(permanent)` | Immediate dead letter |
+| `DeferJob(reason, seconds)` | `defer_job` | Rescheduled, no attempt consumed |
+| Lease no longer held | n/a | Counted as `leasesLost`; the result is discarded |
+
+**Backoff** (equal jitter): `cap = min(max, base · 2^(attempt−1))`, `delay = max(1, ceil(cap/2 + U(0,1)·cap/2))` seconds. When a handler supplies `retryAfterSeconds` (for example a provider's `Retry-After`), it replaces the computed backoff, clamped to 1 s–24 h.
+
+**Budget:** a worker run never starts an attempt unless `remaining budget ≥ timeoutMs + 2 s`. Otherwise it defers the job for 1 s with reason `worker_budget_exhausted`.
+
+**Crashed workers:** the pgmq message reappears after lease + 15 s and is re-claimed, which consumes an attempt. Separately, `reap_expired_job_leases` (every minute) marks jobs whose lease expired more than 30 s ago as `retry_scheduled` so their state stays accurate.
+
+### Dead letters
+A dead-lettered job gets a `dead_letter_jobs` row, an archived queue message, a `job.dead_lettered` event, an `error` exception (dedupe key `dead_letter:<job>`), and its workflow stage is marked failed. Operators with `jobs.manage` can:
+- **Replay:** the job returns to `queued` with attempts reset, `replay_count + 1`, a new message, the exception resolved, and the workflow back to `pending`. The note is optional.
+- **Discard:** requires a note of at least 5 characters. The exception is resolved.
+
+### Locks
+`acquire_job_lock(org, key, owner, ttl)` / `release_job_lock` give mutual exclusion for work that spans jobs (e.g. "one discovery run per campaign"). An expired lock can be taken over. The handler should `DeferJob` when a lock is busy.
+
+## 4. Circuit breakers
+
+Per organisation and dependency. `closed` → (≥ `failure_threshold` consecutive dependency failures, default 5) → `open`, which publishes `circuit.opened` and raises a warning exception. After `cooldown_seconds` (default 60) the next claim moves it to `half_open` and lets **one probe** through. Probe success closes the circuit (`circuit.closed`, deferred jobs woken); probe failure reopens it. A stuck probe is retried after `max(cooldown, 60 s)`. Operators can close a circuit manually with a note, which also wakes deferred jobs.
+
+## 5. Kill switches
+
+| Key | Gates |
+| --- | --- |
+| `all_automation` | Every business handler (master) |
+| `outbound_email` | Any customer-facing email |
+| `ai_replies` | AI-generated replies sent without a human |
+| `provider_calls` | Paid business-data and review provider calls |
+| `payment_reminders` | Automated reminder sequences |
+
+- New organisations start with **all switches paused**.
+- Pausing needs `automation.pause`; the reason is optional. Pausing is always allowed because it is safe.
+- Resuming needs `automation.resume` and a reason of at least 5 characters. Both actions are audited and published.
+- A paused switch stops new claims only. An attempt already running finishes (bounded by its timeout).
+
+## 6. Workflow executions
+
+Each workflow instance (`workflow_executions`) tracks the stage, status (`pending → running → waiting → succeeded|failed|cancelled`), started, completed and `state_entered_at` timestamps, duration, SLA due time, last and next action, waiting and failure reasons, retry count, cost, responsible actor, and pause state. `set_workflow_execution_paused` pauses one instance (the per-workflow pause control in §36). Resuming requires a reason.
+
+## 7. Pipeline self-test
+
+`request_pipeline_self_test(org, simulated_failures 0–5)` creates a synthetic workflow (`is_synthetic = true`). The `system.self_test` handler runs on `jobs_critical` with 3 attempts and fails the first N attempts on purpose, so operators can watch retries and, with N ≥ 3, a dead letter. On success it calls `complete_self_test`, which checks the lease and is idempotent. The handler category is `system`, so kill switches do not block it. This is deliberate, so the pipeline can be verified while business automation is paused.
+
+## 8. Scheduled maintenance (pg_cron)
+
+| Job | Schedule | Action |
+| --- | --- | --- |
+| `riq-dispatch-outbox` | every 5 s | `dispatch_outbox(500)` |
+| `riq-trigger-worker` | every 10 s | POST to the worker if ready jobs exist and fewer than 2 runs are active (needs Vault secrets) |
+| `riq-reap-job-leases` | every minute | Fix state of expired leases |
+| `riq-discovery-scheduler` | every minute | `schedule_due_discovery_runs()`: abandon stale provider requests, fail orphaned runs, start due scheduled and continuous runs (§9.4) |
+| `riq-maintenance` | daily 03:17 UTC | Purge dispatched outbox > 7 d and worker runs > 30 d; fail worker runs stuck > 15 min; drop locks expired > 1 d; delete provider snapshots past `retain_until` and finished `provider_requests` > 180 d (costs stay in `cost_events`); delete pgmq archive rows > 30 d and cron run history > 7 d. Deletes run in batches of 50,000. |
+
+## 9. Data acquisition (Phase 2)
+
+### 9.1 Handlers
+
+| Handler | Trigger | Queue | Attempts | Backoff | Lease | Timeout | Controls |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `discovery.fetch_page` | Queued by the run itself (first page on start or resume, then one page at a time) | `jobs_default` | 5 | 15–900 s | 120 s | 40 s | `all_automation`, `provider_calls` |
+| `business.refresh` | `business.refresh_requested` | `jobs_default` | 5 | 15–900 s | 90 s | 35 s | `all_automation`, `provider_calls` |
+
+Neither handler has a `dependency_key`: provider failures are counted against a per-provider circuit (`provider:<key>`) by the database when the call's outcome is recorded, so one failing provider does not block the other.
+
+A provider call is capped at 25 s (`PROVIDER_CALL_CAP_MS`, and `timeout_ms` is limited to 1–25 s in the schema), so the call plus recording it fits inside the handler timeout.
+
+### 9.2 One page, step by step
+
+1. **`discovery_begin_page`** (lease checked). It skips pages that are already recorded or out of order and runs that are no longer queued or running. It then checks the run budget: if finished costs plus the estimates of pending requests plus this page's estimate would exceed the budget, the run pauses with `budget_exhausted`.
+2. **`provider_call_begin`** decides, in this order. The provider configuration row is locked, so decisions for one provider are serialised.
+
+   | Check | Result |
+   | --- | --- |
+   | Configuration missing, not approved, HTTP credential missing, capability disabled, intended use not in the capability's permitted uses | **Reject**: a `provider.call_rejected` warning exception; the discovery run **fails** with the reason |
+   | Per-minute rate, daily request limit, concurrency, daily spend, monthly spend | **Defer** with the reason shown on the run (`waiting_reason`); spend limits also raise `provider.budget_exhausted` |
+   | Circuit open | **Defer** until the cooldown ends, or **fail over** (below) |
+   | Otherwise | **Allow** (or **probe** when half-open), and a `provider_requests` row is opened with the estimated cost |
+
+3. **Adapter call.** In simulation this is the mock provider; live adapters are not installed, and the registry refuses (fails closed) for any provider kind it does not know.
+4. **`discovery_record_page`** stores the page, deduplicates each listing, advances the segment checkpoint (page token), and queues the next page in the same transaction.
+
+**Failover.** Only when the primary's circuit is open and the campaign has an approved fallback. Page tokens belong to one provider, so the segment restarts on the fallback; deduplication absorbs the overlap. `discovery.provider_failover` is published.
+
+### 9.3 Errors
+
+| Provider error | Request outcome | Charged | Circuit | Job |
+| --- | --- | --- | --- | --- |
+| Rate limited | `rate_limited` | no | no | `DeferJob` for the provider's `Retry-After` (default 30 s), no attempt used |
+| Unauthorised | `auth_failed` | no | no | Permanent: dead letter; raises `provider.credentials_rejected` |
+| Invalid request, not supported (never sent) | `not_sent` | no (request count refunded) | no | Permanent: dead letter |
+| Timeout | `timeout` | yes (estimate) | failure | Retry with backoff |
+| Unavailable / other error | `error` | no | failure | Retry with backoff |
+| Response does not match the mapping | `invalid_response` | yes | success (the provider answered) | Retry; raises `provider.invalid_response` |
+
+On the final attempt the handler fails the run (`discovery_fail_run`, `discovery.run_failed` error exception) so it never stays "running" with no job behind it. A failed run can be resumed from its checkpoint. Provider requests left `pending` by a crashed worker are closed as `abandoned` (charged as an estimate) by the scheduler.
+
+### 9.4 Scheduling
+
+- `on_demand` campaigns run only when staff start them. `scheduled` campaigns run every `schedule_interval_minutes` (≥ 60), `continuous` campaigns wait that long (≥ 15) between sweeps.
+- At most one queued, running or paused run per campaign; a due campaign with one is checked again in 5 minutes.
+- A due campaign whose provider is not approved is skipped and raises `discovery.provider_unavailable`.
+- **Freshness:** if the last completed sweep finished within the provider's `freshness_seconds` and no segment stopped at the page limit, the next run waits until it goes stale. Staff can override this for an on-demand run ("ignore freshness"), knowingly paying for a new sweep.
+- Up to 50 due campaigns are processed per minute, locked with `SKIP LOCKED`.
+
+### 9.5 Exceptions raised
+
+| Category | Severity | When |
+| --- | --- | --- |
+| `provider.call_rejected` | warning | A call was refused by configuration (deduplicated per provider, capability and reason) |
+| `provider.budget_exhausted` | warning | A daily or monthly spend limit was reached |
+| `provider.credentials_rejected` | error | The provider answered 401/403 |
+| `provider.invalid_response` | error | The response did not match the configured mapping |
+| `discovery.budget_exhausted` | warning | A run paused at its budget |
+| `discovery.run_failed` | error | A run failed |
+| `discovery.provider_unavailable` | warning | A scheduled run was skipped because its provider is not approved |

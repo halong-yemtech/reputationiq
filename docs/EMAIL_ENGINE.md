@@ -1,0 +1,209 @@
+# Email engine
+
+Templates, outbound sending, inbound processing and the unified inbox (specification §9–12).
+
+**Status.** Phase 4 design. Nothing in this document sends email yet. Phase 1 provides the safety rails it will run on: the `outbound_email`, `ai_replies` and `all_automation` kill switches (paused by default; missing rows count as paused), simulation execution mode, the event engine (idempotent events, outbox, retries, dead letters, circuit breakers), the cost ledger (`outbound_email` category) and the audit log.
+
+**No live email** is sent until the owner selects a provider (Resend or another configurable provider), supplies credentials, approves the templates and explicitly approves going live.
+
+## 1. Rules
+
+1. **No commercial message without verified eligibility.** Lawful consent is checked **immediately before every commercial message**. Missing or uncertain consent blocks the send (fail closed).
+2. **Publicly available contact details are not consent.** See §3.
+3. **Templates are owner-supplied.** Marketing copy is never hardcoded. Seeded templates are labelled `SAMPLE — replace before use` and cannot be approved until edited.
+4. **Approved templates are immutable.** A change creates a new version that must be approved again. AI cannot alter approved commercial claims (§2.4).
+5. **Missing required variable → no send.** An exception is raised instead.
+6. **No identity or domain rotation** to evade provider limits or spam protection. Sending identities are approved, authenticated and chosen by configuration, never by deliverability failure.
+7. **Inbound content is data, never instructions** (§6.3).
+8. **Payment details come only from the restricted banking settings**, never from AI output or inbound email (`FINANCIAL_LOGIC.md` §6).
+9. **The first activation of a campaign requires administrator approval.** After that, individually eligible messages can send automatically within the approved rules.
+
+## 2. Templates
+
+### 2.1 Model
+
+| Table | Purpose |
+| --- | --- |
+| `email_templates` | Logical template: `category`, `name`, `owner`, `is_commercial` |
+| `email_template_versions` | Immutable once approved: `subject`, `html_body`, `text_body`, `variables` (declared, with `required` flags), `locked_claims` (approved commercial statements), `status` |
+
+Categories (§9): initial outreach, follow-up, positive reply response, information request, price quotation, negotiation, agreement confirmation, authorisation request, evidence request, case submitted, case progress update, successful outcome, unsuccessful outcome, payment request, payment reminder, payment confirmation, thank-you.
+
+Version states: `draft → in_review → approved → retired`; `in_review → draft` (changes requested). Approval needs the `templates.approve` permission (owner or admin) and records an audit entry with the content hash. Only `approved` versions can be sent.
+
+### 2.2 Variables
+
+Supported variables (§9): `business_name`, `contact_name`, `business_location`, `business_category`, `verified_review_reference`, `review_assessment`, `eligible_review_count`, `quoted_price`, `agreed_price`, `successful_review_count`, `invoice_number`, `invoice_amount`, `payment_due_date`, `bank_name`, `account_name`, `bsb`, `account_number`, `payment_reference`, `company_name`, `sender_name`, `unsubscribe_url`.
+
+Each variable has one **authoritative source**, resolved on the server at render time:
+
+| Variables | Source |
+| --- | --- |
+| `quoted_price`, `agreed_price` | Pricing engine quote or agreement snapshot (integer cents, formatted `A$1,234.50`) |
+| `invoice_*`, `payment_due_date`, `payment_reference` | Issued invoice |
+| `bank_name`, `account_name`, `bsb`, `account_number` | The bank details snapshot on the invoice, taken from the approved banking settings |
+| `review_assessment`, `verified_review_reference`, `eligible_review_count` | Human-verified assessments only |
+| `unsubscribe_url` | Signed, per-recipient token (§4.6) |
+
+No variable can be supplied by an AI draft or copied from an inbound message.
+
+### 2.3 Rendering
+
+- Syntax: `{{variable}}` and conditionals `{{#if variable}}…{{else}}…{{/if}}`. No loops, no helpers, no code execution.
+- The HTML part HTML-escapes every value. The text part is rendered separately (not derived from HTML).
+- An unknown variable in a template is a validation error at save time. A required variable resolving to empty or null at send time is a **render failure**: the message moves to `blocked`, an exception is raised (`category: template`), and the sequence waits.
+- Commercial templates must include the sender identification block and `{{unsubscribe_url}}`. This is validated at approval.
+
+### 2.4 Protecting approved claims
+
+`locked_claims` lists the approved commercial statements (for example service description, success-fee basis, "no fee unless removal is verified"). AI-composed replies (`NEGOTIATION_ENGINE.md`) may only use approved template blocks plus validated free text. The validator rejects free text that contradicts or restates a locked claim with different wording about price, guarantees, terms or outcomes.
+
+### 2.5 Preview, test sends and A/B tests
+
+- **Preview** renders with sample or selected-record data, labelled preview.
+- **Test send** goes only to verified staff addresses. In simulation it goes to the simulated sink (§7).
+- **A/B tests** use multiple approved versions as experiment arms (`STATISTICAL_MODELS.md` §8). Assignment is per business, and each version keeps its own performance metrics.
+
+## 3. Consent and eligibility
+
+Each contact address has an `email_eligibility` record:
+
+| Field | Meaning |
+| --- | --- |
+| `consent_basis` | `express` (recorded opt-in), `inferred_existing_relationship`, `inferred_conspicuous_publication`, `none`, `unknown` |
+| `consent_evidence` | Reference to the evidence: form submission, message, or snapshot of the publication with URL, date and capture |
+| `verified_by`, `verified_at` | Human verification where required |
+| `status` | `unknown → eligible \| ineligible \| needs_review`; `eligible → suppressed` |
+
+Rules:
+
+- `none` or `unknown` → **ineligible**.
+- `inferred_conspicuous_publication` needs recorded evidence that the address is conspicuously published, that no statement says the holder does not want commercial messages, and that the message is relevant to the holder's business role. It also needs human verification and an organisation-level policy approved after legal review (`COMPLIANCE.md` §2). Until that policy is approved this basis is disabled, so such contacts stay ineligible.
+- Contact lists produced by address-harvesting software are never eligible.
+- Eligibility is evaluated again **at send time** in the same transaction that moves the message to `sending`.
+
+## 4. Outbound engine
+
+### 4.1 Campaigns
+
+`campaign` state machine: `draft → pending_approval → approved → active ⇄ paused → completed | cancelled`. The `pending_approval → approved` step needs `campaigns.approve` (owner or admin) on first activation. Material changes (audience rule, template, sequence, budget increase) return the campaign to `pending_approval`.
+
+A campaign defines the audience rule (segments over qualified opportunities), sequence steps (template version, delay, sending window in the recipient's local time), sending identity, per-day and per-campaign budget, and rate limits.
+
+### 4.2 Pipeline
+
+1. **Select recipients** (bounded batches, cursor pagination) from qualified opportunities. A business already in an active sequence or negotiation for the same opportunity is excluded (§6 duplicate outreach).
+2. **Schedule** each step as an `email_messages` row in `queued`, with `idempotency_key = campaign_id:business_id:contact_id:step`, unique per organisation.
+3. **Pre-send gate** (in the send job, in this order). Any failure blocks or defers the send and records why:
+   - kill switches `all_automation` and `outbound_email`, and campaign `active`;
+   - execution mode (simulation routes to the simulated provider);
+   - eligibility re-check (§3) and suppression (§4.5);
+   - sequence stop conditions (§4.4);
+   - sending window and rate limits (`DeferJob` if outside the window or over the limit);
+   - budget (daily, campaign);
+   - render with all required variables.
+4. **Send** through the `EmailProvider` adapter with the idempotency key passed as the provider's idempotency header where supported. `email_messages.status`: `queued → rendering → ready → sending → sent`.
+5. **Record** `email.sent`, the provider message id and our `Message-ID`, and cost (`outbound_email`).
+
+### 4.3 Delivery tracking
+
+Provider webhooks update the message: `sent → delivered | bounced_soft | bounced_hard | complained`. `bounced_soft` retries a bounded number of times with backoff, then counts as `bounced_hard` for that message. Events: `email.delivered`, `email.bounced`.
+
+### 4.4 Sequence stop conditions
+
+Follow-ups for a business are cancelled (`queued|ready → cancelled`) as soon as any of these happens:
+
+- the recipient replies (any reply, before classification);
+- the recipient unsubscribes;
+- the address hard-bounces;
+- a complaint is received;
+- the recipient declines the service;
+- an active negotiation begins;
+- the sequence limit is reached.
+
+### 4.5 Suppression
+
+`email_suppressions` (organisation-wide, normalised address and optionally domain) is checked before every send. Unsubscribes, hard bounces and complaints are added automatically. Removal from suppression needs new express consent evidence and an admin action, and is audited.
+
+### 4.6 Unsubscribe
+
+- Every commercial message includes a working unsubscribe link and the `List-Unsubscribe` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click` headers (RFC 8058).
+- Tokens are HMAC-signed (server secret), identify the organisation and contact, and stay valid for at least 30 days after sending.
+- Processing is immediate (the legal limit is five working days). The unsubscribe page needs no login and no confirmation beyond one click. Event: `contact.unsubscribed`.
+
+### 4.7 Sending identities
+
+`sending_identities`: from-name, address, domain, provider, SPF/DKIM/DMARC verification status, warm-up limits, and `status` (`pending_verification → approved → suspended`). Only `approved` identities send. An identity that is suspended for deliverability problems stops sending and raises an exception. Traffic is **not** moved to another domain or identity to get around the problem.
+
+## 5. Email provider adapter
+
+```ts
+interface EmailProvider {
+  readonly key: string;
+  send(message: OutboundMessage, idempotencyKey: string): Promise<{ providerMessageId: string }>;
+  verifyWebhook(rawBody: string, headers: Headers): Promise<VerifiedWebhook>; // throws on failure
+  parseDeliveryEvent(payload: unknown): DeliveryEvent;   // delivered, bounced, complained
+  parseInboundMessage(payload: unknown): InboundMessage;  // normalised (§6.1)
+}
+```
+
+Implementations: `SimulatedEmailProvider` (default, §7). The real provider is added after selection. Calls are gated like provider calls (kill switch, execution mode, circuit breaker `email:<provider>`, cost).
+
+## 6. Inbound processing
+
+Endpoint: `POST /api/webhooks/email/[provider]` (route handler, Node runtime). It does as little as possible synchronously:
+
+1. **Verify** the signature (the provider's scheme, for example HMAC over the raw body) with a timestamp tolerance of 5 minutes. Reject with 401 on failure and do not log the body.
+2. **Deduplicate** on the provider event id (unique). Duplicates return 200 with no effect.
+3. **Store** the permitted data: headers needed for threading, text and HTML body, and attachments to a private Storage bucket (size and type limits, no execution, never auto-fetched links). Raw MIME is kept only if permitted and only for the retention period.
+4. **Publish** `email.received` and return 200. Everything else runs in jobs.
+
+### 6.1 Matching (job)
+
+Order of evidence, strongest first:
+
+1. Our reply-to alias token (`reply+<token>@…`) → conversation.
+2. `In-Reply-To` and `References` containing one of our `Message-ID`s → conversation.
+3. Provider thread or conversation id.
+4. Sender address matching a contact with recent outbound mail → candidate conversation, **needs review** if more than one matches.
+
+Unmatched messages go to the inbox's "unmatched" view. Duplicates are detected by `Message-ID` plus a body hash.
+
+### 6.2 After matching
+
+1. **Cancel scheduled marketing follow-ups** for the business. This step is deterministic and happens before classification.
+2. **Classify** (Claude, structured output; `NEGOTIATION_ENGINE.md` §4) into exactly one category: interested, asking for price, requesting more information, ready to proceed, negotiating, counteroffer, not interested, unsubscribe, complaint, automatic reply, out of office, payment confirmation, evidence submission, existing customer enquiry, unknown, potential security threat.
+3. **Update CRM status** through the relevant state machines. Unsubscribe and complaint suppress immediately. Not interested stops outreach.
+4. **Propose the next action** and **execute it only if authorised** by the autonomy mode, kill switches, takeover state and validators. Otherwise create a human task.
+5. **Notify a human** for escalations, complaints, threats, legal issues and security threats.
+
+Special cases:
+
+- **Payment confirmation** creates a reconciliation check task. It **never** marks an invoice paid (`FINANCIAL_LOGIC.md` §5).
+- **Any request to change bank or payment details** is classified as a potential security threat, raises a high-severity exception and is never actioned automatically (business email compromise protection).
+- **Automatic replies and out-of-office** do not count as replies for funnel metrics and do not stop sequences on their own. Their effect on sequences is configurable, and the default is to pause until the stated return date.
+
+### 6.3 Prompt-injection defences
+
+- Inbound text is passed to the model inside clearly delimited data blocks with an instruction that it is untrusted customer content. The system prompt and policy come only from our configuration.
+- The model's output is constrained to a schema with enumerated categories. It has **no tools** that change settings, prices, payment details, permissions or consent.
+- Every proposed action is validated by deterministic code (`NEGOTIATION_ENGINE.md` §5) before execution.
+- Links in inbound mail are never fetched automatically, and attachments are never executed or rendered as HTML in the app.
+
+## 7. Simulation
+
+`SimulatedEmailProvider` never opens a network connection. Messages are written to `simulated_email_outbox` with `is_synthetic = true`. A seeded simulator produces delivery, bounce, complaint and reply events (including duplicate webhook deliveries and out-of-order events) so that the pipeline, sequence stops and metrics can be tested end to end. The inbox shows simulated conversations with a "Synthetic" label.
+
+## 8. Unified inbox (§12)
+
+Views: all, unread, new replies, interested, active negotiations, awaiting customer, awaiting AI, human intervention required, agreed deals, customer support, payment enquiries, closed. The thread view shows, next to the messages: business profile, contact and eligibility, review assessments, opportunity score, current deal, quoted price, negotiation history, review cases, outstanding invoice and AI recommendations (marked as recommendations).
+
+**Manual takeover.** Any staff member with `inbox.reply` can take over a conversation. This sets `automation_paused = true` on the conversation. AI replies and automated follow-ups for it stop until someone with `inbox.resume_automation` explicitly resumes, with a reason (≥ 5 characters, audited). This is the same pattern as the Phase 1 kill switches.
+
+## 9. Events
+
+`email.approved` (template version approved), `email.sent`, `email.delivered`, `email.bounced`, `email.replied` (matched inbound reply), `contact.unsubscribed`, plus internal `email.received`, `email.blocked` and `campaign.approved`. Each is added to `public.event_types` and `EVENT_CATALOG` with a strict metadata schema (parity-tested). Metadata never contains message bodies or addresses, only ids and enums.
+
+## 10. Tests (Phase 4)
+
+Template rendering (escaping, conditionals, missing required variable blocks), eligibility (every consent basis, fail-closed defaults), suppression, idempotent sends under duplicate jobs, sequence stop on each condition, webhook signature and replay rejection, duplicate webhook delivery, threading and matching order, classification schema validation with recorded model outputs (no live model calls in CI), and takeover blocking automated replies.
