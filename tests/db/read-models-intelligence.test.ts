@@ -159,6 +159,6 @@ describe("Phase 3 read models parse real database output", () => {
       .array(probabilityEstimateRowSchema)
       .parse(await selectAsOwner(PROBABILITY_ESTIMATE_COLUMNS, "probability_estimates"));
     expect(estimates.filter((e) => e.segment_type === "organisation")).toHaveLength(8);
-    expect(estimates.some((e) => e.data_status === "no_data_source")).toBe(true);
+    expect(estimates.every((e) => e.data_status === "observed")).toBe(true);
   });
 });

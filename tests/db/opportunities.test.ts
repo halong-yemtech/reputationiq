@@ -316,7 +316,7 @@ describe("lead management", () => {
 });
 
 describe("statistics", () => {
-  it("estimates stage probabilities with Beta-Binomial posteriors and labels stages without data", async () => {
+  it("estimates stage probabilities with Beta-Binomial posteriors with the prior alone where no outcome is resolved yet", async () => {
     const opps = await analyseAll();
     // Outcomes: two confirmed flags and one corrected; one qualified, one disqualified by a person.
     const flags = (await Promise.all(opps.map((o) => flaggedAssessments(o.business_id)))).flat();
@@ -367,11 +367,11 @@ describe("statistics", () => {
 
     expect(org.get("suitable_prospect")).toMatchObject({ successes: 1, failures: 1, data_status: "observed" });
 
-    // Later-phase stages are the configured prior alone, and say so.
+    // Every stage is observed from records (Phase 8); with no outcomes yet the posterior is the configured prior.
     for (const stage of ["email_delivery", "reply", "positive_reply", "agreement", "dispute_success", "payment"] as const) {
       const r = org.get(stage)!;
       const prior = DEFAULT_SCORING_CONFIG.priors[stage];
-      expect(r).toMatchObject({ successes: 0, failures: 0, data_status: "no_data_source", low_evidence: true });
+      expect(r).toMatchObject({ successes: 0, failures: 0, data_status: "observed", low_evidence: true });
       expect(Number(r.posterior_mean)).toBeCloseTo(prior.alpha / (prior.alpha + prior.beta), 6);
     }
 
