@@ -22,6 +22,13 @@ export const PERMISSIONS = [
   "discovery.read",
   "discovery.manage",
   "providers.manage",
+  "reviews.read",
+  "reviews.analyse",
+  "reviews.verify",
+  "opportunities.read",
+  "opportunities.manage",
+  "scoring.manage",
+  "analytics.read",
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -46,18 +53,22 @@ export const ROLE_PERMISSIONS: Record<RoleKey, readonly Permission[]> = {
     "members.read", "automation.read", "automation.pause", "jobs.manage",
     "events.read", "exceptions.read", "exceptions.manage",
     "businesses.read", "businesses.manage", "discovery.read", "discovery.manage",
+    "reviews.read", "reviews.analyse", "reviews.verify",
+    "opportunities.read", "opportunities.manage", "analytics.read",
   ],
   finance: [
     "members.read", "automation.read", "automation.pause", "events.read",
     "exceptions.read", "costs.read", "audit.read", "businesses.read", "discovery.read",
+    "opportunities.read", "analytics.read",
   ],
   sales: [
     "members.read", "automation.read", "automation.pause", "events.read", "exceptions.read",
-    "businesses.read", "discovery.read",
+    "businesses.read", "discovery.read", "reviews.read",
+    "opportunities.read", "opportunities.manage", "analytics.read",
   ],
   analyst: [
     "members.read", "automation.read", "events.read", "exceptions.read", "costs.read",
-    "businesses.read", "discovery.read",
+    "businesses.read", "discovery.read", "reviews.read", "opportunities.read", "analytics.read",
   ],
   viewer: ["members.read", "events.read", "businesses.read"],
 };

@@ -117,6 +117,47 @@ export const discoveryRunMachine = define({
   ],
 });
 
+export const reviewRetrievalMachine = define({
+  key: "review_retrieval",
+  initial: ["queued"],
+  terminal: ["completed", "failed", "cancelled"],
+  transitions: [
+    ["queued", "running"], ["queued", "failed"], ["queued", "cancelled"],
+    ["running", "completed"], ["running", "failed"], ["running", "cancelled"],
+  ],
+});
+
+/** Human verification of a review assessment (column verification_status). */
+export const reviewVerificationMachine = define({
+  key: "review_verification",
+  initial: ["unverified"],
+  terminal: [],
+  transitions: [["unverified", "confirmed"], ["unverified", "corrected"], ["confirmed", "corrected"]],
+});
+
+export const scoringModelMachine = define({
+  key: "scoring_model",
+  initial: ["draft"],
+  terminal: ["retired"],
+  transitions: [["draft", "active"], ["draft", "retired"], ["active", "retired"]],
+});
+
+/**
+ * "qualified" additionally requires compliance_status = 'eligible' (check
+ * constraint); a qualified lead that loses eligibility returns to "assessed".
+ */
+export const opportunityMachine = define({
+  key: "opportunity",
+  initial: ["identified"],
+  terminal: [],
+  transitions: [
+    ["identified", "assessed"], ["identified", "disqualified"],
+    ["assessed", "qualified"], ["assessed", "disqualified"],
+    ["qualified", "assessed"], ["qualified", "disqualified"],
+    ["disqualified", "assessed"],
+  ],
+});
+
 export const STATE_MACHINES = [
   backgroundJobMachine,
   workflowExecutionMachine,
@@ -128,6 +169,10 @@ export const STATE_MACHINES = [
   businessMatchCandidateMachine,
   discoveryCampaignMachine,
   discoveryRunMachine,
+  reviewRetrievalMachine,
+  reviewVerificationMachine,
+  scoringModelMachine,
+  opportunityMachine,
 ] as const;
 
 export type BackgroundJobStatus = (typeof backgroundJobMachine.transitions)[number][number];
@@ -140,6 +185,10 @@ export type BusinessStatus = (typeof businessMachine.transitions)[number][number
 export type MatchCandidateStatus = (typeof businessMatchCandidateMachine.transitions)[number][number];
 export type DiscoveryCampaignStatus = (typeof discoveryCampaignMachine.transitions)[number][number];
 export type DiscoveryRunStatus = (typeof discoveryRunMachine.transitions)[number][number];
+export type ReviewRetrievalStatus = (typeof reviewRetrievalMachine.transitions)[number][number];
+export type ReviewVerificationStatus = (typeof reviewVerificationMachine.transitions)[number][number];
+export type ScoringModelStatus = (typeof scoringModelMachine.transitions)[number][number];
+export type OpportunityStatus = (typeof opportunityMachine.transitions)[number][number];
 
 export function statesOf<S extends string>(machine: StateMachineDefinition<S>): S[] {
   const states = new Set<S>([...machine.initial, ...machine.terminal]);

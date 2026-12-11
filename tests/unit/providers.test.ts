@@ -118,10 +118,21 @@ describe("mock business data provider", () => {
     expect(contacts.data.length).toBeGreaterThan(0);
     for (const c of contacts.data) expect(businessContactSchema.parse(c).consent).toBe("unknown");
 
-    const reviews = await p.getBusinessReviews(item!.provider_business_id, null, ctx());
+    // Reviews missing this hour are left out of listings too.
+    const missing = await p.getBusinessReviews(item!.provider_business_id, null, ctx());
+    if (missing.kind !== "ok") throw new Error("unexpected");
+    expect(missing.data.items).toEqual([]);
+
+    const present = new MockBusinessDataProvider("mock", { missing_review_rate: 0 });
+    const reviews = await present.getBusinessReviews(item!.provider_business_id, null, ctx());
     if (reviews.kind !== "ok") throw new Error("unexpected");
+    expect(reviews.data.items.length).toBeGreaterThan(0);
+    for (const r of reviews.data.items) {
+      const parsed = providerReviewSchema.parse(r);
+      expect(parsed.is_synthetic).toBe(true);
+      if (parsed.text !== null) expect(parsed.text).toMatch(/^\[Synthetic review\]/);
+    }
     const review = providerReviewSchema.parse(reviews.data.items[0]);
-    expect(review.text).toMatch(/^\[Synthetic review\]/);
     const status = await p.getReviewStatus(item!.provider_business_id, review.provider_review_id, ctx());
     if (status.kind !== "ok") throw new Error("unexpected");
     expect(reviewStatusSchema.parse(status.data).observation).toBe("not_returned");

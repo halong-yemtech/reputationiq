@@ -138,6 +138,13 @@ export const searchPageSchema = z.object({
   completeness: z.enum(COMPLETENESS),
 });
 
+/** A page of reviews. "partial" means the provider returns a sample, not every review. */
+export const reviewPageSchema = z.object({
+  items: z.array(providerReviewSchema).max(100),
+  next_page_token: z.string().min(1).max(2000).nullable(),
+  completeness: z.enum(COMPLETENESS),
+});
+
 /** A provider answer: data, a definite "no such record", or (async APIs) not ready yet. */
 export type ProviderResponse<T> =
   | { kind: "ok"; data: T; latencyMs: number }
