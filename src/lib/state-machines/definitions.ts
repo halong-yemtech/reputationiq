@@ -352,6 +352,13 @@ export const bankTransactionMachine = define({
   ],
 });
 
+export const experimentMachine = define({
+  key: "experiment",
+  initial: ["draft"],
+  terminal: ["completed", "stopped", "cancelled"],
+  transitions: [["draft", "running"], ["draft", "cancelled"], ["running", "completed"], ["running", "stopped"]],
+});
+
 export const STATE_MACHINES = [
   backgroundJobMachine,
   workflowExecutionMachine,
@@ -382,6 +389,7 @@ export const STATE_MACHINES = [
   bankingDetailsMachine,
   invoiceMachine,
   bankTransactionMachine,
+  experimentMachine,
 ] as const;
 
 export type BackgroundJobStatus = (typeof backgroundJobMachine.transitions)[number][number];
@@ -407,6 +415,7 @@ export type AgreementStatus = (typeof agreementMachine.transitions)[number][numb
 export type ReviewCaseStatus = (typeof reviewCaseMachine.transitions)[number][number];
 export type InvoiceStatus = (typeof invoiceMachine.transitions)[number][number];
 export type BankTransactionStatus = (typeof bankTransactionMachine.transitions)[number][number];
+export type ExperimentStatus = (typeof experimentMachine.transitions)[number][number];
 
 export function statesOf<S extends string>(machine: StateMachineDefinition<S>): S[] {
   const states = new Set<S>([...machine.initial, ...machine.terminal]);

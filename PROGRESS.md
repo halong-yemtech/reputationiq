@@ -408,9 +408,7 @@ Work was on branch `feat/p5-negotiation`.
 - A removal-verified case stays open (monitored for reappearance) until it is paid; closing it as successful is part of invoicing (Phase 7).
 - Staff "check now" is limited to once an hour per case.
 
-## Phase 7: Finance ✅ (code complete, simulation only; see "Not yet verified")
-
-Work is on branch `feat/p7-finance`.
+## Phase 7: Finance ✅ (code complete, simulation only; merged to `main` in PR #5)
 
 ### Delivered
 
@@ -453,6 +451,54 @@ Work is on branch `feat/p7-finance`.
 - Bank detail changes are not yet emailed to owners and admins; they appear in the audit log and activity feed.
 - No credit notes: a wrong invoice is disputed, cancelled and reissued.
 
-## Next: Phase 8 (analytics)
+## Phase 8: Quantitative analytics ✅ (code complete, simulation only; see "Not yet verified")
 
-1. Bayesian probability models, cohorts, survival (Kaplan–Meier), A/B tests, Monte Carlo, forecasting, profitability and the executive dashboard (specification §24–33).
+Work is on branch `feat/p8-analytics`.
+
+### Delivered
+
+**Statistics library** (`src/lib/statistics/`, pure TypeScript, all §14 known answers checked):
+- `random.ts`: seeded xoshiro256** generator (SplitMix64 seeding, per-chunk streams), normal, gamma, beta and binomial draws.
+- `survival.ts`: descriptive statistics, Kaplan–Meier (Greenwood SE, log-log interval, median, sparse-tail flag), Aalen–Johansen cumulative incidence and a seeded percentile bootstrap.
+- `abtest.ts`: sample size, Newcombe interval, relative lift, z-test, Fisher exact, P(B > A), sample-ratio mismatch, Holm and Benjamini–Hochberg, O'Brien–Fleming spending, and `compareArms`.
+- `montecarlo.ts`: the funnel simulation (`mc-1`) with parameter and process uncertainty, conservative and optimistic scenarios, P10/P50/P90, MCSE, histograms, P(loss) and P(target); bit-identical for a seed however chunks run.
+- `validation.ts`: confusion matrix, precision/recall/F1, ROC AUC, average precision, Brier score, calibration bins with ECE and PSI.
+
+**Database** (`20261211001800_analytics.sql`, 3 new tables, 100 in total, all with RLS):
+- `private.funnel_units`: one row per unit per stage (qualification, delivery, reply, positive reply, agreement, case submission, dispute success, payment, end to end) with success, failure or pending against configurable horizons (`analytics.horizons`). Every Phase 3 probability stage is now observed from records.
+- Read RPCs: funnel (period, segment by industry or state), monthly cohorts with maturity, durations with censoring and competing outcomes, the executive summary (§33), monthly profitability ex GST, period unit economics, and forecast inputs.
+- **Experiments** (`experiments`, `experiment_assignments`): pre-registered and locked once started; first-email template tests on one campaign; SHA-256 assignment with layer exclusivity; the variant is applied when the first email is queued and exposure is logged when it is sent. Completing needs the planned sample and duration. Hourly guardrails stop an experiment whose arm exceeds the complaint, unsubscribe or bounce limit with posterior probability ≥ 0.95 (`experiments.guardrails`) and raise an exception.
+- **Forecasts** (`forecast_runs`): the request snapshots measured inputs and lists every assumption; the `forecast.run` job runs the simulation; at most three at once; iterations capped by `analytics.forecast_max_iterations`.
+- 2 permissions (`experiments.manage`, `forecasts.run`), 4 settings, 1 state machine, 3 event types, 2 handlers, 1 cron job (`riq-analytics-hourly`), 11 user RPCs and 4 service RPCs.
+
+**Pages:** Executive Dashboard, Profitability, Conversion Funnels, Cohort Analysis, A/B Testing (registration with live sample-size calculation, results withheld until the plan is met, SRM check, guardrails), Forecasting (expected-value chain), Monte Carlo Simulation (runs, request form, distributions, inputs and assumptions) and Statistical Reports (cumulative incidence curves with bootstrap intervals and "among completed" statistics). Charts use a palette validated for colour-vision deficiency in light and dark, and each sits beside a table of exact values. Every navigation item now links to a page.
+
+### Checked (2026-12-11)
+
+| Check | Result |
+| --- | --- |
+| `pnpm typecheck`, `pnpm lint` | ✅ clean |
+| All 18 migrations applied to an in-memory database | ✅ (100 tables) |
+| Event contracts (an experiment registered, started, guardrail-checked and stopped; a forecast requested and run by the job; every analytics read RPC executed against the full lifecycle data), parity, security posture | ✅ 116 passed |
+| Unit and component tests | ✅ 272 passed |
+| Statistics known answers (Freireich KM, Newcombe, Fisher, sample size 686, O'Brien–Fleming, generator reference values) by script | ✅ |
+| Monte Carlo: same seed twice identical; 10,000 iterations in about 0.5 s; 50,000 iterations with 200,000 businesses in about 15 s | ✅ |
+| `pnpm build` | ✅ |
+
+### Not yet verified
+
+- **Tests:** no dedicated Phase 8 test files yet (the library's known answers, assignment balance over 100,000 ids, guardrail stops, the experiment protect trigger, read-model contracts for the new queries).
+- **Charts in a browser:** the pages compile and build but have not been viewed against data.
+- **The hosted Supabase project:** this migration is not applied.
+
+### Known limitations and decisions
+
+- Experiments test the first campaign email's template version only; a guardrail breach stops the whole experiment.
+- Unit economics are period ratios, not cohort-attributed.
+- Forecast unit costs are fixed 90-day averages; no correlation between stages beyond the shared rate draw and no time phasing.
+- Model validation metrics exist as a library; there is no model registry or drift job yet.
+- Statistical reports read the newest 20,000 units per interval.
+
+## Next: Phase 9 (simulation, security, performance and readiness)
+
+1. A full synthetic end-to-end simulation, security and performance testing and production readiness (specification §38–41).

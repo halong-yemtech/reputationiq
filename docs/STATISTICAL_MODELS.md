@@ -554,3 +554,19 @@ Every score is stored with its model version and scorer version (`1.0.0`).
 - `P(flag_confirmation)` treats flags as exchangeable across classifications. A per-classification rate waits for enough verified data.
 - The planning price is an assumption stored in the model version. It is never a quoted price or term; prices are set in Phase 5 by pricing rules, never by scoring or AI.
 
+
+## 16. Implemented in Phase 8
+
+Code: `src/lib/statistics/{random,survival,abtest,montecarlo,validation}.ts`; SQL in `supabase/migrations/20261211001800_analytics.sql`; pages under `src/app/(app)/analytics/`, `/dashboard` and `/profitability`.
+
+| Section | Implemented | Not yet |
+| --- | --- | --- |
+| §4 Funnel | Per-stage units with horizons (`private.funnel_units`), Wilson intervals, pending excluded, segments by industry and state | Segment shrinkage on the funnel page (shown on Probability Models) |
+| §5 Proportions | All stages observed from records (`statistics_outcome_counts` now has a data source for every stage) | — |
+| §6 Unit economics | Period ratios: costs by group, cost per unit, contribution | Cohort attribution of costs to revenue |
+| §7 Time to event | Kaplan–Meier with Greenwood and log-log intervals, Aalen–Johansen CIF, seeded percentile bootstrap, "among completed" statistics, sparse-tail flag (< 10 at risk) | Cox or parametric models |
+| §8 A/B tests | Pre-registration and lock, sample size, hash assignment with layer exclusivity, exposure logging, results withheld until sample and duration are met, Newcombe, Fisher/z with Holm, P(better), SRM, posterior guardrails | Sequential (group-sequential) monitoring in the UI; arms beyond the first email |
+| §9 Monte Carlo | `mc-1`: Beta parameter draws shared per iteration, binomial process draws, empirical prices and cases per agreement, scenarios at posterior quartiles, MCSE, P(loss), P(target), reproducible seeds | Cost distributions, correlation (copula) between stages, time phasing |
+| §10 Validation | Metrics library (AUC, AP, Brier, calibration/ECE, PSI) | Model registry, scheduled drift checks |
+
+The §14 known answers for Kaplan–Meier, Newcombe, sample size and Monte Carlo reproducibility were checked by script; they are not yet in the automated test suite.

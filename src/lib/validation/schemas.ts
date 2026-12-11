@@ -1036,3 +1036,65 @@ export const statementRowSchema = z.object({
   payer_name: z.string().max(200).nullable(),
   bank_transaction_id: z.string().max(200).nullable(),
 });
+
+// -----------------------------------------------------------------------------
+// Phase 8: experiments and forecasts (STATISTICAL_MODELS.md §8, §9)
+// -----------------------------------------------------------------------------
+const rateText = (label: string) =>
+  z
+    .string()
+    .trim()
+    .refine((v) => /^\d+(\.\d+)?$/.test(v) && Number(v) > 0 && Number(v) < 100, `${label} is a percentage between 0 and 100.`);
+
+export const experimentArmInputSchema = z.object({
+  label: z.string().trim().min(1, "Name the arm.").max(80),
+  templateVersionId: z.uuid("Choose an approved template version."),
+  weight: z.coerce.number().int().min(1, "Weights are whole numbers from 1 to 100.").max(100, "Weights are whole numbers from 1 to 100."),
+});
+
+export const createExperimentSchema = z
+  .object({
+    name: z.string().trim().min(3, "Name the experiment (3+ characters).").max(120),
+    campaignId: z.uuid("Choose a campaign."),
+    hypothesis: z.string().trim().min(10, "State the hypothesis (10+ characters).").max(2000),
+    primaryMetric: z.enum(["reply", "positive_reply", "agreement"]),
+    secondaryMetrics: z.array(z.enum(["reply", "positive_reply", "agreement"])).max(3).default([]),
+    baselineRate: rateText("The baseline rate"),
+    minimumDetectableEffect: rateText("The minimum detectable effect"),
+    alpha: z.enum(["0.01", "0.05", "0.1"]),
+    power: z.enum(["0.8", "0.9"]),
+    minDurationDays: z.coerce.number().int().min(7, "Run for at least 7 days.").max(180),
+    arms: z.array(experimentArmInputSchema).min(2, "Add at least two arms.").max(4, "Use at most four arms."),
+  })
+  .refine((v) => Number(v.baselineRate) + Number(v.minimumDetectableEffect) < 100, {
+    message: "The baseline plus the effect must stay below 100%.",
+    path: ["minimumDetectableEffect"],
+  })
+  .refine((v) => new Set(v.arms.map((a) => a.templateVersionId)).size === v.arms.length, {
+    message: "Each arm tests a different template version.",
+    path: ["arms"],
+  });
+export type CreateExperimentInput = z.input<typeof createExperimentSchema>;
+
+export const EXPERIMENT_ACTIONS = ["start", "complete", "stop", "cancel"] as const;
+export const experimentActionSchema = z
+  .object({ experimentId: z.uuid(), action: z.enum(EXPERIMENT_ACTIONS), reason: z.string().trim().max(1000).optional().default("") })
+  .refine((v) => !(v.action === "stop" || v.action === "cancel") || v.reason.length >= 5, {
+    message: "Give a reason of at least 5 characters.",
+    path: ["reason"],
+  });
+
+export const requestForecastSchema = z.object({
+  name: z.string().trim().min(3, "Name the forecast (3+ characters).").max(120),
+  discovered: z.coerce.number().int("Enter a whole number.").min(1, "At least 1 business.").max(1_000_000, "At most 1,000,000 businesses."),
+  scenario: z.enum(["baseline", "conservative", "optimistic"]),
+  iterations: z.coerce.number().int().min(100, "At least 100 iterations.").max(50_000, "At most 50,000 iterations."),
+  seed: z
+    .string()
+    .trim()
+    .refine((v) => v === "" || (/^\d{1,16}$/.test(v) && Number(v) <= Number.MAX_SAFE_INTEGER), "A seed is a whole number below 2^53, or blank for a random one."),
+  target: z
+    .string()
+    .trim()
+    .refine((v) => v === "" || audToCents(v) !== null, "Enter a target contribution in dollars, or leave it blank."),
+});

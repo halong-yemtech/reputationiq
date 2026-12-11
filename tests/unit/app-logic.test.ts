@@ -126,14 +126,15 @@ describe("navigation", () => {
     }
   });
 
-  it("hides linked items the member cannot use, keeps planned items visible", () => {
+  it("hides linked items the member cannot use", () => {
     const viewer = visibleNavigation(["members.read", "events.read"]);
     const items = viewer.flatMap((g) => g.items.map((i) => i.title));
     expect(items).toContain("Live Activity");
     expect(items).not.toContain("Automation Control Centre");
     expect(items).not.toContain("Audit Logs");
     expect(items).not.toContain("Invoices");
-    expect(items).toContain("Profitability");
+    expect(items).not.toContain("Profitability");
+    expect(visibleNavigation(["analytics.read"]).flatMap((g) => g.items.map((i) => i.title))).toContain("Profitability");
   });
 
   it("gives every section a unique key and icon for the rail", () => {
@@ -155,10 +156,9 @@ describe("navigation", () => {
     const overview = (perms: string[]) => visibleNavigation(perms).find((g) => g.key === "overview")!;
     expect(sectionHref(overview(["events.read", "automation.read"]))).toBe("/activity");
     expect(sectionHref(overview(["automation.read"]))).toBe("/automation");
-    // Without finance permissions, Finance has only planned pages.
-    const finance = visibleNavigation(["members.read"]).find((g) => g.key === "finance")!;
-    expect(sectionHref(finance)).toBeUndefined();
-    expect(sectionPhase(finance)).toBe(8);
+    // Every section is built: without finance permissions the Finance section is hidden, not shown as planned.
+    expect(visibleNavigation(["members.read"]).find((g) => g.key === "finance")).toBeUndefined();
+    expect(NAVIGATION.map(sectionPhase).filter((p) => p !== undefined)).toEqual([]);
     expect(sectionHref(NAVIGATION.find((g) => g.key === "finance")!)).toBe("/outcomes");
     expect(sectionHref(visibleNavigation(["payments.read"]).find((g) => g.key === "finance")!)).toBe("/payments");
   });

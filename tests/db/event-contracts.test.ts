@@ -421,6 +421,56 @@ beforeAll(async () => {
   const conversation = await db.query<{ id: string }>("select id from public.conversations where organisation_id = $1 limit 1", [p3.orgId]);
   await as3("select public.update_conversation($1, 'take_over', null)", [conversation.rows[0]!.id]);
   await drainJobs(db);
+
+  // Phase 8. experiment.status_changed: a first-email experiment on the contract campaign, started then stopped.
+  const challengerTemplate = await one<string>(
+    "select public.upsert_email_template($1, null, '{\"category\":\"initial_outreach\",\"name\":\"Intro B\"}'::jsonb) as v",
+    [p3.orgId],
+  );
+  const challenger = await one<string>("select public.save_email_template_version($1, null, $2::jsonb) as v", [
+    challengerTemplate,
+    JSON.stringify({ subject: "A question for {{business_name}}", text_body: "Hi {{business_name}}.", variables: [] }),
+  ]);
+  await as3("select public.set_email_template_version_status($1, 'submit', null)", [challenger]);
+  await as3("select public.set_email_template_version_status($1, 'approve', null)", [challenger]);
+  const experiment = await one<string>("select public.create_experiment($1, $2::jsonb) as v", [
+    p3.orgId,
+    JSON.stringify({
+      name: "Subject line test", campaign_id: emailCampaign, hypothesis: "A question in the subject raises replies",
+      primary_metric: "reply", secondary_metrics: ["positive_reply"], baseline_rate: 0.05, minimum_detectable_effect: 0.03,
+      alpha: 0.05, power: 0.8, min_duration_days: 7,
+      arms: [
+        { key: "A", label: "Current", weight: 1, template_version_id: version },
+        { key: "B", label: "Question", weight: 1, template_version_id: challenger },
+      ],
+    }),
+  ]);
+  await as3("select public.update_experiment_status($1, 'start', null)", [experiment]);
+  await db.query("select private.analytics_hourly()");
+  await drainJobs(db);
+  await as3("select public.get_experiment_results($1)", [experiment]);
+  await as3("select public.update_experiment_status($1, 'stop', 'Contract test finished')", [experiment]);
+  // forecast.requested, forecast.completed
+  await as3("select public.request_forecast($1, 'Contract forecast', 500, 'baseline', 200, 42, 100000)", [p3.orgId]);
+  await drainJobs(db);
+  const forecast = await db.query<{ status: string; error: string | null }>(
+    "select status, error from public.forecast_runs where organisation_id = $1",
+    [p3.orgId],
+  );
+  expect(forecast.rows[0], "the forecast ran").toMatchObject({ status: "completed", error: null });
+  // The read models execute against real rows.
+  await as3("select public.get_funnel($1, null, null, 'none')", [p3.orgId]);
+  await as3("select public.get_funnel($1, current_date - 90, current_date, 'industry')", [p3.orgId]);
+  for (const metric of ["qualification", "delivery", "reply", "positive_reply", "agreement", "case_submission", "dispute_success", "payment", "end_to_end"]) {
+    await as3("select public.get_cohorts($1, $2, 6)", [p3.orgId, metric]);
+  }
+  for (const kind of ["email_to_reply", "reply_to_agreement", "agreement_to_submission", "submission_to_decision", "verified_to_invoice", "invoice_to_payment"]) {
+    await as3("select public.get_durations($1, $2)", [p3.orgId, kind]);
+  }
+  await as3("select public.get_executive_summary($1)", [p3.orgId]);
+  await as3("select public.get_profitability($1, 12)", [p3.orgId]);
+  await as3("select public.get_unit_economics($1, 90)", [p3.orgId]);
+  await as3("select public.get_forecast_inputs($1, 1000)", [p3.orgId]);
 });
 
 afterAll(async () => {
