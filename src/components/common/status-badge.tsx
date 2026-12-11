@@ -84,6 +84,18 @@ const STATUS_TONES: Record<string, Tone> = {
   none: "neutral",
   observed: "ok",
   no_data_source: "neutral",
+  // Outreach
+  pending_verification: "warning",
+  in_review: "info",
+  pending_approval: "warning",
+  sending: "info",
+  sent: "info",
+  delivered: "ok",
+  bounced: "critical",
+  complained: "critical",
+  blocked: "critical",
+  needs_attention: "warning",
+  stopped: "neutral",
 };
 
 export function toneForStatus(status: string): Tone {

@@ -274,3 +274,18 @@ On the final attempt the handler fails the run (`discovery_fail_run`, `discovery
 
 Provider refusals and limits raise the `provider.*` exceptions of §9.5.
 
+## 11. Outreach (Phase 4)
+
+| Handler | Trigger | Controls | Notes |
+| --- | --- | --- | --- |
+| `contacts.fetch` | `business.contacts_requested` | `all_automation`, `provider_calls` | Provider gate with use `display`; stores contacts only when the licence allows storage; never records consent |
+| `email.send` | Queued by `riq-email-scheduler` (or a staff reply) | `all_automation`, `outbound_email` | Pre-send gate in `email_send_begin` (`EMAIL_ENGINE.md` §11); holds without using an attempt; blocks (exception) on render failure, missing unsubscribe configuration or provider unavailable |
+| `email.simulate_events` | `email.sent` | `all_automation` | Simulated provider only |
+| `email.process_inbound` | `email.received` | `all_automation` | Rules classification; effects applied in SQL |
+
+**Cron:** `riq-email-scheduler` (every minute) enrols qualified, compliance-eligible leads with an eligible contact into active campaigns (up to 50 per campaign per run, one active sequence per business) and queues send jobs for due messages, skipping conversations a person took over. Nothing runs while `all_automation` or `outbound_email` is paused (both are paused by default).
+
+**Events** (strict metadata, no addresses or bodies): `contact.created`, `contact.changed`, `contact.suppressed`, `contact.unsubscribed`, `business.contacts_requested`, `business.contacts_fetched`, `compliance.policy_changed`, `email.identity_changed`, `email.template_changed`, `campaign.changed`, `campaign.enrolment_stopped`, `email.sent`, `email.blocked`, `email.delivered`, `email.bounced`, `email.complained`, `email.received`, `email.replied`, `conversation.changed`. Spec §23's `email.approved` maps to `email.template_changed` (`approved`).
+
+**Exceptions:** `email.render_failed`, `email.blocked`, `email.complaint`, `email.security_threat` (critical), `email.unmatched_inbound` (info, daily), `campaign.paused` (budget or identity).
+

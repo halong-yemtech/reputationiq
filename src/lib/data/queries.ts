@@ -1243,3 +1243,571 @@ export async function fetchProbabilityEstimates(
   );
   return z.array(probabilityEstimateRowSchema).parse(data);
 }
+
+/* -------------------------------------------------------------------------- */
+/* Contacts, consent and suppression (Phase 4)                                 */
+/* -------------------------------------------------------------------------- */
+
+export const eligibilitySchema = z.object({
+  status: z.enum(["eligible", "needs_review", "ineligible", "suppressed"]),
+  basis: z.string().nullable(),
+  consent_id: z.uuid().nullable(),
+  reasons: z.array(z.string()),
+}).loose();
+export type Eligibility = z.infer<typeof eligibilitySchema>;
+
+export const consentRecordSchema = z.object({
+  id: z.uuid(),
+  basis: z.string(),
+  evidence: z.record(z.string(), z.unknown()),
+  recorded_by: z.uuid().nullable(),
+  recorded_at: z.string(),
+  verified_by: z.uuid().nullable(),
+  verified_at: z.string().nullable(),
+  verification_note: z.string().nullable(),
+  withdrawn_at: z.string().nullable(),
+  withdrawal_reason: z.string().nullable(),
+});
+export type ConsentRecord = z.infer<typeof consentRecordSchema>;
+
+export const contactSchema = z.object({
+  id: z.uuid(),
+  business_id: z.uuid(),
+  kind: z.enum(["email", "phone"]),
+  value: z.string(),
+  display_name: z.string().nullable(),
+  role_title: z.string().nullable(),
+  source: z.string(),
+  source_detail: z.string().nullable(),
+  provider_key: z.string().nullable(),
+  permitted_uses: z.array(z.string()),
+  is_harvested: z.boolean(),
+  status: z.string(),
+  status_reason: z.string().nullable(),
+  is_synthetic: z.boolean(),
+  created_at: z.string(),
+  eligibility: eligibilitySchema,
+  consents: z.array(consentRecordSchema),
+});
+export type Contact = z.infer<typeof contactSchema>;
+
+export async function fetchBusinessContacts(client: SupabaseClient, businessId: string): Promise<Contact[]> {
+  const data = check("list_business_contacts", await client.rpc("list_business_contacts", { p_business_id: businessId }));
+  return z.array(contactSchema).parse(data);
+}
+
+export const suppressionRowSchema = z.object({
+  id: z.uuid(),
+  kind: z.enum(["address", "domain"]),
+  value: z.string(),
+  reason: z.string(),
+  contact_id: z.uuid().nullable(),
+  note: z.string().nullable(),
+  created_by: z.uuid().nullable(),
+  created_at: z.string(),
+  removed_at: z.string().nullable(),
+  removed_by: z.uuid().nullable(),
+  removal_reason: z.string().nullable(),
+  is_synthetic: z.boolean(),
+}).loose();
+export type SuppressionRow = z.infer<typeof suppressionRowSchema>;
+
+export async function fetchSuppressions(
+  client: SupabaseClient,
+  orgId: string,
+  filters: { status?: "active" | "removed" | "all"; q?: string } = {},
+): Promise<SuppressionRow[]> {
+  const data = check(
+    "list_suppression_entries",
+    await client.rpc("list_suppression_entries", { p_organisation_id: orgId, p_filters: filters, p_limit: 200 }),
+  );
+  return z.array(suppressionRowSchema).parse(data);
+}
+
+export const outreachPolicySchema = z.object({
+  allow_conspicuous_publication: z.boolean(),
+  legal_review_reference: z.string().nullable(),
+  changed_by: z.uuid().nullable(),
+  changed_at: z.string().nullable(),
+});
+export type OutreachPolicy = z.infer<typeof outreachPolicySchema>;
+
+export async function fetchOutreachPolicy(client: SupabaseClient, orgId: string): Promise<OutreachPolicy> {
+  const data = check("get_outreach_policy", await client.rpc("get_outreach_policy", { p_organisation_id: orgId }));
+  return outreachPolicySchema.parse(data);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Sending identities, templates, campaigns, queue (Phase 4)                   */
+/* -------------------------------------------------------------------------- */
+
+export const SENDING_IDENTITY_COLUMNS =
+  "id, label, from_name, from_address, reply_domain, provider_key, company_name, company_abn, postal_address, daily_limit, per_minute_limit, cost_micros_per_email, spf_verified, dkim_verified, dmarc_verified, status, status_reason, is_synthetic, created_at";
+export const sendingIdentityRowSchema = z.object({
+  id: z.uuid(),
+  label: z.string(),
+  from_name: z.string(),
+  from_address: z.string(),
+  reply_domain: z.string(),
+  provider_key: z.string(),
+  company_name: z.string(),
+  company_abn: z.string().nullable(),
+  postal_address: z.string(),
+  daily_limit: z.number().int(),
+  per_minute_limit: z.number().int(),
+  cost_micros_per_email: numeric,
+  spf_verified: z.boolean(),
+  dkim_verified: z.boolean(),
+  dmarc_verified: z.boolean(),
+  status: z.enum(["pending_verification", "approved", "suspended", "retired"]),
+  status_reason: z.string().nullable(),
+  is_synthetic: z.boolean(),
+  created_at: z.string(),
+});
+export type SendingIdentityRow = z.infer<typeof sendingIdentityRowSchema>;
+
+export async function fetchSendingIdentities(client: SupabaseClient, orgId: string): Promise<SendingIdentityRow[]> {
+  const data = check(
+    "sending_identities",
+    await client.from("sending_identities").select(SENDING_IDENTITY_COLUMNS).eq("organisation_id", orgId).order("created_at"),
+  );
+  return z.array(sendingIdentityRowSchema).parse(data);
+}
+
+export const EMAIL_TEMPLATE_COLUMNS = "id, category, name, description, is_commercial, created_at, updated_at";
+export const emailTemplateRowSchema = z.object({
+  id: z.uuid(),
+  category: z.string(),
+  name: z.string(),
+  description: z.string().nullable(),
+  is_commercial: z.boolean(),
+  created_at: z.string(),
+  updated_at: z.string(),
+});
+export type EmailTemplateRow = z.infer<typeof emailTemplateRowSchema>;
+
+export const TEMPLATE_VERSION_COLUMNS =
+  "id, template_id, version, status, subject, text_body, html_body, variables, locked_claims, content_sha256, review_note, created_by, submitted_by, submitted_at, approved_by, approved_at, retired_at, created_at, updated_at";
+export const templateVersionRowSchema = z.object({
+  id: z.uuid(),
+  template_id: z.uuid(),
+  version: z.number().int(),
+  status: z.enum(["draft", "in_review", "approved", "retired"]),
+  subject: z.string(),
+  text_body: z.string(),
+  html_body: z.string().nullable(),
+  variables: z.array(z.object({ name: z.string(), required: z.boolean() })),
+  locked_claims: z.array(z.string()),
+  content_sha256: z.string(),
+  review_note: z.string().nullable(),
+  created_by: z.uuid().nullable(),
+  submitted_by: z.uuid().nullable(),
+  submitted_at: z.string().nullable(),
+  approved_by: z.uuid().nullable(),
+  approved_at: z.string().nullable(),
+  retired_at: z.string().nullable(),
+  created_at: z.string(),
+  updated_at: z.string(),
+});
+export type TemplateVersionRow = z.infer<typeof templateVersionRowSchema>;
+
+export async function fetchEmailTemplates(
+  client: SupabaseClient,
+  orgId: string,
+): Promise<(EmailTemplateRow & { versions: Pick<TemplateVersionRow, "id" | "version" | "status">[] })[]> {
+  const data = check(
+    "email_templates",
+    await client
+      .from("email_templates")
+      .select(`${EMAIL_TEMPLATE_COLUMNS}, versions:email_template_versions(id, version, status)`)
+      .eq("organisation_id", orgId)
+      .order("category")
+      .order("name"),
+  );
+  return z
+    .array(emailTemplateRowSchema.extend({ versions: z.array(templateVersionRowSchema.pick({ id: true, version: true, status: true })) }))
+    .parse(data);
+}
+
+export async function fetchEmailTemplate(
+  client: SupabaseClient,
+  orgId: string,
+  id: string,
+): Promise<{ template: EmailTemplateRow; versions: TemplateVersionRow[] } | null> {
+  const t = check(
+    "email_templates",
+    await client.from("email_templates").select(EMAIL_TEMPLATE_COLUMNS).eq("organisation_id", orgId).eq("id", id).maybeSingle(),
+  );
+  if (!t) return null;
+  const v = check(
+    "email_template_versions",
+    await client.from("email_template_versions").select(TEMPLATE_VERSION_COLUMNS).eq("template_id", id).order("version", { ascending: false }),
+  );
+  return { template: emailTemplateRowSchema.parse(t), versions: z.array(templateVersionRowSchema).parse(v) };
+}
+
+/** Approved versions usable as campaign steps (initial outreach and follow-up). */
+export async function fetchApprovedSequenceVersions(client: SupabaseClient, orgId: string) {
+  const data = check(
+    "email_template_versions",
+    await client
+      .from("email_template_versions")
+      .select("id, version, subject, template:email_templates!inner(id, name, category)")
+      .eq("organisation_id", orgId)
+      .eq("status", "approved")
+      .order("created_at", { ascending: false }),
+  );
+  return z
+    .array(
+      z.object({
+        id: z.uuid(),
+        version: z.number().int(),
+        subject: z.string(),
+        template: z.object({ id: z.uuid(), name: z.string(), category: z.string() }),
+      }),
+    )
+    .parse(data)
+    .filter((v) => v.template.category === "initial_outreach" || v.template.category === "follow_up");
+}
+
+export const EMAIL_CAMPAIGN_COLUMNS =
+  "id, name, description, status, sending_identity_id, audience, daily_send_limit, max_recipients, budget_micros, send_window_start, send_window_end, send_days, approval_hash, submitted_by, submitted_at, approved_by, approved_at, activated_at, pause_reason, status_note, is_synthetic, created_by, created_at, updated_at";
+export const emailCampaignRowSchema = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  description: z.string().nullable(),
+  status: z.enum(["draft", "pending_approval", "approved", "active", "paused", "completed", "cancelled"]),
+  sending_identity_id: z.uuid().nullable(),
+  audience: z.object({
+    states: z.array(z.string()).optional(),
+    industry_keys: z.array(z.string()).optional(),
+    min_score: z.number().nullable().optional(),
+  }),
+  daily_send_limit: z.number().int(),
+  max_recipients: z.number().int(),
+  budget_micros: numeric,
+  send_window_start: z.number().int(),
+  send_window_end: z.number().int(),
+  send_days: z.array(z.number().int()),
+  approval_hash: z.string().nullable(),
+  submitted_by: z.uuid().nullable(),
+  submitted_at: z.string().nullable(),
+  approved_by: z.uuid().nullable(),
+  approved_at: z.string().nullable(),
+  activated_at: z.string().nullable(),
+  pause_reason: z.string().nullable(),
+  status_note: z.string().nullable(),
+  is_synthetic: z.boolean(),
+  created_by: z.uuid().nullable(),
+  created_at: z.string(),
+  updated_at: z.string(),
+});
+export type EmailCampaignRow = z.infer<typeof emailCampaignRowSchema>;
+
+export async function fetchEmailCampaigns(client: SupabaseClient, orgId: string): Promise<EmailCampaignRow[]> {
+  const data = check(
+    "email_campaigns",
+    await client.from("email_campaigns").select(EMAIL_CAMPAIGN_COLUMNS).eq("organisation_id", orgId).order("created_at", { ascending: false }),
+  );
+  return z.array(emailCampaignRowSchema).parse(data);
+}
+
+export const sequenceStepRowSchema = z.object({
+  id: z.uuid(),
+  step_number: z.number().int(),
+  template_version_id: z.uuid(),
+  delay_days: z.number().int(),
+  version: z.object({ version: z.number().int(), status: z.string(), subject: z.string(), template: z.object({ name: z.string() }) }),
+});
+export const enrolmentRowSchema = z.object({
+  id: z.uuid(),
+  business_id: z.uuid(),
+  conversation_id: z.uuid(),
+  status: z.string(),
+  stop_reason: z.string().nullable(),
+  current_step: z.number().int(),
+  paused_until: z.string().nullable(),
+  enrolled_at: z.string(),
+  finished_at: z.string().nullable(),
+  business: z.object({ display_name: z.string() }).nullable(),
+});
+export type EnrolmentRow = z.infer<typeof enrolmentRowSchema>;
+
+export async function fetchEmailCampaign(client: SupabaseClient, orgId: string, id: string) {
+  const c = check(
+    "email_campaigns",
+    await client.from("email_campaigns").select(EMAIL_CAMPAIGN_COLUMNS).eq("organisation_id", orgId).eq("id", id).maybeSingle(),
+  );
+  if (!c) return null;
+  const [steps, enrolments] = await Promise.all([
+    client
+      .from("email_sequence_steps")
+      .select("id, step_number, template_version_id, delay_days, version:email_template_versions!inner(version, status, subject, template:email_templates!inner(name))")
+      .eq("campaign_id", id)
+      .order("step_number"),
+    client
+      .from("campaign_enrolments")
+      .select("id, business_id, conversation_id, status, stop_reason, current_step, paused_until, enrolled_at, finished_at, business:businesses(display_name)")
+      .eq("campaign_id", id)
+      .order("enrolled_at", { ascending: false })
+      .limit(200),
+  ]);
+  return {
+    campaign: emailCampaignRowSchema.parse(c),
+    steps: z.array(sequenceStepRowSchema).parse(check("email_sequence_steps", steps)),
+    enrolments: z.array(enrolmentRowSchema).parse(check("campaign_enrolments", enrolments)),
+  };
+}
+
+export const audiencePreviewSchema = z.object({
+  matching_leads: z.number().int(),
+  with_eligible_contact: z.number().int(),
+  already_in_a_sequence: z.number().int(),
+});
+
+export async function fetchAudiencePreview(client: SupabaseClient, campaignId: string) {
+  const data = check("preview_campaign_audience", await client.rpc("preview_campaign_audience", { p_campaign_id: campaignId }));
+  return audiencePreviewSchema.parse(data);
+}
+
+export const emailMessageRowSchema = z.object({
+  id: z.uuid(),
+  kind: z.enum(["campaign", "reply", "test"]),
+  status: z.string(),
+  campaign_id: z.uuid().nullable(),
+  campaign_name: z.string().nullable(),
+  step_number: z.number().int().nullable(),
+  business_id: z.uuid().nullable(),
+  business_name: z.string().nullable(),
+  conversation_id: z.uuid().nullable(),
+  to_address: z.string(),
+  subject: z.string().nullable(),
+  send_after: z.string(),
+  waiting_reason: z.string().nullable(),
+  block_reason: z.string().nullable(),
+  block_detail: z.string().nullable(),
+  sent_at: z.string().nullable(),
+  delivered_at: z.string().nullable(),
+  bounce_type: z.string().nullable(),
+  complained_at: z.string().nullable(),
+  cancelled_reason: z.string().nullable(),
+  cost_micros: numeric,
+  is_synthetic: z.boolean(),
+  created_at: z.string(),
+});
+export type EmailMessageRow = z.infer<typeof emailMessageRowSchema>;
+export const timeCursorSchema = z.object({ created_at: z.string(), id: z.uuid() });
+export type TimeCursor = z.infer<typeof timeCursorSchema>;
+
+export function encodeTimeCursor(c: { at: string; id: string }): string {
+  return `${c.at}|${c.id}`;
+}
+export function decodeTimeCursor(value: string | undefined): { at: string; id: string } | undefined {
+  if (!value) return undefined;
+  const i = value.lastIndexOf("|");
+  const at = value.slice(0, i);
+  const id = value.slice(i + 1);
+  return i > 0 && z.uuid().safeParse(id).success && !Number.isNaN(Date.parse(at)) ? { at, id } : undefined;
+}
+
+export async function fetchEmailMessages(
+  client: SupabaseClient,
+  orgId: string,
+  filters: { status?: string; campaign_id?: string; cursor?: { at: string; id: string } },
+) {
+  const data = check(
+    "list_email_messages",
+    await client.rpc("list_email_messages", {
+      p_organisation_id: orgId,
+      p_filters: {
+        status: filters.status,
+        campaign_id: filters.campaign_id,
+        cursor: filters.cursor ? { created_at: filters.cursor.at, id: filters.cursor.id } : undefined,
+      },
+      p_limit: 50,
+    }),
+  );
+  return z.object({ rows: z.array(emailMessageRowSchema), next_cursor: timeCursorSchema.nullable() }).parse(data);
+}
+
+const deliveryCounts = {
+  sent: numeric,
+  delivered: numeric,
+  bounced_hard: numeric,
+  complained: numeric,
+  is_synthetic: z.boolean(),
+};
+export const deliveryStatsSchema = z.object({
+  days: z.number().int(),
+  by_identity: z.array(z.object({ identity_id: z.uuid(), label: z.string(), status: z.string(), bounced_soft: numeric, ...deliveryCounts })),
+  by_campaign: z.array(
+    z.object({
+      campaign_id: z.uuid(),
+      name: z.string(),
+      status: z.string(),
+      enrolled: numeric,
+      active: numeric,
+      blocked: numeric,
+      replied: numeric,
+      unsubscribed: numeric,
+      spent_micros: numeric,
+      budget_micros: numeric,
+      ...deliveryCounts,
+    }),
+  ),
+});
+export type DeliveryStats = z.infer<typeof deliveryStatsSchema>;
+
+export async function fetchDeliveryStats(client: SupabaseClient, orgId: string, days = 30): Promise<DeliveryStats> {
+  const data = check("get_email_delivery_stats", await client.rpc("get_email_delivery_stats", { p_organisation_id: orgId, p_days: days }));
+  return deliveryStatsSchema.parse(data);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Unified inbox (Phase 4)                                                     */
+/* -------------------------------------------------------------------------- */
+
+export const INBOX_VIEWS = ["all", "unread", "needs_attention", "awaiting_us", "awaiting_customer", "taken_over", "closed"] as const;
+export type InboxView = (typeof INBOX_VIEWS)[number];
+
+export const conversationListRowSchema = z.object({
+  id: z.uuid(),
+  status: z.enum(["open", "needs_attention", "closed"]),
+  subject: z.string().nullable(),
+  contact_address: z.string(),
+  unread_count: z.number().int(),
+  awaiting: z.string().nullable(),
+  automation_paused: z.boolean(),
+  last_category: z.string().nullable(),
+  last_message_at: z.string().nullable(),
+  last_inbound_at: z.string().nullable(),
+  is_synthetic: z.boolean(),
+  business: businessSummarySchema,
+});
+export type ConversationListRow = z.infer<typeof conversationListRowSchema>;
+
+export async function fetchConversations(
+  client: SupabaseClient,
+  orgId: string,
+  filters: { view?: InboxView; q?: string; cursor?: { at: string; id: string } },
+) {
+  const data = check(
+    "list_conversations",
+    await client.rpc("list_conversations", { p_organisation_id: orgId, p_filters: filters, p_limit: 50 }),
+  );
+  return z
+    .object({ rows: z.array(conversationListRowSchema), next_cursor: z.object({ at: z.string(), id: z.uuid() }).nullable() })
+    .parse(data);
+}
+
+export const timelineItemSchema = z.discriminatedUnion("direction", [
+  z.object({
+    direction: z.literal("outbound"),
+    id: z.uuid(),
+    kind: z.string(),
+    status: z.string(),
+    subject: z.string().nullable(),
+    text: z.string().nullable(),
+    at: z.string(),
+    to_address: z.string(),
+    step_number: z.number().int().nullable(),
+    block_reason: z.string().nullable(),
+    waiting_reason: z.string().nullable(),
+    send_after: z.string(),
+    created_by: z.uuid().nullable(),
+  }),
+  z.object({
+    direction: z.literal("inbound"),
+    id: z.uuid(),
+    subject: z.string().nullable(),
+    text: z.string().nullable(),
+    at: z.string(),
+    from_address: z.string(),
+    from_name: z.string().nullable(),
+    category: z.string().nullable(),
+    reasons: z.array(z.string()).nullable(),
+    attachments: z.array(z.object({ filename: z.string().nullable(), content_type: z.string().nullable(), size: z.number().nullable() })),
+    auto_submitted: z.boolean(),
+  }),
+]);
+export type TimelineItem = z.infer<typeof timelineItemSchema>;
+
+export const conversationDetailSchema = z.object({
+  conversation: z
+    .object({
+      id: z.uuid(),
+      business_id: z.uuid(),
+      contact_id: z.uuid().nullable(),
+      contact_address: z.string(),
+      subject: z.string().nullable(),
+      status: z.enum(["open", "needs_attention", "closed"]),
+      automation_paused: z.boolean(),
+      paused_by: z.uuid().nullable(),
+      paused_at: z.string().nullable(),
+      pause_reason: z.string().nullable(),
+      awaiting: z.string().nullable(),
+      unread_count: z.number().int(),
+      last_category: z.string().nullable(),
+      is_synthetic: z.boolean(),
+    })
+    .loose(),
+  business: businessSummarySchema,
+  contact: contactSchema.nullable(),
+  opportunity: z
+    .object({
+      id: z.uuid(),
+      status: z.string(),
+      compliance_status: z.string(),
+      score: z.number().int().nullable(),
+      expected_value_micros: z.number().int().nullable(),
+      owner_id: z.uuid().nullable(),
+      next_action: z.string().nullable(),
+    })
+    .nullable(),
+  indicators: z
+    .object({
+      confirmed_count: z.number().int(),
+      flagged_count: z.number().int(),
+      dataset: z.string(),
+      retrieved_count: z.number().int(),
+      reported_rating: nullableNumeric,
+    })
+    .nullable(),
+  enrolments: z.array(
+    z.object({
+      id: z.uuid(),
+      campaign_id: z.uuid(),
+      campaign_name: z.string(),
+      status: z.string(),
+      stop_reason: z.string().nullable(),
+      current_step: z.number().int(),
+      paused_until: z.string().nullable(),
+      enrolled_at: z.string(),
+      finished_at: z.string().nullable(),
+    }),
+  ),
+  timeline: z.array(timelineItemSchema),
+});
+export type ConversationDetail = z.infer<typeof conversationDetailSchema>;
+
+export async function fetchConversation(client: SupabaseClient, id: string): Promise<ConversationDetail> {
+  const data = check("get_conversation", await client.rpc("get_conversation", { p_conversation_id: id }));
+  return conversationDetailSchema.parse(data);
+}
+
+export const unmatchedInboundSchema = z.object({
+  id: z.uuid(),
+  from_address: z.string(),
+  from_name: z.string().nullable(),
+  subject: z.string().nullable(),
+  text: z.string().nullable(),
+  match_status: z.string(),
+  category: z.string().nullable(),
+  received_at: z.string(),
+  is_synthetic: z.boolean(),
+});
+
+export async function fetchUnmatchedInbound(client: SupabaseClient, orgId: string) {
+  const data = check("list_unmatched_inbound", await client.rpc("list_unmatched_inbound", { p_organisation_id: orgId, p_limit: 50 }));
+  return z.array(unmatchedInboundSchema).parse(data);
+}

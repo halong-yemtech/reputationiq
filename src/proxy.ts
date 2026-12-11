@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { updateSession } from "@/lib/supabase/proxy";
 
 /** Routes reachable without a session. Everything else requires sign-in. */
-const PUBLIC_PATHS = [/^\/login$/, /^\/auth\//];
+const PUBLIC_PATHS = [/^\/login$/, /^\/auth\//, /^\/u\/[A-Za-z0-9_.-]+$/];
 
 export async function proxy(request: NextRequest) {
   const { response, userId } = await updateSession(request);
@@ -34,6 +34,7 @@ export async function proxy(request: NextRequest) {
 export const config = {
   matcher: [
     // Skip static assets and machine endpoints (the worker authenticates with its own bearer secret).
-    "/((?!_next/static|_next/image|favicon.ico|api/internal|api/health|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
+    // Email webhooks verify their signature; unsubscribe endpoints verify a signed token.
+    "/((?!_next/static|_next/image|favicon.ico|api/internal|api/health|api/webhooks|api/unsubscribe|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
   ],
 };

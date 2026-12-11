@@ -26,6 +26,13 @@ Controls (`EMAIL_ENGINE.md` §3–4):
 | Unsubscribe | Signed one-click link and `List-Unsubscribe` headers. Processed immediately. Tokens valid for at least 30 days |
 | Proof | Consent evidence, eligibility checks and send records are retained (§9) |
 
+**Implemented in Phase 4** (simulation only; no real email can be sent):
+- Consent per address with append-only evidence; `none` or missing is ineligible; inferred consent needs a second person's verification; conspicuous publication needs the owner's policy with a legal-review reference.
+- Contact source recorded per address; harvested addresses are never eligible; provider contacts need the licence to permit outreach.
+- Every commercial email carries a system footer with the company's legal name, ABN, postal address and contact address, and a signed unsubscribe link plus `List-Unsubscribe` headers (RFC 8058). Unsubscribes are processed immediately and links stay valid for 400 days.
+- Suppression across campaigns; removing a recipient's own request needs new express consent recorded afterwards.
+- Eligibility is re-checked immediately before every commercial message, in the send transaction.
+
 ## 3. Privacy Act 1988 (Cth) and the Australian Privacy Principles
 
 The company should confirm whether it is an APP entity (the turnover threshold, and exceptions such as trading in personal information). **We design to the APPs regardless**, because the system processes names, work email addresses, phone numbers and correspondence of individuals (sole traders, employees and reviewers).

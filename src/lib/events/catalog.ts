@@ -346,6 +346,181 @@ export const EVENT_CATALOG = {
       material_change: z.boolean(),
     }),
   },
+  "contact.created": {
+    version: 1,
+    entityType: "business_contact",
+    description: "A contact was added to a business, by staff or from a provider.",
+    metadata: z.strictObject({
+      business_id: uuid,
+      kind: z.enum(["email", "phone"]),
+      source: z.enum(["provider", "staff_entry", "customer_supplied", "inbound_email"]),
+    }),
+  },
+  "contact.changed": {
+    version: 1,
+    entityType: "business_contact",
+    description: "A contact was corrected, or consent evidence was recorded, verified or withdrawn.",
+    metadata: z.strictObject({
+      business_id: uuid,
+      change: z.enum(["updated", "consent_recorded", "consent_verified", "consent_withdrawn"]),
+      eligibility: z.enum(["eligible", "needs_review", "ineligible", "suppressed"]),
+    }),
+  },
+  "contact.suppressed": {
+    version: 1,
+    entityType: "suppression_entry",
+    description: "An address or domain was added to, or removed from, the suppression list.",
+    metadata: z.strictObject({
+      kind: z.enum(["address", "domain"]),
+      reason: z.enum(["unsubscribe", "hard_bounce", "complaint", "declined", "soft_bounce_limit", "staff", "legal_request"]),
+      contact_id: uuid.nullable(),
+      action: z.enum(["added", "removed"]),
+    }),
+  },
+  "contact.unsubscribed": {
+    version: 1,
+    entityType: "business_contact",
+    description: "A recipient unsubscribed (link, one-click or reply).",
+    metadata: z.strictObject({
+      business_id: uuid,
+      channel: z.enum(["link", "one_click", "reply"]),
+      message_id: uuid.nullable(),
+    }),
+  },
+  "business.contacts_requested": {
+    version: 1,
+    entityType: "business",
+    description: "Staff asked to fetch a business's published contacts from a provider.",
+    metadata: z.strictObject({ provider_key: z.string() }),
+  },
+  "business.contacts_fetched": {
+    version: 1,
+    entityType: "business",
+    description: "Published contacts were fetched from a provider (or were still fresh).",
+    metadata: z.strictObject({
+      provider_key: z.string(),
+      outcome: z.enum(["fetched", "fresh", "not_found", "not_stored"]),
+      added: z.number().int().nonnegative(),
+    }),
+  },
+  "email.identity_changed": {
+    version: 1,
+    entityType: "sending_identity",
+    description: "A sending identity was created, changed, approved, suspended or retired.",
+    metadata: z.strictObject({
+      change: z.enum(["created", "updated", "approved", "suspended", "retired"]),
+      status: z.enum(["pending_verification", "approved", "suspended", "retired"]),
+    }),
+  },
+  "email.template_changed": {
+    version: 1,
+    entityType: "email_template_version",
+    description: "A template version was created, edited, submitted, approved, sent back or retired.",
+    metadata: z.strictObject({
+      template_id: uuid,
+      change: z.enum(["created", "edited", "submitted", "approved", "sent_back", "retired"]),
+      status: z.enum(["draft", "in_review", "approved", "retired"]),
+    }),
+  },
+  "campaign.changed": {
+    version: 1,
+    entityType: "email_campaign",
+    description: "A campaign was created, edited, submitted, approved, activated, paused, resumed, completed or cancelled.",
+    metadata: z.strictObject({
+      change: z.enum(["created", "updated", "submitted", "approved", "sent_back", "activated", "paused", "resumed", "completed", "cancelled"]),
+      status: z.enum(["draft", "pending_approval", "approved", "active", "paused", "completed", "cancelled"]),
+      reason: z.enum(["staff", "budget_exhausted", "identity_unavailable"]).nullable(),
+    }),
+  },
+  "campaign.enrolment_stopped": {
+    version: 1,
+    entityType: "campaign_enrolment",
+    description: "A business's sequence stopped or finished.",
+    metadata: z.strictObject({
+      campaign_id: uuid,
+      business_id: uuid,
+      reason: z.enum([
+        "replied", "unsubscribed", "hard_bounce", "complaint", "declined", "negotiation_started", "sequence_complete",
+        "ineligible", "opportunity_closed", "campaign_cancelled", "staff", "template_unavailable",
+      ]),
+    }),
+  },
+  "email.sent": {
+    version: 1,
+    entityType: "email_message",
+    description: "An email was handed to the email provider.",
+    metadata: z.strictObject({
+      kind: z.enum(["campaign", "reply", "test"]),
+      campaign_id: uuid.nullable(),
+      business_id: uuid.nullable(),
+      step_number: z.number().int().min(1).max(5).nullable(),
+      provider_key: z.string(),
+    }),
+  },
+  "email.blocked": {
+    version: 1,
+    entityType: "email_message",
+    description: "An email was blocked before sending and needs a person.",
+    metadata: z.strictObject({
+      campaign_id: uuid.nullable(),
+      kind: z.enum(["campaign", "reply", "test"]),
+      reason: z.enum([
+        "render_failed", "ineligible", "suppressed", "identity_unavailable", "unsubscribe_unavailable",
+        "provider_unavailable", "template_unavailable", "live_synthetic_mismatch", "staff",
+      ]),
+    }),
+  },
+  "email.delivered": {
+    version: 1,
+    entityType: "email_message",
+    description: "The provider reported an email delivered.",
+    metadata: z.strictObject({ campaign_id: uuid.nullable() }),
+  },
+  "email.bounced": {
+    version: 1,
+    entityType: "email_message",
+    description: "The provider reported a bounce.",
+    metadata: z.strictObject({ campaign_id: uuid.nullable(), bounce_type: z.enum(["hard", "soft"]) }),
+  },
+  "email.complained": {
+    version: 1,
+    entityType: "email_message",
+    description: "A recipient marked an email as spam.",
+    metadata: z.strictObject({ campaign_id: uuid.nullable() }),
+  },
+  "email.received": {
+    version: 1,
+    entityType: "inbound_email",
+    description: "An inbound email was received and stored.",
+    metadata: z.strictObject({
+      provider_key: z.string(),
+      match_status: z.enum(["matched", "unmatched", "ambiguous"]),
+      conversation_id: uuid.nullable(),
+    }),
+  },
+  "email.replied": {
+    version: 1,
+    entityType: "inbound_email",
+    description: "A matched reply was processed (sequences stopped, category recorded).",
+    metadata: z.strictObject({ conversation_id: uuid, business_id: uuid, category: z.string() }),
+  },
+  "conversation.changed": {
+    version: 1,
+    entityType: "conversation",
+    description: "A conversation was taken over, resumed, replied to, closed or reopened.",
+    metadata: z.strictObject({
+      business_id: uuid,
+      change: z.enum(["taken_over", "resumed", "replied", "closed", "reopened", "needs_attention"]),
+      status: z.enum(["open", "needs_attention", "closed"]),
+      automation_paused: z.boolean(),
+    }),
+  },
+  "compliance.policy_changed": {
+    version: 1,
+    entityType: "organisation",
+    description: "The outreach consent policy changed.",
+    metadata: z.strictObject({ allow_conspicuous_publication: z.boolean() }),
+  },
 } as const satisfies Record<
   string,
   { version: number; entityType: string; description: string; metadata: z.ZodType }

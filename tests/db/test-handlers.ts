@@ -1,6 +1,10 @@
 import { z } from "zod";
 import { DeferJob, DependencyError, PermanentError, RetryableError } from "@/lib/jobs/errors";
 import { businessRefreshHandler } from "@/lib/jobs/handlers/business-refresh";
+import { contactsFetchHandler } from "@/lib/jobs/handlers/contacts-fetch";
+import { emailProcessInboundHandler } from "@/lib/jobs/handlers/email-process-inbound";
+import { emailSendHandler } from "@/lib/jobs/handlers/email-send";
+import { emailSimulateEventsHandler } from "@/lib/jobs/handlers/email-simulate-events";
 import { discoveryFetchPageHandler } from "@/lib/jobs/handlers/discovery-fetch-page";
 import { opportunityRescoreSweepHandler } from "@/lib/jobs/handlers/opportunity-rescore-sweep";
 import { opportunityScoreHandler } from "@/lib/jobs/handlers/opportunity-score";
@@ -64,6 +68,10 @@ export const testRegistry: ReadonlyMap<string, JobHandler<unknown>> = new Map([
   [opportunityScoreHandler.key, opportunityScoreHandler as JobHandler<unknown>],
   [opportunityRescoreSweepHandler.key, opportunityRescoreSweepHandler as JobHandler<unknown>],
   [statisticsRefreshHandler.key, statisticsRefreshHandler as JobHandler<unknown>],
+  [contactsFetchHandler.key, contactsFetchHandler as JobHandler<unknown>],
+  [emailSendHandler.key, emailSendHandler as JobHandler<unknown>],
+  [emailSimulateEventsHandler.key, emailSimulateEventsHandler as JobHandler<unknown>],
+  [emailProcessInboundHandler.key, emailProcessInboundHandler as JobHandler<unknown>],
 ]);
 
 export async function registerTestHandlers(db: Db): Promise<void> {

@@ -25,6 +25,12 @@ const serverEnvSchema = z.object({
   LIVE_SIDE_EFFECTS_ENABLED: booleanFlag,
   /** Worker wall-clock budget; kept well inside the route's maxDuration (60 s). */
   WORKER_BUDGET_MS: z.coerce.number().int().min(5_000).max(50_000).default(45_000),
+  /** Signing secret for email provider webhooks (the simulated provider's own; a real one comes from the provider). */
+  EMAIL_WEBHOOK_SECRET: z.string().min(32).optional(),
+  /** HMAC secret for unsubscribe links. Without it (and APP_BASE_URL) commercial email is blocked. */
+  UNSUBSCRIBE_TOKEN_SECRET: z.string().min(32).optional(),
+  /** Public base URL of the app, for unsubscribe links (e.g. https://crm.example.com.au). */
+  APP_BASE_URL: z.url().optional(),
 });
 
 export type ServerEnv = z.infer<typeof serverEnvSchema>;
@@ -38,6 +44,9 @@ export function serverEnv(): ServerEnv {
     WORKER_SECRET: process.env.WORKER_SECRET,
     LIVE_SIDE_EFFECTS_ENABLED: process.env.LIVE_SIDE_EFFECTS_ENABLED || undefined,
     WORKER_BUDGET_MS: process.env.WORKER_BUDGET_MS || undefined,
+    EMAIL_WEBHOOK_SECRET: process.env.EMAIL_WEBHOOK_SECRET || undefined,
+    UNSUBSCRIBE_TOKEN_SECRET: process.env.UNSUBSCRIBE_TOKEN_SECRET || undefined,
+    APP_BASE_URL: process.env.APP_BASE_URL || undefined,
   });
   if (!parsed.success) throw new ConfigurationError(invalidKeys(parsed.error));
   cached = parsed.data;
