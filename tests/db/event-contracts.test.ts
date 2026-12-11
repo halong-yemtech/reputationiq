@@ -145,6 +145,104 @@ beforeAll(async () => {
   ]);
   await as3("select public.activate_scoring_model($1, 'Contract test activation')", [model.rows[0]!.id]);
   await drainJobs(db);
+
+  // Phase 4, in the same organisation (its first opportunity is a qualified lead).
+  const lead = await db.query<{ business_id: string }>(
+    "select business_id from public.opportunities where organisation_id = $1 and status = 'qualified' limit 1",
+    [p3.orgId],
+  );
+  const leadBusiness = lead.rows[0]!.business_id;
+  const one = async <T,>(sql: string, params: unknown[]) => (await as3<{ v: T }>(sql, params)).rows[0]!.v;
+  // contact.created, contact.changed, contact.suppressed, compliance.policy_changed
+  const contactId = await one<string>(
+    "select public.add_business_contact($1, '{\"kind\":\"email\",\"value\":\"owner@lead.example\",\"source_detail\":\"Met at a trade show\"}'::jsonb) as v",
+    [leadBusiness],
+  );
+  await as3("select public.record_marketing_consent($1, 'express', $2::jsonb)", [
+    contactId,
+    JSON.stringify({ kind: "form_submission", reference: "Form 1", captured_at: "2026-12-01T00:00:00Z" }),
+  ]);
+  const otherContact = await one<string>(
+    "select public.add_business_contact($1, '{\"kind\":\"email\",\"value\":\"accounts@lead.example\",\"source_detail\":\"Business card\"}'::jsonb) as v",
+    [leadBusiness],
+  );
+  const suppression = await one<string>(
+    "select public.add_suppression_entry($1, 'address', 'someone@else.example', 'staff', null) as v",
+    [p3.orgId],
+  );
+  await as3("select public.remove_suppression_entry($1, 'Entered by mistake today')", [suppression]);
+  await as3("select public.set_outreach_policy($1, false, null, 'Policy confirmed off for now')", [p3.orgId]);
+  // business.contacts_requested, business.contacts_fetched
+  await as3("select public.request_contact_fetch($1)", [leadBusiness]);
+  // email.identity_changed, email.template_changed
+  const identity = await one<string>(
+    `select public.upsert_sending_identity($1, null, $2::jsonb) as v`,
+    [
+      p3.orgId,
+      JSON.stringify({
+        label: "Sim", from_name: "Alex", from_address: "outreach@riq.example", reply_domain: "reply.riq.example",
+        provider_key: "simulated", company_name: "Contract Co", postal_address: "1 Example Street, Sydney NSW 2000",
+      }),
+    ],
+  );
+  await as3("select public.set_sending_identity_status($1, 'approved', null)", [identity]);
+  const template = await one<string>(
+    "select public.upsert_email_template($1, null, '{\"category\":\"initial_outreach\",\"name\":\"Intro\"}'::jsonb) as v",
+    [p3.orgId],
+  );
+  const version = await one<string>("select public.save_email_template_version($1, null, $2::jsonb) as v", [
+    template,
+    JSON.stringify({ subject: "About {{business_name}}", text_body: "Hello {{business_name}}.", variables: [] }),
+  ]);
+  await as3("select public.set_email_template_version_status($1, 'submit', null)", [version]);
+  await as3("select public.set_email_template_version_status($1, 'approve', null)", [version]);
+  // campaign.changed; then email.blocked (no unsubscribe configuration yet)
+  const emailCampaign = await one<string>("select public.upsert_email_campaign($1, null, $2::jsonb) as v", [
+    p3.orgId,
+    JSON.stringify({
+      name: "Contract campaign", sending_identity_id: identity, send_window_start: 0, send_window_end: 24,
+      send_days: [1, 2, 3, 4, 5, 6, 7], steps: [{ template_version_id: version, delay_days: 0 }],
+    }),
+  ]);
+  for (const action of ["submit", "approve", "activate"]) {
+    await as3("select public.set_email_campaign_status($1, $2, null)", [emailCampaign, action]);
+  }
+  await db.query("update public.automation_controls set is_paused = false where organisation_id = $1", [p3.orgId]);
+  await db.query("select private.schedule_email_work()");
+  await drainJobs(db);
+  // email.sent, email.simulate_events (email.delivered); then email.bounced, email.complained by webhook
+  process.env.UNSUBSCRIBE_TOKEN_SECRET = "contract-test-unsubscribe-secret-0123456789";
+  process.env.APP_BASE_URL = "https://crm.example";
+  const blocked = await db.query<{ id: string }>("select id from public.email_messages where status = 'blocked' limit 1");
+  await as3("select public.resolve_email_message($1, 'retry', 'Unsubscribe links configured')", [blocked.rows[0]!.id]);
+  await db.query("select private.schedule_email_work()");
+  await drainJobs(db);
+  const sent = (await db.query<{ id: string; provider_message_id: string; message_id_header: string; status: string }>(
+    "select id, provider_message_id, message_id_header, status from public.email_messages where sent_at is not null limit 1",
+  )).rows[0]!;
+  const ingest = (event: Record<string, unknown>) =>
+    asService(db, (tx) => tx.query("select public.ingest_email_event('simulated', $1::jsonb, true)", [JSON.stringify(event)]));
+  await ingest({ type: "delivery", event_id: "c-del", provider_message_id: sent.provider_message_id, status: "delivered" });
+  await ingest({ type: "delivery", event_id: "c-soft", provider_message_id: sent.provider_message_id, status: "bounced", bounce_type: "soft" });
+  // email.received -> email.process_inbound -> email.replied, campaign.enrolment_stopped
+  await ingest({
+    type: "inbound",
+    event_id: "c-reply",
+    message: {
+      message_id: "<reply-1@lead.example>", in_reply_to: sent.message_id_header, references: [sent.message_id_header],
+      from_address: "owner@lead.example", to: ["outreach@riq.example"], subject: "Re: hello",
+      text: "How much would this cost?", auto_submitted: false, attachments: [],
+    },
+  });
+  await drainJobs(db);
+  await ingest({ type: "delivery", event_id: "c-spam", provider_message_id: sent.provider_message_id, status: "complained" });
+  // contact.unsubscribed, conversation.changed
+  await asService(db, (tx) =>
+    tx.query("select public.process_unsubscribe($1, $2, null, 'link')", [p3.orgId, otherContact]),
+  );
+  const conversation = await db.query<{ id: string }>("select id from public.conversations where organisation_id = $1 limit 1", [p3.orgId]);
+  await as3("select public.update_conversation($1, 'take_over', null)", [conversation.rows[0]!.id]);
+  await drainJobs(db);
 });
 
 afterAll(async () => {

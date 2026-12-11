@@ -20,7 +20,7 @@ describe("event catalogue", () => {
   it("guards and describes types", () => {
     expect(isEventType("job.replayed")).toBe(true);
     expect(isEventType("toString")).toBe(false);
-    expect(isEventType("email.sent")).toBe(false);
+    expect(isEventType("never.catalogued")).toBe(false);
     expect(describeEventType("system.self_test_requested")).toBe("System · self test requested");
     expect(describeEventType("odd")).toBe("Odd");
     expect(Object.keys(EVENT_CATALOG)).toEqual(EVENT_TYPES);
