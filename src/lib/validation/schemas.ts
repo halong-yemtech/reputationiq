@@ -910,3 +910,57 @@ export const acceptAgreementSchema = z.object({
 export function isUuid(value: string): boolean {
   return z.uuid().safeParse(value).success;
 }
+
+// ---------------------------------------------------------------------------
+// Phase 6: review cases
+// ---------------------------------------------------------------------------
+export const STAFF_EVIDENCE_KINDS = ["policy_reference", "screenshot", "customer_statement", "other"] as const;
+export const CASE_CHANNELS = ["google_business_profile", "google_maps", "google_support_form"] as const;
+export const CASE_ACTIONS = ["submit_for_verification", "approve", "return_for_evidence", "not_eligible", "appeal_eligible", "close", "request_check"] as const;
+
+export const addCaseEvidenceSchema = z.object({
+  caseId: z.uuid(),
+  kind: z.enum(STAFF_EVIDENCE_KINDS),
+  description: z.string().trim().min(3, "Describe the evidence.").max(4000),
+  reference: z.string().trim().max(1000).optional().default(""),
+});
+
+export const reviewCaseEvidenceSchema = z
+  .object({
+    evidenceId: z.uuid(),
+    decision: z.enum(["verified", "rejected"]),
+    note: z.string().trim().max(1000).optional().default(""),
+  })
+  .refine((v) => v.decision === "verified" || v.note.length >= 5, { message: "Say why the evidence is rejected.", path: ["note"] });
+
+export const caseJustificationSchema = z.object({
+  caseId: z.uuid(),
+  justification: z.string().trim().min(30, "Explain the policy breach in at least 30 characters.").max(4000),
+});
+
+export const advanceCaseSchema = z
+  .object({ caseId: z.uuid(), action: z.enum(CASE_ACTIONS), reason: z.string().trim().max(1000).optional().default("") })
+  .refine((v) => ["submit_for_verification", "approve", "request_check"].includes(v.action) || v.reason.length >= 5, {
+    message: "Give a reason of at least 5 characters.",
+    path: ["reason"],
+  });
+
+export const confirmCaseSubmissionSchema = z.object({
+  caseId: z.uuid(),
+  kind: z.enum(["report", "appeal"]),
+  channel: z.enum(CASE_CHANNELS),
+  reference: z.string().trim().max(300).optional().default(""),
+  confirmed: z.literal(true, "Confirm that you submitted this yourself through Google's official channel."),
+});
+
+export const recordCaseDecisionSchema = z.object({
+  caseId: z.uuid(),
+  decision: z.enum(["removed", "rejected"]),
+  description: z.string().trim().min(10, "Describe the decision and where it came from.").max(4000),
+  reference: z.string().trim().max(1000).optional().default(""),
+});
+
+export const verifyCaseRemovalSchema = z.object({
+  caseId: z.uuid(),
+  note: z.string().trim().min(10, "Describe what you checked.").max(1000),
+});

@@ -9,6 +9,7 @@ import { EVENT_CATALOG, EVENT_TYPES, isEventType } from "@/lib/events/catalog";
 import { DEFAULT_SCORING_CONFIG } from "@/lib/intelligence/scoring";
 import { runWorker } from "@/lib/jobs/worker";
 import {
+  addMember,
   asService,
   asUser,
   createOrgWithOwner,
@@ -284,6 +285,50 @@ beforeAll(async () => {
   if (authority.rows[0]!.authority_status === "pending") {
     await as3("select public.verify_agreement_authority($1, 'verified', 'Phoned the listed business number')", [agreement]);
   }
+  await drainJobs(db);
+
+  // Phase 6. case.created, case.status_changed: one case per agreed review, ready for evidence once authority is verified.
+  const opened = await db.query<{ id: string; status: string }>(
+    "select id, status from public.review_cases where agreement_id = $1 order by case_number limit 1",
+    [agreement],
+  );
+  expect(opened.rows[0]?.status, "a case opened and moved to evidence").toBe("awaiting_evidence");
+  const caseId = opened.rows[0]!.id;
+  // Maker-checker: a second person verifies evidence and approves the case.
+  const checker = await createUser(db, "checker3@example.com", "Case Checker");
+  await addMember(db, p3.orgId, checker, "operations");
+  const asChecker = <T,>(sql: string, params: unknown[]) => asUser(db, checker, (tx) => tx.query<T>(sql, params));
+  // case.evidence_changed (added, verified)
+  const evidence = await one<string>(
+    "select public.add_case_evidence($1, 'policy_reference', 'Google policy on conflicts of interest: reviews by former employees.', 'https://support.google.com/contributionpolicy') as v",
+    [caseId],
+  );
+  await asChecker("select public.review_case_evidence($1, 'verified', null)", [evidence]);
+  await as3("select public.save_case_justification($1, $2)", [
+    caseId,
+    "The reviewer is a former employee writing about their own dismissal, which Google's conflict of interest policy prohibits.",
+  ]);
+  await as3("select public.advance_review_case($1, 'submit_for_verification', null)", [caseId]);
+  // case.approved
+  await asChecker("select public.advance_review_case($1, 'approve', null)", [caseId]);
+  // case.submitted (report)
+  await as3("select public.confirm_case_submission($1, 'report', 'google_business_profile', 'GBP-1001', true)", [caseId]);
+  // review.status_checked: the review is still returned
+  await asChecker("select public.advance_review_case($1, 'request_check', null)", [caseId]);
+  await drainJobs(db);
+  const visible = await db.query<{ status: string }>("select status from public.review_cases where id = $1", [caseId]);
+  expect(visible.rows[0]?.status, "a returned review is still visible").toBe("still_visible");
+  // case.rejected, then an appeal
+  await asChecker("select public.record_case_decision($1, 'rejected', 'Google emailed the business: the report was declined.', 'Email of 11 Dec')", [caseId]);
+  await as3("select public.advance_review_case($1, 'appeal_eligible', 'Employment records show the reviewer was dismissed')", [caseId]);
+  await as3("select public.confirm_case_submission($1, 'appeal', 'google_support_form', null, true)", [caseId]);
+  // case.removal_verified (official decision): one chargeable outcome, client notified
+  await asChecker("select public.record_case_decision($1, 'removed', 'Google emailed the business: the review was removed on appeal.', null)", [caseId]);
+  const outcome = await db.query<{ total_cents: string; status: string }>("select total_cents, status from public.case_outcomes where case_id = $1", [caseId]);
+  expect(outcome.rows[0]?.status).toBe("chargeable");
+  // case.reappeared: the provider still returns the review
+  await db.query("update public.review_cases set last_check_at = now() - interval '2 hours' where id = $1", [caseId]);
+  await asChecker("select public.advance_review_case($1, 'request_check', null)", [caseId]);
   await drainJobs(db);
 
   await ingest({ type: "delivery", event_id: "c-spam", provider_message_id: sent.provider_message_id, status: "complained" });

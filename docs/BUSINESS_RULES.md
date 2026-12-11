@@ -361,17 +361,17 @@ Follow-up sequences **stop** on a reply, unsubscribe, hard bounce, complaint, de
 | awaiting_assessment | potentially_eligible, not_eligible |
 | potentially_eligible | offered_to_customer, not_eligible |
 | offered_to_customer | customer_agreed, closed_unsuccessful |
-| customer_agreed | awaiting_authorisation |
+| customer_agreed | awaiting_authorisation, closed_unsuccessful |
 | awaiting_authorisation | awaiting_evidence, closed_unsuccessful |
 | awaiting_evidence | under_verification, closed_unsuccessful |
-| under_verification | approved_for_reporting, not_eligible, awaiting_evidence |
-| approved_for_reporting | ready_for_submission |
-| ready_for_submission | submitted |
+| under_verification | approved_for_reporting, not_eligible, awaiting_evidence, closed_unsuccessful |
+| approved_for_reporting | ready_for_submission, closed_unsuccessful |
+| ready_for_submission | submitted, closed_unsuccessful |
 | submitted | awaiting_google_decision |
 | awaiting_google_decision | still_visible, temporarily_unavailable, removal_suspected, rejected |
-| temporarily_unavailable | still_visible, removal_suspected, awaiting_google_decision |
-| removal_suspected | removal_verified, still_visible, temporarily_unavailable |
-| still_visible | awaiting_google_decision, rejected |
+| temporarily_unavailable | still_visible, removal_suspected, awaiting_google_decision, rejected |
+| removal_suspected | removal_verified, still_visible, temporarily_unavailable, rejected |
+| still_visible | awaiting_google_decision, rejected, temporarily_unavailable, removal_suspected, closed_unsuccessful |
 | rejected | appeal_eligible, closed_unsuccessful |
 | appeal_eligible | appeal_submitted, closed_unsuccessful |
 | appeal_submitted | appeal_resolved |
@@ -379,6 +379,8 @@ Follow-up sequences **stop** on a reply, unsubscribe, hard bounce, complaint, de
 | removal_verified | closed_successful |
 
 Rules: no state may skip evidence, authorisation or human approval. `removal_suspected` never bills. Only `removal_verified`, backed by official decision evidence or the contractually agreed verification method, creates a chargeable outcome, and at most one per case (unique). If a verified review reappears, an exception is raised and the agreement terms apply.
+
+Implementation (`20261211001600_review_cases.sql`): the closing and rejection transitions not in the specification's list (an agreement ending before reporting, a written rejection received while a check shows the review missing, later checks of a still-visible review) were added; the mandatory steps are enforced by the `review_cases_guard` trigger for every caller, including service code.
 
 ### 4.9 Outcome verification (P6)
 A status check yields one of: `present`, `unavailable`, `provider_unavailable`, `partial_results`, `request_failed`, `listing_unavailable`, `official_removal_confirmed`, `official_rejection_confirmed`, `unknown`. **Only** `official_removal_confirmed`, or the agreed verification method, can move a case to `removal_verified`. Each check records timestamp, provider, returned status, completeness, verification source, cost and next check time.

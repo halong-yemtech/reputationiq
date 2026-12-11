@@ -276,6 +276,40 @@ export const agreementMachine = define({
   ],
 });
 
+/** One review dispute (BUSINESS_RULES §4.8). A missing review is never assumed removed. */
+export const reviewCaseMachine = define({
+  key: "review_case",
+  initial: ["discovered", "customer_agreed"],
+  terminal: ["closed_successful", "closed_unsuccessful", "not_eligible"],
+  transitions: [
+    ["discovered", "awaiting_assessment"],
+    ["awaiting_assessment", "potentially_eligible"], ["awaiting_assessment", "not_eligible"],
+    ["potentially_eligible", "offered_to_customer"], ["potentially_eligible", "not_eligible"],
+    ["offered_to_customer", "customer_agreed"], ["offered_to_customer", "closed_unsuccessful"],
+    ["customer_agreed", "awaiting_authorisation"], ["customer_agreed", "closed_unsuccessful"],
+    ["awaiting_authorisation", "awaiting_evidence"], ["awaiting_authorisation", "closed_unsuccessful"],
+    ["awaiting_evidence", "under_verification"], ["awaiting_evidence", "closed_unsuccessful"],
+    ["under_verification", "approved_for_reporting"], ["under_verification", "not_eligible"],
+    ["under_verification", "awaiting_evidence"], ["under_verification", "closed_unsuccessful"],
+    ["approved_for_reporting", "ready_for_submission"], ["approved_for_reporting", "closed_unsuccessful"],
+    ["ready_for_submission", "submitted"], ["ready_for_submission", "closed_unsuccessful"],
+    ["submitted", "awaiting_google_decision"],
+    ["awaiting_google_decision", "still_visible"], ["awaiting_google_decision", "temporarily_unavailable"],
+    ["awaiting_google_decision", "removal_suspected"], ["awaiting_google_decision", "rejected"],
+    ["temporarily_unavailable", "still_visible"], ["temporarily_unavailable", "removal_suspected"],
+    ["temporarily_unavailable", "awaiting_google_decision"], ["temporarily_unavailable", "rejected"],
+    ["removal_suspected", "removal_verified"], ["removal_suspected", "still_visible"],
+    ["removal_suspected", "temporarily_unavailable"], ["removal_suspected", "rejected"],
+    ["still_visible", "awaiting_google_decision"], ["still_visible", "rejected"],
+    ["still_visible", "temporarily_unavailable"], ["still_visible", "removal_suspected"], ["still_visible", "closed_unsuccessful"],
+    ["rejected", "appeal_eligible"], ["rejected", "closed_unsuccessful"],
+    ["appeal_eligible", "appeal_submitted"], ["appeal_eligible", "closed_unsuccessful"],
+    ["appeal_submitted", "appeal_resolved"],
+    ["appeal_resolved", "removal_verified"], ["appeal_resolved", "closed_unsuccessful"],
+    ["removal_verified", "closed_successful"],
+  ],
+});
+
 export const STATE_MACHINES = [
   backgroundJobMachine,
   workflowExecutionMachine,
@@ -302,6 +336,7 @@ export const STATE_MACHINES = [
   negotiationMachine,
   quotationMachine,
   agreementMachine,
+  reviewCaseMachine,
 ] as const;
 
 export type BackgroundJobStatus = (typeof backgroundJobMachine.transitions)[number][number];
@@ -324,6 +359,7 @@ export type ConversationStatus = (typeof conversationMachine.transitions)[number
 export type NegotiationStatus = (typeof negotiationMachine.transitions)[number][number];
 export type QuotationStatus = (typeof quotationMachine.transitions)[number][number];
 export type AgreementStatus = (typeof agreementMachine.transitions)[number][number];
+export type ReviewCaseStatus = (typeof reviewCaseMachine.transitions)[number][number];
 
 export function statesOf<S extends string>(machine: StateMachineDefinition<S>): S[] {
   const states = new Set<S>([...machine.initial, ...machine.terminal]);
