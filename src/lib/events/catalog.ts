@@ -683,6 +683,67 @@ export const EVENT_CATALOG = {
     description: "A review verified as removed was returned again by a status check.",
     metadata: z.strictObject({ business_id: uuid }),
   },
+  "invoice.created": {
+    version: 1,
+    entityType: "invoice",
+    description: "An invoice was drafted for verified removals.",
+    metadata: z.strictObject({ business_id: uuid, agreement_id: uuid, lines: z.number().int().positive(), total_cents: z.number().int().nonnegative() }),
+  },
+  "invoice.status_changed": {
+    version: 1,
+    entityType: "invoice",
+    description: "An invoice changed status (issued, paid, overdue, disputed, cancelled, written off).",
+    metadata: z.strictObject({ business_id: uuid, from: z.string(), to: z.string() }),
+  },
+  "invoice.sent": {
+    version: 1,
+    entityType: "invoice",
+    description: "An invoice email was sent to the client.",
+    metadata: z.strictObject({ business_id: uuid, message_id: uuid }),
+  },
+  "invoice.reminder_sent": {
+    version: 1,
+    entityType: "invoice",
+    description: "A payment reminder email was sent to the client.",
+    metadata: z.strictObject({ business_id: uuid, kind: z.enum(["before_due", "overdue_1", "overdue_2"]) }),
+  },
+  "payment.received": {
+    version: 1,
+    entityType: "bank_transaction",
+    description: "A bank transaction was recorded (imported or confirmed with evidence).",
+    metadata: z.strictObject({ amount_cents: z.number().int().positive(), source: z.enum(["csv", "api", "accounting", "manual"]) }),
+  },
+  "payment.reconciled": {
+    version: 1,
+    entityType: "bank_transaction",
+    description: "A bank transaction was allocated to an invoice.",
+    metadata: z.strictObject({
+      invoice_id: uuid,
+      amount_cents: z.number().int(),
+      method: z.enum(["reference", "payer_and_amount", "staff", "manual", "refund"]),
+    }),
+  },
+  "payment.statement_imported": {
+    version: 1,
+    entityType: "bank_import",
+    description: "A bank statement was imported.",
+    metadata: z.strictObject({ rows: z.number().int(), imported: z.number().int(), duplicates: z.number().int() }),
+  },
+  "transaction.closed": {
+    version: 1,
+    entityType: "agreement",
+    description: "Every case of an agreement is final and every invoice is settled.",
+    metadata: z.strictObject({ business_id: uuid, invoices: z.number().int(), paid_cents: z.number().int() }),
+  },
+  "banking.details_changed": {
+    version: 1,
+    entityType: "banking_details",
+    description: "Bank details were proposed, approved, rejected, cancelled or activated.",
+    metadata: z.strictObject({
+      change: z.enum(["proposed", "approved", "rejected", "cancelled", "activated"]),
+      version: z.number().int().positive(),
+    }),
+  },
 } as const satisfies Record<
   string,
   { version: number; entityType: string; description: string; metadata: z.ZodType }

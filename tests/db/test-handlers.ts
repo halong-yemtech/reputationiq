@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { DeferJob, DependencyError, PermanentError, RetryableError } from "@/lib/jobs/errors";
 import { aiClassifyInboundHandler } from "@/lib/jobs/handlers/ai-classify-inbound";
+import { billingSendReminderHandler } from "@/lib/jobs/handlers/billing-send-reminder";
 import { businessRefreshHandler } from "@/lib/jobs/handlers/business-refresh";
 import { caseCheckStatusHandler } from "@/lib/jobs/handlers/case-check-status";
 import { casesOpenForAgreementHandler } from "@/lib/jobs/handlers/cases-open-for-agreement";
@@ -10,6 +11,8 @@ import { emailSendHandler } from "@/lib/jobs/handlers/email-send";
 import { emailSimulateEventsHandler } from "@/lib/jobs/handlers/email-simulate-events";
 import { discoveryFetchPageHandler } from "@/lib/jobs/handlers/discovery-fetch-page";
 import { negotiationRespondHandler } from "@/lib/jobs/handlers/negotiation-respond";
+import { invoiceCreateForOutcomesHandler } from "@/lib/jobs/handlers/invoice-create-for-outcomes";
+import { paymentsReconcileHandler } from "@/lib/jobs/handlers/payments-reconcile";
 import { opportunityRescoreSweepHandler } from "@/lib/jobs/handlers/opportunity-rescore-sweep";
 import { opportunityScoreHandler } from "@/lib/jobs/handlers/opportunity-score";
 import { reviewAssessHandler } from "@/lib/jobs/handlers/review-assess";
@@ -80,6 +83,9 @@ export const testRegistry: ReadonlyMap<string, JobHandler<unknown>> = new Map([
   [negotiationRespondHandler.key, negotiationRespondHandler as JobHandler<unknown>],
   [casesOpenForAgreementHandler.key, casesOpenForAgreementHandler as JobHandler<unknown>],
   [caseCheckStatusHandler.key, caseCheckStatusHandler as JobHandler<unknown>],
+  [invoiceCreateForOutcomesHandler.key, invoiceCreateForOutcomesHandler as JobHandler<unknown>],
+  [paymentsReconcileHandler.key, paymentsReconcileHandler as JobHandler<unknown>],
+  [billingSendReminderHandler.key, billingSendReminderHandler as JobHandler<unknown>],
 ]);
 
 export async function registerTestHandlers(db: Db): Promise<void> {

@@ -2460,3 +2460,256 @@ export async function fetchCaseOutcomes(client: SupabaseClient, orgId: string) {
   const cases = await caseLabels(client, rows.map((r) => r.case_id));
   return rows.map((r) => ({ ...r, case_number: cases.get(r.case_id)?.case_number ?? null, business_name: cases.get(r.case_id)?.business_name ?? "Unknown business" }));
 }
+
+// ---------------------------------------------------------------------------
+// Phase 7: banking, invoices, payments, receivables, expenses
+// ---------------------------------------------------------------------------
+export const INVOICE_STATUSES = ["draft", "issued", "sent", "partially_paid", "paid", "overdue", "disputed", "cancelled", "written_off"] as const;
+export const OPEN_INVOICE_STATUSES = ["issued", "sent", "partially_paid", "overdue", "disputed"] as const;
+
+export const INVOICE_LIST_COLUMNS =
+  "id, invoice_number, number_label, agreement_id, business_id, status, title, issue_date, due_date, customer, subtotal_cents, gst_cents, total_cents, paid_cents, payment_reference, reminders_paused, payment_arrangement, is_synthetic, created_at";
+
+const customerSchema = z.object({ business_name: z.string().optional(), legal_name: z.string().nullable().optional(), abn: z.string().nullable().optional(), address: z.string().optional() }).loose();
+
+export const invoiceListRowSchema = z.object({
+  id: z.uuid(),
+  invoice_number: z.number().int().nullable(),
+  number_label: z.string().nullable(),
+  agreement_id: z.uuid().nullable(),
+  business_id: z.uuid(),
+  status: z.enum(INVOICE_STATUSES),
+  title: z.string(),
+  issue_date: z.string().nullable(),
+  due_date: z.string().nullable(),
+  customer: customerSchema,
+  subtotal_cents: cents,
+  gst_cents: cents,
+  total_cents: cents,
+  paid_cents: cents,
+  payment_reference: z.string().nullable(),
+  reminders_paused: z.boolean(),
+  payment_arrangement: z.string().nullable(),
+  is_synthetic: z.boolean(),
+  created_at: z.string(),
+});
+export type InvoiceListRow = z.infer<typeof invoiceListRowSchema>;
+
+export async function fetchInvoices(client: SupabaseClient, orgId: string, statuses?: readonly string[]) {
+  let q = client.from("invoices").select(INVOICE_LIST_COLUMNS).eq("organisation_id", orgId).order("created_at", { ascending: false }).limit(300);
+  if (statuses && statuses.length > 0) q = q.in("status", [...statuses]);
+  const rows = z.array(invoiceListRowSchema).parse(check("invoices", await q));
+  const names = await businessNames(client, rows.map((r) => r.business_id));
+  return rows.map((r) => ({ ...r, business_name: names.get(r.business_id) ?? "Unknown business" }));
+}
+
+export async function fetchAgreementInvoices(client: SupabaseClient, agreementId: string) {
+  const q = client.from("invoices").select(INVOICE_LIST_COLUMNS).eq("agreement_id", agreementId).order("created_at", { ascending: false }).limit(50);
+  return z.array(invoiceListRowSchema).parse(check("invoices", await q));
+}
+
+const bankSnapshotSchema = z.object({
+  bank_name: z.string(),
+  account_name: z.string(),
+  bsb: z.string(),
+  account_number: z.string(),
+  payment_instructions: z.string().nullable().optional(),
+  business_name: z.string(),
+  abn: z.string(),
+  business_address: z.string().nullable().optional(),
+});
+export type BankSnapshot = z.infer<typeof bankSnapshotSchema>;
+
+export const invoiceDetailSchema = z.object({
+  invoice: invoiceListRowSchema.extend({
+    client_id: z.uuid().nullable(),
+    payment_terms_days: z.number().int(),
+    service_description: z.string(),
+    gst_rate_bps: z.number().int(),
+    bank_details: bankSnapshotSchema.nullable(),
+    sent_at: z.string().nullable(),
+    reminders_paused_reason: z.string().nullable(),
+    status_reason: z.string().nullable(),
+    updated_at: z.string(),
+  }),
+  business: businessSummarySchema,
+  agreement_number: z.number().int().nullable(),
+  lines: z.array(
+    z.object({
+      id: z.uuid(),
+      case_id: z.uuid(),
+      case_number: z.number().int(),
+      description: z.string(),
+      quantity: z.number().int(),
+      unit_price_cents: cents,
+      line_amount_cents: cents,
+      released: z.boolean(),
+      reappeared_at: z.string().nullable(),
+    }),
+  ),
+  payments: z.array(
+    z.object({
+      id: z.uuid(),
+      amount_cents: cents,
+      method: z.string(),
+      created_at: z.string(),
+      transaction_id: z.uuid(),
+      transaction_date: z.string(),
+      source: z.string(),
+      reference: z.string().nullable(),
+      evidence_reference: z.string().nullable(),
+    }),
+  ),
+  reminders: z.array(z.object({ kind: z.string(), status: z.string(), detail: z.string().nullable(), created_at: z.string() })),
+  messages: z.array(
+    z.object({ id: z.uuid(), status: z.string(), reminder_kind: z.string().nullable(), to_address: z.string(), created_at: z.string(), sent_at: z.string().nullable() }),
+  ),
+});
+export type InvoiceDetail = z.infer<typeof invoiceDetailSchema>;
+
+export async function fetchInvoice(client: SupabaseClient, id: string): Promise<InvoiceDetail> {
+  const data = check("get_invoice", await client.rpc("get_invoice", { p_invoice_id: id }));
+  return invoiceDetailSchema.parse(data);
+}
+
+export const receivablesSchema = z.object({
+  as_of: z.string(),
+  outstanding_cents: cents,
+  buckets: z.object({ not_due: cents, days_1_30: cents, days_31_60: cents, days_61_90: cents, days_90_plus: cents }),
+  disputed_cents: cents,
+  invoices: z.number().int(),
+  by_client: z.array(
+    z.object({ business_id: z.uuid(), business_name: z.string(), outstanding_cents: cents, invoices: z.number().int(), oldest_due_date: z.string() }),
+  ),
+});
+export type Receivables = z.infer<typeof receivablesSchema>;
+
+export async function fetchReceivables(client: SupabaseClient, orgId: string): Promise<Receivables> {
+  const data = check("get_receivables", await client.rpc("get_receivables", { p_organisation_id: orgId }));
+  return receivablesSchema.parse(data);
+}
+
+export const BANK_TRANSACTION_STATUSES = ["imported", "matched", "unmatched", "exception", "reconciled", "dismissed"] as const;
+export const BANK_TRANSACTION_COLUMNS =
+  "id, import_id, source, transaction_date, amount_cents, description, reference, payer_name, status, match_method, proposed_invoice_id, allocated_cents, note, evidence_reference, is_synthetic, created_at";
+
+export const bankTransactionRowSchema = z.object({
+  id: z.uuid(),
+  import_id: z.uuid().nullable(),
+  source: z.enum(["csv", "api", "accounting", "manual"]),
+  transaction_date: z.string(),
+  amount_cents: cents,
+  description: z.string().nullable(),
+  reference: z.string().nullable(),
+  payer_name: z.string().nullable(),
+  status: z.enum(BANK_TRANSACTION_STATUSES),
+  match_method: z.string().nullable(),
+  proposed_invoice_id: z.uuid().nullable(),
+  allocated_cents: cents,
+  note: z.string().nullable(),
+  evidence_reference: z.string().nullable(),
+  is_synthetic: z.boolean(),
+  created_at: z.string(),
+});
+export type BankTransactionRow = z.infer<typeof bankTransactionRowSchema>;
+
+export async function fetchBankTransactions(client: SupabaseClient, orgId: string, statuses?: readonly string[]) {
+  let q = client
+    .from("bank_transactions")
+    .select(BANK_TRANSACTION_COLUMNS)
+    .eq("organisation_id", orgId)
+    .order("transaction_date", { ascending: false })
+    .order("created_at", { ascending: false })
+    .limit(300);
+  if (statuses && statuses.length > 0) q = q.in("status", [...statuses]);
+  return z.array(bankTransactionRowSchema).parse(check("bank_transactions", await q));
+}
+
+export const BANK_IMPORT_COLUMNS = "id, source, file_name, row_count, imported_count, duplicate_count, imported_by, created_at";
+export async function fetchBankImports(client: SupabaseClient, orgId: string) {
+  const data = check(
+    "bank_imports",
+    await client.from("bank_imports").select(BANK_IMPORT_COLUMNS).eq("organisation_id", orgId).order("created_at", { ascending: false }).limit(20),
+  );
+  return z
+    .array(
+      z.object({
+        id: z.uuid(),
+        source: z.string(),
+        file_name: z.string().nullable(),
+        row_count: z.number().int(),
+        imported_count: z.number().int(),
+        duplicate_count: z.number().int(),
+        imported_by: z.uuid().nullable(),
+        created_at: z.string(),
+      }),
+    )
+    .parse(data);
+}
+
+/** Open invoices for allocation choices (number, client, outstanding). */
+export async function fetchOpenInvoiceChoices(client: SupabaseClient, orgId: string) {
+  const rows = await fetchInvoices(client, orgId, ["issued", "sent", "partially_paid", "overdue", "paid"]);
+  return rows
+    .filter((r) => r.number_label)
+    .map((r) => ({ id: r.id, label: `${r.number_label} · ${r.business_name}`, outstanding_cents: r.total_cents - r.paid_cents, status: r.status }));
+}
+
+export const bankingVersionSchema = z.object({
+  id: z.uuid(),
+  version: z.number().int(),
+  status: z.enum(["proposed", "approved", "active", "superseded", "rejected", "cancelled"]),
+  bank_name: z.string(),
+  account_name: z.string(),
+  bsb: z.string(),
+  account_number: z.string(),
+  payment_instructions: z.string().nullable(),
+  business_name: z.string(),
+  abn: z.string(),
+  business_address: z.string().nullable(),
+  default_payment_terms_days: z.number().int(),
+  reason: z.string(),
+  proposed_by: z.uuid().nullable(),
+  proposed_at: z.string(),
+  decided_by: z.uuid().nullable(),
+  decided_at: z.string().nullable(),
+  decision_note: z.string().nullable(),
+  effective_at: z.string().nullable(),
+  activated_at: z.string().nullable(),
+});
+export type BankingVersion = z.infer<typeof bankingVersionSchema>;
+
+export const bankingSettingsSchema = z.object({
+  versions: z.array(bankingVersionSchema),
+  delay_hours: z.number().int(),
+  session_aal: z.string(),
+});
+
+export async function fetchBankingSettings(client: SupabaseClient, orgId: string) {
+  const data = check("get_banking_settings", await client.rpc("get_banking_settings", { p_organisation_id: orgId }));
+  return bankingSettingsSchema.parse(data);
+}
+
+export const expensesSchema = z.object({
+  days: z.number().int(),
+  total_micros: z.coerce.number().int(),
+  synthetic_micros: z.coerce.number().int(),
+  by_category: z.array(
+    z.object({
+      category_key: z.string(),
+      name: z.string(),
+      amount_micros: z.coerce.number().int(),
+      estimated_micros: z.coerce.number().int().nullable(),
+      events: z.number().int(),
+      synthetic: z.boolean(),
+    }),
+  ),
+  by_provider: z.array(z.object({ provider_key: z.string(), amount_micros: z.coerce.number().int(), events: z.number().int() })),
+  by_day: z.array(z.object({ day: z.string(), amount_micros: z.coerce.number().int() })),
+});
+export type Expenses = z.infer<typeof expensesSchema>;
+
+export async function fetchExpenses(client: SupabaseClient, orgId: string, days = 30): Promise<Expenses> {
+  const data = check("get_expenses", await client.rpc("get_expenses", { p_organisation_id: orgId, p_days: days }));
+  return expensesSchema.parse(data);
+}

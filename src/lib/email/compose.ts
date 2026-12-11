@@ -105,7 +105,8 @@ export function composeEmail(ctx: SendContext, links: UnsubscribeLinks | null): 
   let subject: string;
   let text: string;
   let html: string | null;
-  if (ctx.message.kind === "reply") {
+  // Staff replies use their text; invoices and reminders are replies rendered from an approved template.
+  if (ctx.message.kind === "reply" && (ctx.message.staff_body || !ctx.template)) {
     const base = ctx.message.conversation_subject ?? "Your message";
     subject = /^re:/i.test(base) ? base : `Re: ${base}`;
     text = ctx.message.staff_body ?? "";

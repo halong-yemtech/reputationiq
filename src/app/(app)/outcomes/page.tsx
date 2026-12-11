@@ -26,7 +26,7 @@ export default async function OutcomesPage() {
     <>
       <PageHeader
         title="Successful Outcomes"
-        description="Removals verified by Google's written decision or by the agreed method (missing from complete checks the agreed number of days apart, confirmed by a person). One chargeable outcome per case; invoicing arrives with Phase 7."
+        description="Removals verified by Google's written decision or by the agreed method (missing from complete checks the agreed number of days apart, confirmed by a person). One chargeable outcome per case; each is drafted onto an invoice for its agreement automatically."
       />
       <div className="grid gap-4 sm:grid-cols-3">
         <Card>

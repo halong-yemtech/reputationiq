@@ -132,7 +132,8 @@ describe("navigation", () => {
     expect(items).toContain("Live Activity");
     expect(items).not.toContain("Automation Control Centre");
     expect(items).not.toContain("Audit Logs");
-    expect(items).toContain("Invoices");
+    expect(items).not.toContain("Invoices");
+    expect(items).toContain("Profitability");
   });
 
   it("gives every section a unique key and icon for the rail", () => {
@@ -154,11 +155,12 @@ describe("navigation", () => {
     const overview = (perms: string[]) => visibleNavigation(perms).find((g) => g.key === "overview")!;
     expect(sectionHref(overview(["events.read", "automation.read"]))).toBe("/activity");
     expect(sectionHref(overview(["automation.read"]))).toBe("/automation");
-    // Without cases.read, Finance has only planned pages (Successful Outcomes needs it).
+    // Without finance permissions, Finance has only planned pages.
     const finance = visibleNavigation(["members.read"]).find((g) => g.key === "finance")!;
     expect(sectionHref(finance)).toBeUndefined();
-    expect(sectionPhase(finance)).toBe(7);
+    expect(sectionPhase(finance)).toBe(8);
     expect(sectionHref(NAVIGATION.find((g) => g.key === "finance")!)).toBe("/outcomes");
+    expect(sectionHref(visibleNavigation(["payments.read"]).find((g) => g.key === "finance")!)).toBe("/payments");
   });
 
   it("links the business intelligence pages by permission (phase 2)", () => {

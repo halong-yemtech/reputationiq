@@ -388,11 +388,13 @@ A status check yields one of: `present`, `unavailable`, `provider_unavailable`, 
 ### 4.10 Invoice (P7), statuses from specification §20
 `draft → issued → sent → partially_paid → paid`; `issued|sent|partially_paid → overdue → partially_paid|paid|disputed|written_off`; `issued|sent|overdue → disputed → sent|cancelled|written_off`; `draft|issued → cancelled`. A successful review case can appear on at most one non-cancelled invoice line (unique).
 
+Implementation (`20261211001700_finance.sql`): also `issued → partially_paid|paid` (payment before the email is sent), `partially_paid → sent|disputed` (a refund of the only payment, or a dispute), `disputed → overdue` (resolved after the due date), and `paid → partially_paid|sent|overdue` (refunds reopen a paid invoice). A sent invoice is cancelled by marking it disputed first. Issued invoices are immutable apart from status fields (trigger).
+
 ### 4.11 Payment and reconciliation (P7)
-Bank transaction: `imported → matched | unmatched | exception → reconciled`. Matching is deterministic first (unique payment reference, amount, customer, date, outstanding balance). Multiple candidate invoices send the transaction to the exception queue. **A customer's email claiming payment never marks an invoice paid.** Supported cases: full, partial, over, duplicate, refund and unmatched payments.
+Bank transaction: `imported → matched | unmatched | exception → reconciled`, plus `unmatched|exception → dismissed` for lines that are not customer payments (with a reason), and `exception → reconciled` when a person settles an overpayment refunded or credited outside the system. A proposed payer-and-amount match stays `unmatched` until a person confirms it. Matching is deterministic first (unique payment reference, amount, customer, date, outstanding balance). Multiple candidate invoices send the transaction to the exception queue. **A customer's email claiming payment never marks an invoice paid.** Supported cases: full, partial, over, duplicate, refund and unmatched payments.
 
 ### 4.12 Payment reminders (P7)
-Configurable schedule (before due, after due, second overdue, human escalation). **Stops** when payment is verified, the invoice is cancelled or disputed, a payment arrangement is recorded, or a human pauses it. Also gated by the `payment_reminders` switch.
+Configurable schedule (before due, after due, second overdue, human escalation). **Stops** when payment is verified, the invoice is cancelled or disputed, a payment arrangement is recorded, or a human pauses it. Also gated by the `payment_reminders` switch. Only the most advanced reminder that is due is sent; earlier ones are recorded as skipped. Escalation raises an exception for a person; it is not an email.
 
 ### 4.13 Partial success billing (P7)
 Example from the specification: three eligible cases at A$250, two verified, one pending. Depending on the agreement's billing terms, either invoice A$500 now or wait for the remaining case. Unsuccessful or unverified cases are never billed under a success-only agreement.

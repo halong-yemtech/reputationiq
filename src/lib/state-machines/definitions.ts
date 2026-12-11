@@ -310,6 +310,48 @@ export const reviewCaseMachine = define({
   ],
 });
 
+/** Company bank details: maker-checker with MFA, effective after a delay. */
+export const bankingDetailsMachine = define({
+  key: "banking_details",
+  initial: ["proposed"],
+  terminal: ["rejected", "cancelled", "superseded"],
+  transitions: [
+    ["proposed", "approved"], ["proposed", "rejected"], ["proposed", "cancelled"],
+    ["approved", "active"], ["approved", "cancelled"],
+    ["active", "superseded"],
+  ],
+});
+
+/** BUSINESS_RULES §4.10, plus refunds that reopen a paid invoice. */
+export const invoiceMachine = define({
+  key: "invoice",
+  initial: ["draft"],
+  terminal: ["cancelled", "written_off"],
+  transitions: [
+    ["draft", "issued"], ["draft", "cancelled"],
+    ["issued", "sent"], ["issued", "partially_paid"], ["issued", "paid"], ["issued", "overdue"], ["issued", "disputed"],
+    ["issued", "cancelled"],
+    ["sent", "partially_paid"], ["sent", "paid"], ["sent", "overdue"], ["sent", "disputed"],
+    ["partially_paid", "paid"], ["partially_paid", "overdue"], ["partially_paid", "sent"], ["partially_paid", "disputed"],
+    ["overdue", "partially_paid"], ["overdue", "paid"], ["overdue", "disputed"], ["overdue", "written_off"],
+    ["disputed", "sent"], ["disputed", "overdue"], ["disputed", "cancelled"], ["disputed", "written_off"],
+    ["paid", "partially_paid"], ["paid", "sent"], ["paid", "overdue"],
+  ],
+});
+
+/** BUSINESS_RULES §4.11. */
+export const bankTransactionMachine = define({
+  key: "bank_transaction",
+  initial: ["imported"],
+  terminal: ["reconciled", "dismissed"],
+  transitions: [
+    ["imported", "matched"], ["imported", "unmatched"], ["imported", "exception"],
+    ["matched", "reconciled"], ["matched", "exception"],
+    ["unmatched", "matched"], ["unmatched", "exception"], ["unmatched", "dismissed"],
+    ["exception", "matched"], ["exception", "unmatched"], ["exception", "reconciled"], ["exception", "dismissed"],
+  ],
+});
+
 export const STATE_MACHINES = [
   backgroundJobMachine,
   workflowExecutionMachine,
@@ -337,6 +379,9 @@ export const STATE_MACHINES = [
   quotationMachine,
   agreementMachine,
   reviewCaseMachine,
+  bankingDetailsMachine,
+  invoiceMachine,
+  bankTransactionMachine,
 ] as const;
 
 export type BackgroundJobStatus = (typeof backgroundJobMachine.transitions)[number][number];
@@ -360,6 +405,8 @@ export type NegotiationStatus = (typeof negotiationMachine.transitions)[number][
 export type QuotationStatus = (typeof quotationMachine.transitions)[number][number];
 export type AgreementStatus = (typeof agreementMachine.transitions)[number][number];
 export type ReviewCaseStatus = (typeof reviewCaseMachine.transitions)[number][number];
+export type InvoiceStatus = (typeof invoiceMachine.transitions)[number][number];
+export type BankTransactionStatus = (typeof bankTransactionMachine.transitions)[number][number];
 
 export function statesOf<S extends string>(machine: StateMachineDefinition<S>): S[] {
   const states = new Set<S>([...machine.initial, ...machine.terminal]);
