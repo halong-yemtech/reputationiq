@@ -62,6 +62,18 @@ const AUTHENTICATED_RPC_ALLOWLIST = [
   "record_manual_payment",
   "resolve_bank_transaction",
   "update_invoice",
+  // Phase 8: analytics
+  "create_experiment",
+  "get_cohorts",
+  "get_durations",
+  "get_executive_summary",
+  "get_experiment_results",
+  "get_forecast_inputs",
+  "get_funnel",
+  "get_profitability",
+  "get_unit_economics",
+  "request_forecast",
+  "update_experiment_status",
   // Phase 4: email
   "get_conversation",
   "get_email_delivery_stats",
@@ -130,6 +142,10 @@ const AUTHENTICATED_RPC_ALLOWLIST = [
 const SERVICE_ONLY_RPCS = [
   "accept_agreement",
   "billing_send_reminder",
+  "experiment_guardrail_counts",
+  "experiment_guardrail_stop",
+  "forecast_run_begin",
+  "forecast_run_finish",
   "invoices_create_for_case",
   "payments_reconcile_batch",
   "case_check_begin",
@@ -279,6 +295,7 @@ describe("database security posture", () => {
   it("schedules the engine's cron jobs with schedules pg_cron accepts", async () => {
     const r = await db.query<{ jobname: string; schedule: string }>("select jobname, schedule from cron.job order by 1");
     expect(r.rows).toEqual([
+      { jobname: "riq-analytics-hourly", schedule: "47 * * * *" },
       { jobname: "riq-billing-hourly", schedule: "29 * * * *" },
       { jobname: "riq-case-monitoring", schedule: "*/10 * * * *" },
       { jobname: "riq-commercial-hourly", schedule: "41 * * * *" },

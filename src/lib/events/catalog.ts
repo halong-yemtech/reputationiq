@@ -744,6 +744,30 @@ export const EVENT_CATALOG = {
       version: z.number().int().positive(),
     }),
   },
+  "experiment.status_changed": {
+    version: 1,
+    entityType: "experiment",
+    description: "An experiment started, completed, was stopped (by staff or a guardrail) or cancelled.",
+    metadata: z.strictObject({
+      from: z.enum(["draft", "running"]),
+      to: z.enum(["running", "completed", "stopped", "cancelled"]),
+    }),
+  },
+  "forecast.requested": {
+    version: 1,
+    entityType: "forecast_run",
+    description: "A Monte Carlo forecast was requested.",
+    metadata: z.strictObject({
+      scenario: z.enum(["baseline", "conservative", "optimistic"]),
+      iterations: z.number().int().min(100).max(50000),
+    }),
+  },
+  "forecast.completed": {
+    version: 1,
+    entityType: "forecast_run",
+    description: "A Monte Carlo forecast finished or failed.",
+    metadata: z.strictObject({ status: z.enum(["completed", "failed"]) }),
+  },
 } as const satisfies Record<
   string,
   { version: number; entityType: string; description: string; metadata: z.ZodType }

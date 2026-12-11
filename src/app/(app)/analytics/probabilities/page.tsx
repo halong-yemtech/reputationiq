@@ -70,8 +70,8 @@ export default async function ProbabilityModelsPage() {
         <CardHeader>
           <CardTitle>Stage estimates</CardTitle>
           <CardDescription>
-            Posterior Beta(α + successes, β + failures). Stages whose outcomes are recorded by a later phase show the
-            configured prior alone, labelled as an assumption.
+            Posterior Beta(α + successes, β + failures). Every stage is now observed from the system&apos;s own records; a
+            stage with no resolved outcomes yet rests on its configured prior, and its interval shows how little that says.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -108,7 +108,7 @@ export default async function ProbabilityModelsPage() {
                         {e.data_status === "observed" ? (
                           <StatusBadge tone="ok">Observed</StatusBadge>
                         ) : (
-                          <StatusBadge tone="neutral">Assumption until Phase {s.dataPhase}</StatusBadge>
+                          <StatusBadge tone="neutral">Prior only</StatusBadge>
                         )}
                       </TableCell>
                       <TableCell className="text-right tabular-nums">{e.successes}</TableCell>

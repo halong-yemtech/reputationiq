@@ -2713,3 +2713,355 @@ export async function fetchExpenses(client: SupabaseClient, orgId: string, days 
   const data = check("get_expenses", await client.rpc("get_expenses", { p_organisation_id: orgId, p_days: days }));
   return expensesSchema.parse(data);
 }
+
+// -----------------------------------------------------------------------------
+// Phase 8: quantitative analytics (STATISTICAL_MODELS.md)
+// -----------------------------------------------------------------------------
+const count = z.coerce.number().int();
+
+export const FUNNEL_METRICS = [
+  "qualification", "delivery", "reply", "positive_reply", "agreement", "case_submission", "dispute_success", "payment", "end_to_end",
+] as const;
+export type FunnelMetric = (typeof FUNNEL_METRICS)[number];
+
+const segmentCountsSchema = z.object({ key: z.string(), successes: count, failures: count, pending: count });
+
+export const funnelSchema = z.object({
+  from: z.string(),
+  to: z.string(),
+  as_of: z.string(),
+  segment: z.enum(["none", "industry", "state"]),
+  is_synthetic: z.boolean(),
+  metrics: z.array(
+    z.object({
+      metric: z.enum(FUNNEL_METRICS),
+      horizon_days: count,
+      successes: count,
+      failures: count,
+      pending: count,
+      amount_cents: count,
+      paid_cents: count,
+      segments: z.array(segmentCountsSchema),
+    }),
+  ),
+});
+export type Funnel = z.infer<typeof funnelSchema>;
+
+export async function fetchFunnel(
+  client: SupabaseClient,
+  orgId: string,
+  options: { from?: string | null; to?: string | null; segment?: "none" | "industry" | "state" } = {},
+): Promise<Funnel> {
+  const data = check(
+    "get_funnel",
+    await client.rpc("get_funnel", {
+      p_organisation_id: orgId,
+      p_from: options.from ?? null,
+      p_to: options.to ?? null,
+      p_segment: options.segment ?? "none",
+    }),
+  );
+  return funnelSchema.parse(data);
+}
+
+export const cohortsSchema = z.object({
+  metric: z.enum(FUNNEL_METRICS),
+  horizon_days: count,
+  as_of: z.string(),
+  is_synthetic: z.boolean(),
+  cohorts: z.array(
+    z.object({
+      cohort: z.string(),
+      units: count,
+      successes_within_horizon: count,
+      successes: count,
+      failures: count,
+      pending: count,
+      mature: z.boolean(),
+    }),
+  ),
+});
+export type Cohorts = z.infer<typeof cohortsSchema>;
+
+export async function fetchCohorts(client: SupabaseClient, orgId: string, metric: FunnelMetric, months = 12): Promise<Cohorts> {
+  const data = check("get_cohorts", await client.rpc("get_cohorts", { p_organisation_id: orgId, p_metric: metric, p_months: months }));
+  return cohortsSchema.parse(data);
+}
+
+export const DURATION_KINDS = [
+  "email_to_reply", "reply_to_agreement", "agreement_to_submission", "submission_to_decision", "verified_to_invoice", "invoice_to_payment",
+] as const;
+export type DurationKind = (typeof DURATION_KINDS)[number];
+
+export const durationsSchema = z.object({
+  kind: z.enum(DURATION_KINDS),
+  as_of: z.string(),
+  is_synthetic: z.boolean(),
+  /** [days, outcome]; a null outcome is censored (still open). */
+  rows: z.array(z.tuple([z.coerce.number().nonnegative(), z.string().nullable()])),
+});
+export type Durations = z.infer<typeof durationsSchema>;
+
+export async function fetchDurations(client: SupabaseClient, orgId: string, kind: DurationKind): Promise<Durations> {
+  const data = check("get_durations", await client.rpc("get_durations", { p_organisation_id: orgId, p_kind: kind }));
+  return durationsSchema.parse(data);
+}
+
+export const executiveSummarySchema = z.object({
+  as_of: z.string(),
+  is_live: z.boolean(),
+  businesses_today: count,
+  businesses_month: count,
+  qualified_opportunities: count,
+  emails_queued: count,
+  emails_sent_today: count,
+  emails_delivered_today: count,
+  replies_today: count,
+  positive_replies_today: count,
+  active_negotiations: count,
+  agreements_month: count,
+  active_cases: count,
+  cases_submitted_month: count,
+  cases_awaiting_verification: count,
+  cases_verified_month: count,
+  cases_rejected_month: count,
+  invoices_issued_month: count,
+  invoiced_ex_gst_cents_month: count,
+  collected_cents_month: count,
+  receivables_cents: count,
+  expected_revenue_micros: count,
+  costs_micros_month: count,
+  api_cost_micros_month: count,
+  api_requests_today: count,
+  jobs_succeeded_24h: count,
+  jobs_failed_24h: count,
+  open_exceptions: count,
+});
+export type ExecutiveSummary = z.infer<typeof executiveSummarySchema>;
+
+export async function fetchExecutiveSummary(client: SupabaseClient, orgId: string): Promise<ExecutiveSummary> {
+  const data = check("get_executive_summary", await client.rpc("get_executive_summary", { p_organisation_id: orgId }));
+  return executiveSummarySchema.parse(data);
+}
+
+export const profitabilitySchema = z.object({
+  as_of: z.string(),
+  months: z.array(
+    z.object({
+      month: z.string(),
+      invoiced_ex_gst_cents: count,
+      gst_cents: count,
+      collected_cents: count,
+      collected_ex_gst_cents: count,
+      costs_micros: count,
+      acquisition_micros: count,
+      ai_micros: count,
+      labour_micros: count,
+    }),
+  ),
+});
+export type Profitability = z.infer<typeof profitabilitySchema>;
+
+export async function fetchProfitability(client: SupabaseClient, orgId: string, months = 12): Promise<Profitability> {
+  const data = check("get_profitability", await client.rpc("get_profitability", { p_organisation_id: orgId, p_months: months }));
+  return profitabilitySchema.parse(data);
+}
+
+export const unitEconomicsSchema = z.object({
+  days: count,
+  as_of: z.string(),
+  is_synthetic: z.boolean(),
+  counts: z.object({
+    discovered: count,
+    qualified: count,
+    delivered_emails: count,
+    replies: count,
+    positive_replies: count,
+    agreements: count,
+    submitted_cases: count,
+    verified_cases: count,
+    paying_customers: count,
+  }),
+  costs_micros: z.record(z.string(), count),
+  invoiced_ex_gst_cents: count,
+  collected_ex_gst_cents: count,
+});
+export type UnitEconomics = z.infer<typeof unitEconomicsSchema>;
+
+export async function fetchUnitEconomics(client: SupabaseClient, orgId: string, days = 90): Promise<UnitEconomics> {
+  const data = check("get_unit_economics", await client.rpc("get_unit_economics", { p_organisation_id: orgId, p_days: days }));
+  return unitEconomicsSchema.parse(data);
+}
+
+export const EXPERIMENT_METRICS = ["reply", "positive_reply", "agreement"] as const;
+export type ExperimentMetric = (typeof EXPERIMENT_METRICS)[number];
+
+const experimentArmSchema = z.object({
+  key: z.string(),
+  label: z.string(),
+  weight: z.coerce.number(),
+  template_version_id: z.string().uuid(),
+});
+
+export const EXPERIMENT_COLUMNS =
+  "id, name, layer, campaign_id, hypothesis, primary_metric, secondary_metrics, baseline_rate, minimum_detectable_effect, alpha, power, sample_size_per_arm, min_duration_days, arms, status, status_reason, started_at, ended_at, is_synthetic, created_at";
+
+export const experimentRowSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string(),
+  layer: z.string(),
+  campaign_id: z.string().uuid(),
+  hypothesis: z.string(),
+  primary_metric: z.enum(EXPERIMENT_METRICS),
+  secondary_metrics: z.array(z.enum(EXPERIMENT_METRICS)),
+  baseline_rate: z.coerce.number(),
+  minimum_detectable_effect: z.coerce.number(),
+  alpha: z.coerce.number(),
+  power: z.coerce.number(),
+  sample_size_per_arm: count,
+  min_duration_days: count,
+  arms: z.array(experimentArmSchema),
+  status: z.enum(["draft", "running", "completed", "stopped", "cancelled"]),
+  status_reason: z.string().nullable(),
+  started_at: z.string().nullable(),
+  ended_at: z.string().nullable(),
+  is_synthetic: z.boolean(),
+  created_at: z.string(),
+});
+export type ExperimentRow = z.infer<typeof experimentRowSchema>;
+
+export async function fetchExperiments(client: SupabaseClient, orgId: string): Promise<(ExperimentRow & { campaign_name: string | null })[]> {
+  const data = check(
+    "experiments",
+    await client
+      .from("experiments")
+      .select(`${EXPERIMENT_COLUMNS}, campaign:email_campaigns(name)`)
+      .eq("organisation_id", orgId)
+      .order("created_at", { ascending: false })
+      .limit(200),
+  );
+  return z
+    .array(experimentRowSchema.extend({ campaign: z.object({ name: z.string() }).nullable() }))
+    .parse(data)
+    .map(({ campaign, ...row }) => ({ ...row, campaign_name: campaign?.name ?? null }));
+}
+
+export const experimentResultsSchema = z.object({
+  experiment: experimentRowSchema.passthrough(),
+  campaign_name: z.string().nullable(),
+  arms: z.array(
+    experimentArmSchema.extend({
+      assigned: count,
+      exposed: count,
+      reply: count,
+      positive_reply: count,
+      agreement: count,
+      unsubscribe: count,
+      complaint: count,
+      bounce: count,
+    }),
+  ),
+  prior_tests_same_metric: count,
+  guardrails: z.object({
+    complaint: z.coerce.number(),
+    unsubscribe: z.coerce.number(),
+    bounce: z.coerce.number(),
+    probability: z.coerce.number(),
+  }),
+  as_of: z.string(),
+});
+export type ExperimentResults = z.infer<typeof experimentResultsSchema>;
+
+export async function fetchExperimentResults(client: SupabaseClient, experimentId: string): Promise<ExperimentResults | null> {
+  const result = await client.rpc("get_experiment_results", { p_experiment_id: experimentId });
+  if (result.error?.code === "P0002" || result.error?.code === "22P02") return null;
+  return experimentResultsSchema.parse(check("get_experiment_results", result));
+}
+
+/** Campaigns an experiment can attach to, with the control (step 1) template version. */
+export async function fetchExperimentChoices(client: SupabaseClient, orgId: string) {
+  const [campaigns, versions] = await Promise.all([
+    client
+      .from("email_campaigns")
+      .select("id, name, status, steps:email_sequence_steps(step_number, template_version_id)")
+      .eq("organisation_id", orgId)
+      .not("status", "in", "(completed,cancelled)")
+      .order("name"),
+    client
+      .from("email_template_versions")
+      .select("id, version, subject, template:email_templates!inner(name, organisation_id, category)")
+      .eq("status", "approved")
+      .eq("template.organisation_id", orgId)
+      .order("created_at", { ascending: false })
+      .limit(200),
+  ]);
+  const campaignRows = z
+    .array(
+      z.object({
+        id: z.string().uuid(),
+        name: z.string(),
+        status: z.string(),
+        steps: z.array(z.object({ step_number: count, template_version_id: z.string().uuid() })),
+      }),
+    )
+    .parse(check("email_campaigns", campaigns));
+  const versionRows = z
+    .array(
+      z.object({
+        id: z.string().uuid(),
+        version: count,
+        subject: z.string(),
+        template: z.object({ name: z.string(), category: z.string() }),
+      }),
+    )
+    .parse(check("email_template_versions", versions));
+  return {
+    campaigns: campaignRows
+      .map((c) => ({ id: c.id, name: c.name, status: c.status, control_version_id: c.steps.find((s) => s.step_number === 1)?.template_version_id ?? null }))
+      .filter((c) => c.control_version_id !== null),
+    versions: versionRows.map((v) => ({ id: v.id, label: `${v.template.name} v${v.version}: ${v.subject}`, category: v.template.category })),
+  };
+}
+export type ExperimentChoices = Awaited<ReturnType<typeof fetchExperimentChoices>>;
+
+export const FORECAST_RUN_COLUMNS =
+  "id, name, scenario, iterations, seed, status, error, model_version, is_synthetic, created_at, started_at, completed_at";
+
+export const forecastRunRowSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string(),
+  scenario: z.enum(["baseline", "conservative", "optimistic"]),
+  iterations: count,
+  seed: z.coerce.number().int(),
+  status: z.enum(["queued", "running", "completed", "failed"]),
+  error: z.string().nullable(),
+  model_version: z.string(),
+  is_synthetic: z.boolean(),
+  created_at: z.string(),
+  started_at: z.string().nullable(),
+  completed_at: z.string().nullable(),
+});
+export type ForecastRunRow = z.infer<typeof forecastRunRowSchema>;
+
+export async function fetchForecastRuns(client: SupabaseClient, orgId: string): Promise<ForecastRunRow[]> {
+  const data = check(
+    "forecast_runs",
+    await client.from("forecast_runs").select(FORECAST_RUN_COLUMNS).eq("organisation_id", orgId).order("created_at", { ascending: false }).limit(100),
+  );
+  return z.array(forecastRunRowSchema).parse(data);
+}
+
+/** One run with its inputs snapshot and results; both are parsed by the caller with the Monte Carlo schemas. */
+export async function fetchForecastRun(client: SupabaseClient, orgId: string, id: string) {
+  const data = check(
+    "forecast_runs",
+    await client.from("forecast_runs").select(`${FORECAST_RUN_COLUMNS}, inputs, results`).eq("organisation_id", orgId).eq("id", id).maybeSingle(),
+  );
+  if (!data) return null;
+  return forecastRunRowSchema.extend({ inputs: z.unknown(), results: z.unknown() }).parse(data);
+}
+
+/** The inputs a forecast would snapshot now: measured rates, prices and unit costs, plus labelled assumptions. */
+export async function fetchForecastInputs(client: SupabaseClient, orgId: string, discovered: number): Promise<unknown> {
+  return check("get_forecast_inputs", await client.rpc("get_forecast_inputs", { p_organisation_id: orgId, p_discovered: discovered }));
+}

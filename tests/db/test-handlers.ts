@@ -2,6 +2,8 @@ import { z } from "zod";
 import { DeferJob, DependencyError, PermanentError, RetryableError } from "@/lib/jobs/errors";
 import { aiClassifyInboundHandler } from "@/lib/jobs/handlers/ai-classify-inbound";
 import { billingSendReminderHandler } from "@/lib/jobs/handlers/billing-send-reminder";
+import { experimentsCheckGuardrailsHandler } from "@/lib/jobs/handlers/experiments-check-guardrails";
+import { forecastRunHandler } from "@/lib/jobs/handlers/forecast-run";
 import { businessRefreshHandler } from "@/lib/jobs/handlers/business-refresh";
 import { caseCheckStatusHandler } from "@/lib/jobs/handlers/case-check-status";
 import { casesOpenForAgreementHandler } from "@/lib/jobs/handlers/cases-open-for-agreement";
@@ -86,6 +88,8 @@ export const testRegistry: ReadonlyMap<string, JobHandler<unknown>> = new Map([
   [invoiceCreateForOutcomesHandler.key, invoiceCreateForOutcomesHandler as JobHandler<unknown>],
   [paymentsReconcileHandler.key, paymentsReconcileHandler as JobHandler<unknown>],
   [billingSendReminderHandler.key, billingSendReminderHandler as JobHandler<unknown>],
+  [experimentsCheckGuardrailsHandler.key, experimentsCheckGuardrailsHandler as JobHandler<unknown>],
+  [forecastRunHandler.key, forecastRunHandler as JobHandler<unknown>],
 ]);
 
 export async function registerTestHandlers(db: Db): Promise<void> {
