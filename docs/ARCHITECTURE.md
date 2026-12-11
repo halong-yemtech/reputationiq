@@ -89,10 +89,14 @@ Everything is scoped by `organisation_id`. A user can belong to several organisa
 | Discovery criteria, reference data, coverage | `src/lib/discovery/` |
 | Name, phone, domain normalisation and matching (mirror of SQL) | `src/lib/identity/` |
 | SSRF request guard | `src/server/http/safe-fetch.ts` |
+| Beta-Binomial, Wilson, shrinkage | `src/lib/statistics/beta.ts` |
+| Review classifications, assessment schema, rules assessor | `src/lib/intelligence/` (`classification.ts`, `assessment.ts`, `rules-assessor.ts`) |
+| Probability stages, estimates, opportunity scoring | `src/lib/intelligence/` (`stages.ts`, `estimates.ts`, `scoring.ts`) |
+| Review and opportunity UI | `src/components/reviews/`, `src/components/opportunities/`, routes `/reviews/*`, `/opportunities/*`, `/leads`, `/analytics/probabilities` |
 
 ## Scaling notes (designed, not yet load-tested on Supabase)
 
 - Hot paths are indexed: partial indexes on ready jobs, pending outbox entries and open exceptions. Pagination is by cursor (`seq` and `id`), and every query is bounded with `limit`.
 - Claims use `FOR UPDATE SKIP LOCKED` and pgmq visibility timeouts, so several workers can run safely in parallel.
-- Discovery is split into one job per provider page, each checkpointed (segment page token) and recorded in one transaction, so a run of any size never occupies a single request. Simulation (Phase 8) will follow the same pattern on the `jobs_bulk` queue.
+- Discovery is split into one job per provider page, each checkpointed (segment page token) and recorded in one transaction, so a run of any size never occupies a single request. Review retrieval works the same way (one job per page). Assessment runs in batches of 100 reviews per job, and rescoring in batches of 200 opportunities per job. Simulation (Phase 8) will follow the same pattern on the `jobs_bulk` queue.
 - Measured so far, on the PGlite harness only: 101–127 jobs/s through the full pipeline, and 7.3–7.9 discovery pages/s (148–160 listings/s) excluding provider latency. See `TESTING.md` §5. Production figures will be reported once measured.

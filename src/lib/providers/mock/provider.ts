@@ -18,6 +18,7 @@ import type {
 } from "../types";
 import { haversineKm } from "./geography";
 import { hashString, rngFor } from "./prng";
+import { chooseTemplate, syntheticReviewText } from "./reviews";
 import { formatPhone, segmentBusinesses, type WorldBusiness } from "./world";
 
 /** Mirrors private.validate_mock_settings() defaults and bounds. */
@@ -47,14 +48,8 @@ interface Listing {
 
 const LISTING_ID = /^syn:([a-z][a-z0-9_]{1,39}):(NSW|VIC|QLD|WA|SA|TAS|ACT|NT):([a-z_]+):(\d{1,4})(:d)?$/;
 const REVIEW_PAGE_SIZE = 10;
-const REVIEW_TEMPLATES = [
-  "Service was prompt and the team explained everything clearly.",
-  "Arrived late and the quote changed on the day.",
-  "Friendly staff, fair price, would use again.",
-  "Hard to get hold of after the job was finished.",
-  "Excellent result, highly recommended to friends.",
-  "Average experience, nothing stood out either way.",
-] as const;
+/** The mock returns at most this many reviews per business, so larger listings are a sample. */
+export const MOCK_REVIEW_CAP = 40;
 
 function encodeToken(value: Record<string, unknown>): string {
   return btoa(JSON.stringify(value)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -337,25 +332,40 @@ export class MockBusinessDataProvider implements BusinessDataProvider {
     const latencyMs = await this.simulate("reviews", `${providerBusinessId}:${pageToken ?? ""}`, ctx);
     const listing = this.findListing(providerBusinessId);
     if (!listing) return { kind: "not_found", latencyMs };
-    const total = Math.min(40, listing.base.review_count);
+    const total = Math.min(MOCK_REVIEW_CAP, listing.base.review_count);
     const offset = pageToken ? Number(decodeToken(pageToken)?.o ?? Number.NaN) : 0;
     if (!Number.isInteger(offset) || offset < 0) throw new ProviderError("invalid_request", "The page token is not valid.");
     const items: ProviderReview[] = [];
     for (let i = offset; i < Math.min(total, offset + REVIEW_PAGE_SIZE); i += 1) {
-      const rng = rngFor("review", this.settings.seed, providerBusinessId, i);
-      const centre = listing.base.rating ?? 3;
-      const stars = Math.min(5, Math.max(1, Math.round(centre + (rng() - 0.5) * 3)));
-      items.push({
-        provider_review_id: `${providerBusinessId}#r${i}`,
-        rating: stars,
-        text: `[Synthetic review] ${REVIEW_TEMPLATES[Math.floor(rng() * REVIEW_TEMPLATES.length)]}`,
-        published_at: new Date(Date.UTC(2026, 10, 30) - i * 3 * 86_400_000).toISOString(),
-        author_label: `Synthetic reviewer ${i + 1}`,
-        is_synthetic: true,
-      });
+      const id = `${providerBusinessId}#r${i}`;
+      // Temporarily missing reviews (spec §39): absent this hour, back later.
+      if (this.isMissing(id)) continue;
+      items.push(this.review(providerBusinessId, listing, i));
     }
     const next = offset + REVIEW_PAGE_SIZE < total ? encodeToken({ o: offset + REVIEW_PAGE_SIZE }) : null;
-    return { kind: "ok", latencyMs, data: { items, next_page_token: next, completeness: "complete" } };
+    // A provider that caps reviews returns a sample, and says so.
+    const completeness = listing.base.review_count > MOCK_REVIEW_CAP ? "partial" : "complete";
+    return { kind: "ok", latencyMs, data: { items, next_page_token: next, completeness } };
+  }
+
+  private isMissing(providerReviewId: string): boolean {
+    const hour = Math.floor(this.now().getTime() / 3_600_000);
+    return rngFor("missing", this.settings.seed, providerReviewId, hour)() < this.settings.missing_review_rate;
+  }
+
+  private review(providerBusinessId: string, listing: Listing, i: number): ProviderReview {
+    const rng = rngFor("review", this.settings.seed, providerBusinessId, i);
+    const centre = listing.base.rating ?? 3;
+    const stars = Math.min(5, Math.max(1, Math.round(centre + (rng() - 0.5) * 3)));
+    const template = chooseTemplate(stars, rng(), rng());
+    return {
+      provider_review_id: `${providerBusinessId}#r${i}`,
+      rating: stars,
+      text: syntheticReviewText(template),
+      published_at: new Date(Date.UTC(2026, 10, 30) - i * 3 * 86_400_000).toISOString(),
+      author_label: `Synthetic reviewer ${i + 1}`,
+      is_synthetic: true,
+    };
   }
 
   async getReviewStatus(
@@ -367,12 +377,11 @@ export class MockBusinessDataProvider implements BusinessDataProvider {
     const listing = this.findListing(providerBusinessId);
     const m = /#r(\d{1,3})$/.exec(providerReviewId);
     if (!listing || !m || !providerReviewId.startsWith(`${providerBusinessId}#`)) return { kind: "not_found", latencyMs };
-    if (Number(m[1]) >= Math.min(40, listing.base.review_count)) return { kind: "not_found", latencyMs };
+    if (Number(m[1]) >= Math.min(MOCK_REVIEW_CAP, listing.base.review_count)) return { kind: "not_found", latencyMs };
     const now = this.now();
-    const hour = Math.floor(now.getTime() / 3_600_000);
     // Temporarily missing reviews: the same review may be absent this hour
     // and back the next. "not_returned" is never treated as removed.
-    const missing = rngFor("missing", this.settings.seed, providerReviewId, hour)() < this.settings.missing_review_rate;
+    const missing = this.isMissing(providerReviewId);
     return {
       kind: "ok",
       latencyMs,

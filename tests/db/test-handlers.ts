@@ -2,7 +2,12 @@ import { z } from "zod";
 import { DeferJob, DependencyError, PermanentError, RetryableError } from "@/lib/jobs/errors";
 import { businessRefreshHandler } from "@/lib/jobs/handlers/business-refresh";
 import { discoveryFetchPageHandler } from "@/lib/jobs/handlers/discovery-fetch-page";
+import { opportunityRescoreSweepHandler } from "@/lib/jobs/handlers/opportunity-rescore-sweep";
+import { opportunityScoreHandler } from "@/lib/jobs/handlers/opportunity-score";
+import { reviewAssessHandler } from "@/lib/jobs/handlers/review-assess";
+import { reviewFetchPageHandler } from "@/lib/jobs/handlers/review-fetch-page";
 import { selfTestHandler } from "@/lib/jobs/handlers/self-test";
+import { statisticsRefreshHandler } from "@/lib/jobs/handlers/statistics-refresh";
 import { defineHandler, type JobHandler } from "@/lib/jobs/types";
 import type { Db } from "./harness";
 
@@ -54,6 +59,11 @@ export const testRegistry: ReadonlyMap<string, JobHandler<unknown>> = new Map([
   [businessEchoHandler.key, businessEchoHandler as JobHandler<unknown>],
   [discoveryFetchPageHandler.key, discoveryFetchPageHandler as JobHandler<unknown>],
   [businessRefreshHandler.key, businessRefreshHandler as JobHandler<unknown>],
+  [reviewFetchPageHandler.key, reviewFetchPageHandler as JobHandler<unknown>],
+  [reviewAssessHandler.key, reviewAssessHandler as JobHandler<unknown>],
+  [opportunityScoreHandler.key, opportunityScoreHandler as JobHandler<unknown>],
+  [opportunityRescoreSweepHandler.key, opportunityRescoreSweepHandler as JobHandler<unknown>],
+  [statisticsRefreshHandler.key, statisticsRefreshHandler as JobHandler<unknown>],
 ]);
 
 export async function registerTestHandlers(db: Db): Promise<void> {

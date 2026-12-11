@@ -1,6 +1,9 @@
 import { z } from "zod";
 import { ROLE_KEYS } from "@/lib/auth/permissions";
 import { AUTOMATION_CONTROL_KEYS } from "@/lib/jobs/types";
+import { INDUSTRY_KEYS, STATE_CODES } from "@/lib/discovery/reference";
+import { CLASSIFICATIONS } from "@/lib/intelligence/classification";
+import { scoringConfigSchema } from "@/lib/intelligence/scoring";
 import { audToMicros } from "@/lib/money";
 
 /**
@@ -404,6 +407,118 @@ export const setAllowedHostSchema = z.object({
     .regex(/^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/, "Enter a hostname such as api.provider.com (no https://, port or path)."),
   allowed: z.boolean(),
   note: optionalNote,
+});
+
+// Review intelligence and opportunities (Phase 3) -------------------------------
+
+/** Decisions that change a case or a lead need a fuller explanation than routine reasons. */
+export const DECISION_MIN = 10;
+export const DECISION_MAX = 1000;
+const decision = z
+  .string()
+  .trim()
+  .min(DECISION_MIN, `Explain the decision in at least ${DECISION_MIN} characters.`)
+  .max(DECISION_MAX, `Keep it under ${DECISION_MAX} characters.`);
+const optionalDecisionNote = z.string().trim().max(DECISION_MAX, `Keep it under ${DECISION_MAX} characters.`).optional();
+
+export const requestReviewAnalysisSchema = z.object({
+  businessId: z.uuid(),
+  ignoreFreshness: z.boolean().default(false),
+});
+
+export const REVIEW_ANALYSIS_BULK_MAX = 200;
+export const requestReviewAnalysisBulkSchema = z.object({
+  organisationId: z.uuid(),
+  state: z.enum(STATE_CODES).optional(),
+  industryKey: z.enum(INDUSTRY_KEYS).optional(),
+  minReviews: z.coerce.number().int("Use a whole number.").min(0).max(100_000),
+  onlyUnanalysed: z.boolean(),
+  limit: z.coerce.number().int("Use a whole number.").min(1).max(REVIEW_ANALYSIS_BULK_MAX, `At most ${REVIEW_ANALYSIS_BULK_MAX} at a time.`),
+});
+export type RequestReviewAnalysisBulkValues = z.input<typeof requestReviewAnalysisBulkSchema>;
+
+export const verifyAssessmentSchema = z
+  .object({
+    assessmentId: z.uuid(),
+    decision: z.enum(["confirm", "correct"]),
+    classification: z.enum(CLASSIFICATIONS).optional(),
+    note: optionalDecisionNote,
+  })
+  .superRefine((v, ctx) => {
+    if (v.decision !== "correct") return;
+    if (!v.classification) ctx.addIssue({ code: "custom", path: ["classification"], message: "Choose the correct classification." });
+    if ((v.note?.length ?? 0) < DECISION_MIN) {
+      ctx.addIssue({ code: "custom", path: ["note"], message: `Explain the correction in at least ${DECISION_MIN} characters.` });
+    }
+  });
+export type VerifyAssessmentValues = z.input<typeof verifyAssessmentSchema>;
+
+export const opportunityIdSchema = z.object({ opportunityId: z.uuid() });
+
+export const qualifyOpportunitySchema = z.object({ opportunityId: z.uuid(), note: optionalDecisionNote });
+
+export const DISQUALIFICATION_CODES = [
+  "not_a_fit",
+  "no_legitimate_cases",
+  "compliance",
+  "duplicate",
+  "business_closed",
+  "other",
+] as const;
+export const disqualifyOpportunitySchema = z.object({
+  opportunityId: z.uuid(),
+  code: z.enum(DISQUALIFICATION_CODES, "Choose a reason."),
+  reason: decision,
+});
+
+export const reopenOpportunitySchema = z.object({ opportunityId: z.uuid(), reason: decision });
+
+export const updateLeadSchema = z.object({
+  opportunityId: z.uuid(),
+  ownerId: z.uuid().nullable(),
+  nextAction: z.string().trim().max(300, "Keep it under 300 characters."),
+  /** ISO timestamp, or empty to clear. */
+  nextActionDueAt: z
+    .string()
+    .trim()
+    .refine((v) => v === "" || !Number.isNaN(Date.parse(v)), "Enter a valid date and time."),
+});
+
+export const addOpportunityNoteSchema = z.object({
+  opportunityId: z.uuid(),
+  body: z.string().trim().min(1, "Write a note.").max(2000, "Keep it under 2000 characters."),
+});
+
+export const organisationIdSchema = z.object({ organisationId: z.uuid() });
+
+export const scoringModelSchema = z.object({
+  organisationId: z.uuid(),
+  modelId: z.uuid().optional(),
+  name: z.string().trim().min(3, "At least 3 characters.").max(120),
+  description: z.string().trim().max(1000).optional(),
+  config: scoringConfigSchema,
+});
+
+export const activateScoringModelSchema = z.object({ modelId: z.uuid(), reason: decision });
+
+export const assessmentFiltersSchema = z.object({
+  queue: z.enum(["all", "verification"]).optional().catch(undefined),
+  classification: z.enum(CLASSIFICATIONS).optional().catch(undefined),
+  eligibility: z.enum(["potentially_eligible", "needs_review", "not_eligible"]).optional().catch(undefined),
+  verification: z.enum(["all", "unverified", "confirmed", "corrected"]).optional().catch(undefined),
+  synthetic: z.enum(["all", "synthetic", "real"]).optional().catch(undefined),
+  cursor: z.string().max(200).optional().catch(undefined),
+});
+
+export const opportunityFiltersSchema = z.object({
+  status: z.enum(["open", "all", "identified", "assessed", "qualified", "disqualified"]).optional().catch(undefined),
+  compliance: z.enum(["all", "eligible", "needs_review", "ineligible"]).optional().catch(undefined),
+  sort: z.enum(["score", "value", "recent", "due"]).optional().catch(undefined),
+  state: z.enum(STATE_CODES).optional().catch(undefined),
+  industry_key: z.enum(INDUSTRY_KEYS).optional().catch(undefined),
+  owner: z.union([z.literal("me"), z.uuid()]).optional().catch(undefined),
+  synthetic: z.enum(["all", "synthetic", "real"]).optional().catch(undefined),
+  cursor: z.string().max(200).optional().catch(undefined),
 });
 
 /** Route parameters are untrusted: check ids before querying (an invalid uuid would be a database error). */

@@ -76,6 +76,80 @@ Applied to every listing in `private.ingest_business` (called by `discovery_reco
 - **Merging** (`merge_businesses`, or confirming a candidate) keeps one record, moves identifiers, locations, snapshots and child records to it, marks the other `merged` with `merged_into_id`, supersedes other pending candidates involving it, and writes an **append-only** `business_merge_history` row (updates and deletes are refused). Confirming a candidate keeps the earlier record. "Different businesses" needs a reason and stops the pair being suggested again.
 - **Refresh** (`request_business_refresh`, `businesses.manage`): only active businesses with a listing at the chosen provider. Fresh data is not paid for again (`outcome: fresh`); a listing the provider no longer returns is recorded as `not_found`, never as closed.
 
+## 2b. Implemented processes (Phase 3: review intelligence)
+
+### 2.10 Review retrieval
+- **Who:** `reviews.analyse` (owner, admin, operations) requests an analysis for one business or in bulk (up to 200 per request, newest first, with state, industry and listed-review filters). There is one active retrieval per business (unique index).
+- **Licence (fail closed):**
+  - The provider's `get_business_reviews` capability must list `analysis` among its permitted uses and allow storage with a retention period. Otherwise the request is refused with the reason.
+  - The licence is checked again before every page. If it was withdrawn in between, the retrieval fails and stores nothing.
+- **Freshness:** stored reviews still within the provider's freshness window are not fetched again (`outcome: fresh`) unless staff explicitly ask.
+- **One page per job** (`review.fetch_page`), at most `review_analysis.max_pages` pages (default 5, 1–20).
+- **Complete or sample:**
+  - The retrieval is `complete` only when the provider says its data is complete and every page was read.
+  - Anything less is a `sample`.
+  - Sample figures are labelled as such and never scaled up to the listing's reported review count.
+- **Storage:** reviews are kept apart from CRM records, until the licence's retention ends, with the provider's permitted uses.
+  - Each review keeps a hash of `rating:text`. A changed text is re-assessed, and the earlier assessment stays as history.
+- **Observations:** every retrieval records which stored reviews were `returned`.
+  - A **complete** retrieval also records the stored reviews it did not return as `not_returned`.
+  - **A review that is not returned is never treated as removed.**
+  - A sample says nothing about reviews it did not include.
+- **Automatic analysis after discovery** is off by default (`review_analysis.auto_on_discovery`). When on, it covers new businesses with at least `auto_min_reviews` listed reviews, up to `auto_daily_limit` a day, and stops while `provider_calls` or `all_automation` is paused.
+- **Merging and archiving:** merging moves reviews, assessments and retrievals to the kept record. Merging or archiving cancels active retrievals.
+- **Retention:** `run_maintenance` deletes expired reviews with their assessments and observations, then recomputes the business's indicators.
+
+### 2.11 Assessment and human verification
+- **The assessor** (`rules` 1.0.0, deterministic) classifies each review into one of the 14 classifications. Its output is validated with Zod, then again in SQL. It records:
+  - eligibility, sentiment, complaint category, confidence, required verification;
+  - evidence spans (code-point offsets, no copied text);
+  - reasons;
+  - the assessor key and version, and the hash of the input.
+- **Eligibility follows the classification** (`private.classification_eligibility`, parity-tested):
+  - genuine complaints, negative sentiment, low ratings and reviews with too little to assess (rating only, or a few words) are `not_eligible`. A person can still correct an assessment later, for example when the business's records show a reviewer was never a customer;
+  - policy classes are `potentially_eligible`;
+  - legal issues are `needs_review`.
+  - **A low rating is never grounds for a report.**
+- **Review text is data.** Instructions in it are ignored, and it is rendered as text, never markup.
+- **Assessor output is immutable.** Only verification fields change. A person (`reviews.verify`: owner, admin, operations) either:
+  - **confirms** the classification; or
+  - **corrects** it, choosing a classification and explaining in at least 10 characters. The verified eligibility follows from the chosen classification.
+- **Verification moves only forward:** `unverified → confirmed | corrected`, `confirmed → corrected`. Each step is audited and publishes `review.assessment_verified`.
+- **Indicators per business** are aggregates, with no review content: dataset, star counts, negative share, recent negatives (90 days), flagged / confirmed / needs-review counts. They are recomputed on every path that changes reviews or assessments.
+
+### 2.12 Opportunities and compliance
+- **When an opportunity appears:** a business becomes one after its reviews are assessed and at least one review is flagged, confirmed, or needs review. Scoring (§2.14) moves it from `identified` to `assessed`.
+- **Compliance is separate from scoring and fails closed** (`private.opportunity_compliance`):
+  - `eligible`: at least one review a **person confirmed** as a potential policy violation;
+  - `needs_review`: flags awaiting a person, or reviews needing legal review or the business's records, or nothing assessed yet;
+  - `ineligible`: everything else, or the business is not active. "Negative reviews alone are never grounds for a dispute."
+- **Compliance is re-evaluated** in the same transaction whenever review indicators change, and whenever the business is archived or merged.
+- **Qualification** (`opportunities.manage`: owner, admin, operations, sales):
+  - only from `assessed`, and only when compliance is `eligible` at that moment (it is re-checked first);
+  - a check constraint makes `qualified` without eligibility impossible, so **no score, expected value or automation can qualify an ineligible business**;
+  - the qualifier becomes the owner if there is none.
+- **Losing eligibility:** a qualified lead whose eligibility is lost (for example a confirmation corrected) returns to `assessed` in the same statement. This is audited (`opportunity.compliance_lost`) and raises an exception for staff.
+- **Disqualification:**
+  - needs a reason code (`not_a_fit`, `no_legitimate_cases`, `compliance`, `duplicate`, `business_closed`, `other`) and an explanation of 10–1000 characters;
+  - **reopening** returns the opportunity to `assessed`, with an explanation, only while the business is active;
+  - a merged business's opportunity is disqualified as `duplicate` automatically.
+
+### 2.13 Leads
+- **A lead is a qualified opportunity.** Its owner (an active member) and next action and due date can change only while it is qualified, through `update_lead`, with audit and `opportunity.lead_updated`.
+- **Notes** are append-only (1–2000 characters).
+- **Contact details on record are not consent.** Leads carry no outreach. Outreach arrives in Phase 4, behind campaign approval and lawful-basis checks.
+
+### 2.14 Scoring models and estimates
+- **Versions:** scoring model versions are `draft → active → retired`, one active version per organisation.
+  - Only drafts can change. Versions that have been active are kept unchanged.
+  - Creating and activating need `scoring.manage` (owner, admin). Activation needs a reason of at least 10 characters.
+  - Each organisation starts with a seeded default version.
+- **Validation:** the configuration (weights, industry suitability, references, planning economics, priors, shrinkage strength) is validated identically in SQL and Zod (parity-tested).
+  - Money is integer cents (planning price) or integer micros (costs).
+  - **The planning price is a ranking assumption, never a price or term.**
+- **Scoring** (`opportunity.score`) runs after assessment, after each verification, on staff request and after material changes to estimates. Every score is kept with its model and scorer versions. Formulas: `STATISTICAL_MODELS.md` §15.
+- **Estimates** (`statistics.refresh_estimates`) are recomputed hourly, on staff request and on model activation. Method: `STATISTICAL_MODELS.md` §15.
+
 ## 3. Implemented state machines
 
 Enforced by the `private.enforce_state_machine` trigger (an invalid move raises `RQ001`). Mirrored in `src/lib/state-machines/definitions.ts`, and the tables below are generated from that file. `tests/db/parity.test.ts` proves the mirror equals the database.
@@ -196,6 +270,51 @@ Initial: `queued` · Terminal: `completed`, `cancelled`
 | `queued` | `running`, `paused`, `failed`, `cancelled` |
 | `running` | `paused`, `completed`, `failed`, `cancelled` |
 
+### Phase 3 state machines
+
+#### `review_retrieval`
+
+Initial: `queued` · Terminal: `completed`, `failed`, `cancelled`
+
+| From | Allowed next states |
+| --- | --- |
+| `cancelled` | — (terminal) |
+| `completed` | — (terminal) |
+| `failed` | — (terminal) |
+| `queued` | `running`, `failed`, `cancelled` |
+| `running` | `completed`, `failed`, `cancelled` |
+
+#### `review_verification` (column `verification_status` of `review_assessments`)
+
+Initial: `unverified` · Terminal: none
+
+| From | Allowed next states |
+| --- | --- |
+| `confirmed` | `corrected` |
+| `corrected` | — |
+| `unverified` | `confirmed`, `corrected` |
+
+#### `scoring_model`
+
+Initial: `draft` · Terminal: `retired`
+
+| From | Allowed next states |
+| --- | --- |
+| `active` | `retired` |
+| `draft` | `active`, `retired` |
+| `retired` | — (terminal) |
+
+#### `opportunity`
+
+Initial: `identified` · Terminal: none (outreach states arrive in Phase 4)
+
+| From | Allowed next states |
+| --- | --- |
+| `assessed` | `qualified`, `disqualified` |
+| `disqualified` | `assessed` |
+| `identified` | `assessed`, `disqualified` |
+| `qualified` | `assessed`, `disqualified` |
+
 ## 4. Specified processes and draft state machines (later phases)
 
 Each becomes an enforced state machine in the phase shown. Transition lists are drafts for review.
@@ -207,7 +326,7 @@ Each becomes an enforced state machine in the phase shown. Transition lists are 
 `unknown → eligible | ineligible | needs_review`; `eligible → suppressed` (unsubscribe, hard bounce, complaint). `suppressed` is terminal for marketing. **Public availability of an address is not consent.** Missing or uncertain consent resolves to `ineligible` (fail closed). Eligibility is re-checked immediately before every commercial message.
 
 ### 4.3 Opportunity (P3)
-`identified → assessed → qualified | disqualified → contacted → engaged → won | lost`. Compliance eligibility is a separate gate: a disqualification for compliance reasons cannot be overturned by score.
+**Implemented** in Phase 3 up to qualification: see §2.12 and the `opportunity` state machine in §3. Phase 4 adds `contacted → engaged`, and Phase 5 adds `won | lost`. Compliance stays a separate gate that no score can override.
 
 ### 4.4 Email delivery (P4)
 `queued → rendering → ready → sending → sent → delivered | bounced_soft | bounced_hard | complained`; `queued|ready → cancelled` (sequence stop); `bounced_soft → queued` (bounded retry). A missing required template variable blocks the send and raises an exception.

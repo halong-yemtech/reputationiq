@@ -3,21 +3,34 @@ import { asAnon, createOrgWithOwner, createTestDatabase, expectSqlState, type Db
 
 /** Every public function an authenticated user may execute. Adding one is a reviewed decision. */
 const AUTHENTICATED_RPC_ALLOWLIST = [
+  "activate_scoring_model",
   "add_member_by_email",
+  "add_opportunity_note",
   "control_discovery_run",
   "create_organisation",
   "discard_dead_letter",
+  "disqualify_opportunity",
   "get_business_detail",
+  "get_business_review_intelligence",
   "get_control_centre_snapshot",
   "get_discovery_coverage",
   "get_my_context",
+  "get_opportunity_detail",
   "get_provider_overview",
   "get_system_health",
   "list_businesses",
   "list_match_candidates",
+  "list_opportunities",
+  "list_review_assessments",
   "merge_businesses",
+  "qualify_opportunity",
+  "reopen_opportunity",
   "request_business_refresh",
+  "request_opportunity_rescore",
   "request_pipeline_self_test",
+  "request_review_analysis",
+  "request_review_analysis_bulk",
+  "request_statistics_refresh",
   "reset_circuit_breaker",
   "resolve_match_candidate",
   "retry_dead_letter",
@@ -29,10 +42,13 @@ const AUTHENTICATED_RPC_ALLOWLIST = [
   "set_workflow_execution_paused",
   "start_discovery_run",
   "update_exception_status",
+  "update_lead",
   "update_membership",
   "update_system_setting",
   "upsert_discovery_campaign",
   "upsert_provider_config",
+  "upsert_scoring_model",
+  "verify_review_assessment",
 ].sort();
 
 const SERVICE_ONLY_RPCS = [
@@ -51,10 +67,20 @@ const SERVICE_ONLY_RPCS = [
   "fail_job",
   "finish_provider_request",
   "finish_worker_run",
+  "opportunity_rescore_sweep",
+  "opportunity_score_begin",
   "publish_event",
   "record_cost_event",
+  "record_opportunity_score",
+  "record_probability_estimates",
+  "record_review_assessments",
   "release_job_lock",
+  "review_assessment_batch",
+  "review_fetch_begin",
+  "review_fetch_fail",
+  "review_fetch_record",
   "start_worker_run",
+  "statistics_outcome_counts",
 ];
 
 describe("database security posture", () => {
@@ -153,8 +179,10 @@ describe("database security posture", () => {
     expect(r.rows).toEqual([
       { jobname: "riq-discovery-scheduler", schedule: "* * * * *" },
       { jobname: "riq-dispatch-outbox", schedule: "5 seconds" },
+      { jobname: "riq-intelligence-hourly", schedule: "23 * * * *" },
       { jobname: "riq-maintenance", schedule: "17 3 * * *" },
       { jobname: "riq-reap-job-leases", schedule: "* * * * *" },
+      { jobname: "riq-review-scheduler", schedule: "* * * * *" },
       { jobname: "riq-trigger-worker", schedule: "10 seconds" },
     ]);
     // The shim enforces pg_cron's grammar, so a schedule real Supabase would

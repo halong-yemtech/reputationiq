@@ -66,6 +66,24 @@ const STATUS_TONES: Record<string, Tone> = {
   up: "ok",
   degraded: "warning",
   down: "critical",
+  // Review intelligence and opportunities
+  identified: "neutral",
+  assessed: "info",
+  qualified: "ok",
+  disqualified: "neutral",
+  eligible: "ok",
+  potentially_eligible: "warning",
+  needs_review: "warning",
+  ineligible: "neutral",
+  not_eligible: "neutral",
+  unverified: "warning",
+  confirmed: "ok",
+  corrected: "info",
+  complete: "ok",
+  sample: "warning",
+  none: "neutral",
+  observed: "ok",
+  no_data_source: "neutral",
 };
 
 export function toneForStatus(status: string): Tone {

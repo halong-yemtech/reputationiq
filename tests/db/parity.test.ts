@@ -26,6 +26,9 @@ import { CAPABILITIES } from "@/lib/providers/types";
 import { JOB_HANDLERS } from "@/lib/jobs/registry";
 import { AUTOMATION_CONTROL_KEYS } from "@/lib/jobs/types";
 import { STATE_MACHINES, statesOf } from "@/lib/state-machines/definitions";
+import { CLASSIFICATIONS, eligibilityFor } from "@/lib/intelligence/classification";
+import { DEFAULT_SCORING_CONFIG, SCORE_COMPONENTS, scoringConfigSchema } from "@/lib/intelligence/scoring";
+import { PROBABILITY_STAGE_KEYS } from "@/lib/intelligence/stages";
 import { createTestDatabase, type Db } from "./harness";
 
 let db: Db;
@@ -310,6 +313,68 @@ describe("identity normalisers", () => {
       const r = await db.query<{ ok: boolean }>("select private.is_valid_abn($1) as ok", [abn]);
       expect(r.rows[0]!.ok, abn).toBe(true);
       expect(isValidAbn(abn)).toBe(true);
+    }
+  });
+});
+
+describe("review intelligence and scoring", () => {
+  it("classifications and their eligibility match", async () => {
+    const classes = await db.query<{ c: string[] }>("select private.review_classifications() as c");
+    expect(classes.rows[0]!.c).toEqual([...CLASSIFICATIONS]);
+    for (const classification of CLASSIFICATIONS) {
+      const r = await db.query<{ e: string }>("select private.classification_eligibility($1) as e", [classification]);
+      expect(r.rows[0]!.e, classification).toBe(eligibilityFor(classification));
+    }
+  });
+
+  it("probability stages and score components match", async () => {
+    const r = await db.query<{ stages: string[]; components: string[] }>(
+      "select private.probability_stages() as stages, private.score_components() as components",
+    );
+    expect(r.rows[0]!.stages).toEqual([...PROBABILITY_STAGE_KEYS]);
+    expect(r.rows[0]!.components).toEqual([...SCORE_COMPONENTS]);
+  });
+
+  it("default scoring config matches", async () => {
+    const r = await db.query<{ c: unknown }>("select private.default_scoring_config() as c");
+    expect(r.rows[0]!.c).toEqual(DEFAULT_SCORING_CONFIG);
+    expect(scoringConfigSchema.safeParse(r.rows[0]!.c).success).toBe(true);
+  });
+
+  it("scoring config validation accepts and rejects alike", async () => {
+    const d = DEFAULT_SCORING_CONFIG;
+    const cases: [string, unknown][] = [
+      ["defaults", d],
+      ["all weights zero", { ...d, weights: Object.fromEntries(SCORE_COMPONENTS.map((c) => [c, 0])) }],
+      ["weight above 100", { ...d, weights: { ...d.weights, compliance_status: 101 } }],
+      ["fractional weight", { ...d, weights: { ...d.weights, compliance_status: 5.5 } }],
+      ["weight as text", { ...d, weights: { ...d.weights, compliance_status: "10" } }],
+      ["unknown top-level key", { ...d, bonus: 1 }],
+      ["missing stage prior", { ...d, priors: { ...d.priors, payment: undefined } }],
+      ["zero prior", { ...d, priors: { ...d.priors, payment: { alpha: 0, beta: 1 } } }],
+      ["fractional prior", { ...d, priors: { ...d.priors, payment: { alpha: 0.5, beta: 0.5 } } }],
+      ["extra prior key", { ...d, priors: { ...d.priors, payment: { alpha: 1, beta: 1, gamma: 1 } } }],
+      ["known industry", { ...d, industry_suitability: { default: 50, by_industry: { [INDUSTRIES[0]!.key]: 80 } } }],
+      ["unknown industry", { ...d, industry_suitability: { default: 50, by_industry: { astronauts: 80 } } }],
+      ["fractional price", { ...d, economics: { ...d.economics, price_per_case_cents: 250.5 } }],
+      ["fractional messages", { ...d, economics: { ...d.economics, expected_messages: 2.5 } }],
+      ["negative cost", { ...d, economics: { ...d.economics, email_cost_micros: -1 } }],
+      ["cost above the cap", { ...d, economics: { ...d.economics, check_cost_micros: 1_000_000_000_001 } }],
+      ["tiny full cases", { ...d, references: { ...d.references, full_cases: 0.05 } }],
+      ["zero size reference", { ...d, references: { ...d.references, size_reviews: 0 } }],
+      ["weak shrinkage", { ...d, shrinkage_strength: 0.5 }],
+      ["strong shrinkage", { ...d, shrinkage_strength: 1000 }],
+    ];
+    for (const [label, config] of cases) {
+      const json = JSON.stringify(config);
+      const zod = scoringConfigSchema.safeParse(JSON.parse(json)).success;
+      let sql = true;
+      try {
+        await db.query("select private.validate_scoring_config($1::jsonb)", [json]);
+      } catch {
+        sql = false;
+      }
+      expect(sql, label).toBe(zod);
     }
   });
 });

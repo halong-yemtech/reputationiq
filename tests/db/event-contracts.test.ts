@@ -6,6 +6,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { EVENT_CATALOG, EVENT_TYPES, isEventType } from "@/lib/events/catalog";
+import { DEFAULT_SCORING_CONFIG } from "@/lib/intelligence/scoring";
 import { runWorker } from "@/lib/jobs/worker";
 import {
   asService,
@@ -18,6 +19,7 @@ import {
   type Db,
 } from "./harness";
 import { createCampaign, createHttpProvider, drainJobs, setMockSettings, startRun } from "./discovery-helpers";
+import { analyseBulk, seedBusinesses } from "./intelligence-helpers";
 import { createPgliteJobStore, createPgliteRpc } from "./pglite-job-store";
 import { echoBehaviour, registerTestHandlers, testRegistry } from "./test-handlers";
 
@@ -115,6 +117,33 @@ beforeAll(async () => {
     [orgId],
   );
   await as("select public.request_business_refresh($1, 'acme')", [business.rows[0]!.id]);
+  await drainJobs(db);
+
+  // Phase 3, in a second organisation with a healthy mock provider.
+  // review.analysis_requested, retrieval_finished, assessment_completed; opportunity.identified, scored
+  const p3 = await createOrgWithOwner(db, "owner3@example.com", "Phase Three");
+  await resumeAllControls(db, p3.orgId);
+  const as3 = <T,>(sql: string, params: unknown[]) => asUser(db, p3.userId, (tx) => tx.query<T>(sql, params));
+  await seedBusinesses(db, p3.userId, p3.orgId);
+  await analyseBulk(db, p3.userId, p3.orgId, 200);
+  // review.assessment_verified, opportunity.status_changed, opportunity.lead_updated
+  const flagged = await db.query<{ id: string; opportunity_id: string }>(
+    `select a.id, o.id as opportunity_id from public.review_assessments a
+     join public.review_cache c on c.current_assessment_id = a.id
+     join public.opportunities o on o.business_id = a.business_id
+     where a.organisation_id = $1 and a.eligibility = 'potentially_eligible' limit 1`,
+    [p3.orgId],
+  );
+  await as3("select public.verify_review_assessment($1, 'confirm', null, null)", [flagged.rows[0]!.id]);
+  await as3("select public.qualify_opportunity($1, null)", [flagged.rows[0]!.opportunity_id]);
+  await as3("select public.update_lead($1, '{\"next_action\":\"Call the owner\"}'::jsonb)", [flagged.rows[0]!.opportunity_id]);
+  // statistics.refresh_requested, estimates_refreshed; scoring.model_changed
+  await as3("select public.request_statistics_refresh($1)", [p3.orgId]);
+  const model = await as3<{ id: string }>("select public.upsert_scoring_model($1, null, $2::jsonb) as id", [
+    p3.orgId,
+    JSON.stringify({ name: "Contract model", config: DEFAULT_SCORING_CONFIG }),
+  ]);
+  await as3("select public.activate_scoring_model($1, 'Contract test activation')", [model.rows[0]!.id]);
   await drainJobs(db);
 });
 

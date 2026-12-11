@@ -32,6 +32,8 @@ export function ReasonDialog({
   reasonLabel = "Reason",
   reasonHint,
   required,
+  minLength = REASON_MIN,
+  maxLength = REASON_MAX,
   destructive,
   onConfirm,
 }: {
@@ -42,14 +44,17 @@ export function ReasonDialog({
   reasonLabel?: string;
   reasonHint?: string;
   required: boolean;
+  /** Length limits; some decisions need a fuller explanation than the defaults. */
+  minLength?: number;
+  maxLength?: number;
   destructive?: boolean;
   onConfirm: (reason: string | undefined) => Promise<ActionResult<unknown>>;
 }) {
   const [open, setOpen] = useState(false);
   const schema = z.object({
     reason: required
-      ? z.string().trim().min(REASON_MIN, `At least ${REASON_MIN} characters.`).max(REASON_MAX)
-      : z.string().trim().max(REASON_MAX),
+      ? z.string().trim().min(minLength, `At least ${minLength} characters.`).max(maxLength)
+      : z.string().trim().max(maxLength),
   });
   const form = useForm<z.infer<typeof schema>>({ resolver: zodResolver(schema), defaultValues: { reason: "" } });
   const error = form.formState.errors.reason;

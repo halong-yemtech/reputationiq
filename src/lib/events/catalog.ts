@@ -232,6 +232,120 @@ export const EVENT_CATALOG = {
       segment_index: z.number().int().nonnegative(),
     }),
   },
+  "review.analysis_requested": {
+    version: 1,
+    entityType: "review_retrieval",
+    description:
+      "Review retrieval and analysis was requested for a business (by staff, in bulk, or automatically after discovery).",
+    metadata: z.strictObject({
+      business_id: uuid,
+      provider_key: z.string(),
+      trigger: z.enum(["staff", "bulk", "discovery"]),
+    }),
+  },
+  "review.retrieval_finished": {
+    version: 1,
+    entityType: "review_retrieval",
+    description: "A review retrieval completed, failed or was cancelled.",
+    metadata: z.strictObject({
+      business_id: uuid,
+      provider_key: z.string(),
+      outcome: z.enum(["completed", "failed", "cancelled"]),
+      completeness: z.enum(["complete", "sample"]).nullable(),
+      pages: z.number().int().nonnegative(),
+      reviews_returned: z.number().int().nonnegative(),
+      reviews_new: z.number().int().nonnegative(),
+      reviews_changed: z.number().int().nonnegative(),
+    }),
+  },
+  "review.assessment_completed": {
+    version: 1,
+    entityType: "business",
+    description: "A business's retrieved reviews were assessed.",
+    metadata: z.strictObject({
+      assessor_key: z.string(),
+      assessor_version: z.string(),
+      assessed: z.number().int().nonnegative(),
+      flagged: z.number().int().nonnegative(),
+      confirmed: z.number().int().nonnegative(),
+      needs_review: z.number().int().nonnegative(),
+    }),
+  },
+  "review.assessment_verified": {
+    version: 1,
+    entityType: "review_assessment",
+    description: "A person confirmed or corrected a review assessment.",
+    metadata: z.strictObject({
+      business_id: uuid,
+      decision: z.enum(["confirm", "correct"]),
+      classification: z.string(),
+      eligibility: z.enum(["potentially_eligible", "needs_review", "not_eligible"]),
+      previous_classification: z.string(),
+    }),
+  },
+  "opportunity.identified": {
+    version: 1,
+    entityType: "opportunity",
+    description: "A business with potential review cases became a potential opportunity.",
+    metadata: z.strictObject({
+      business_id: uuid,
+      compliance_status: z.enum(["eligible", "needs_review", "ineligible"]),
+    }),
+  },
+  "opportunity.scored": {
+    version: 1,
+    entityType: "opportunity",
+    description: "An opportunity was scored with the active scoring model.",
+    metadata: z.strictObject({
+      business_id: uuid,
+      score: z.number().int().min(0).max(100),
+      expected_contribution_micros: z.number().int(),
+      model_version_id: uuid,
+      flags: z.array(z.string()),
+    }),
+  },
+  "opportunity.status_changed": {
+    version: 1,
+    entityType: "opportunity",
+    description: "An opportunity was qualified, disqualified, reopened, or lost eligibility.",
+    metadata: z.strictObject({
+      business_id: uuid,
+      from: z.enum(["identified", "assessed", "qualified", "disqualified"]),
+      to: z.enum(["identified", "assessed", "qualified", "disqualified"]),
+      reason_code: z.string().nullable(),
+    }),
+  },
+  "opportunity.lead_updated": {
+    version: 1,
+    entityType: "opportunity",
+    description: "A lead's owner or next action changed.",
+    metadata: z.strictObject({
+      business_id: uuid,
+      changed: z.array(z.enum(["owner_id", "next_action", "next_action_due_at"])).min(1),
+    }),
+  },
+  "scoring.model_changed": {
+    version: 1,
+    entityType: "scoring_model_version",
+    description: "A scoring model version was activated.",
+    metadata: z.strictObject({ version: z.number().int().min(1), previous_model_version_id: uuid.nullable() }),
+  },
+  "statistics.refresh_requested": {
+    version: 1,
+    entityType: "organisation",
+    description: "Probability estimates were due for a refresh (schedule or staff).",
+    metadata: z.strictObject({ trigger: z.enum(["schedule", "staff"]) }),
+  },
+  "statistics.estimates_refreshed": {
+    version: 1,
+    entityType: "organisation",
+    description: "Probability estimates were recomputed from outcome data.",
+    metadata: z.strictObject({
+      model_version_id: uuid,
+      estimates: z.number().int().nonnegative(),
+      material_change: z.boolean(),
+    }),
+  },
 } as const satisfies Record<
   string,
   { version: number; entityType: string; description: string; metadata: z.ZodType }
