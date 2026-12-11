@@ -9,10 +9,17 @@ import { SyntheticBadge } from "@/components/common/synthetic-badge";
 import { BusinessRecordActions } from "@/components/businesses/business-record-actions";
 import { CandidateActions } from "@/components/businesses/candidate-actions";
 import { MatchSignals } from "@/components/businesses/match-signals";
+import { ReviewIntelligenceCard } from "@/components/reviews/review-intelligence-card";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { fetchBusinessDetail, QueryError, type BusinessDetail } from "@/lib/data/queries";
+import {
+  fetchBusinessDetail,
+  fetchBusinessReviewIntelligence,
+  fetchOpportunityIdForBusiness,
+  QueryError,
+  type BusinessDetail,
+} from "@/lib/data/queries";
 import { industryName } from "@/lib/discovery/reference";
 import { createClient } from "@/lib/supabase/server";
 import { isUuid } from "@/lib/validation/schemas";
@@ -50,6 +57,11 @@ export default async function BusinessPage(props: PageProps<"/businesses/[busine
 
   const b = detail.business;
   const canManage = can(org, "businesses.manage");
+  const client = await createClient();
+  const [reviews, opportunityId] = await Promise.all([
+    can(org, "reviews.read") ? fetchBusinessReviewIntelligence(client, b.id) : null,
+    can(org, "opportunities.read") ? fetchOpportunityIdForBusiness(client, b.id) : null,
+  ]);
   const providerKeys = [
     ...new Set(detail.identifiers.filter((i) => i.kind === "provider_id").map((i) => i.namespace)),
   ].sort();
@@ -231,6 +243,16 @@ export default async function BusinessPage(props: PageProps<"/businesses/[busine
             </Table>
           </CardContent>
         </Card>
+      ) : null}
+
+      {reviews ? (
+        <ReviewIntelligenceCard
+          businessId={b.id}
+          data={reviews}
+          opportunityId={opportunityId}
+          canAnalyse={can(org, "reviews.analyse") && b.status === "active"}
+          canVerify={can(org, "reviews.verify") && b.status === "active"}
+        />
       ) : null}
 
       <Card>

@@ -16,6 +16,7 @@ import {
   InboxIcon,
   KeyRoundIcon,
   LayoutDashboardIcon,
+  ListChecksIcon,
   MailIcon,
   MapIcon,
   MegaphoneIcon,
@@ -26,7 +27,9 @@ import {
   ServerCogIcon,
   SettingsIcon,
   ShieldCheckIcon,
+  SigmaIcon,
   SirenIcon,
+  TargetIcon,
   UsersIcon,
   WorkflowIcon,
   WrenchIcon,
@@ -86,9 +89,9 @@ export const NAVIGATION: NavGroup[] = [
     title: "Review Intelligence",
     icon: FileSearchIcon,
     items: [
-      { title: "Review Assessments", icon: FileSearchIcon, phase: 3 },
-      { title: "Potential Opportunities", icon: FileSearchIcon, phase: 3 },
-      { title: "Review Analysis Queue", icon: FileSearchIcon, phase: 3 },
+      { title: "Review Assessments", href: "/reviews/assessments", icon: FileSearchIcon, permission: "reviews.read" },
+      { title: "Potential Opportunities", href: "/opportunities", icon: TargetIcon, permission: "opportunities.read" },
+      { title: "Review Analysis Queue", href: "/reviews/queue", icon: ListChecksIcon, permission: "reviews.read" },
     ],
   },
   {
@@ -96,7 +99,7 @@ export const NAVIGATION: NavGroup[] = [
     title: "Customer Acquisition",
     icon: MegaphoneIcon,
     items: [
-      { title: "Leads", icon: UsersIcon, phase: 3 },
+      { title: "Leads", href: "/leads", icon: UsersIcon, permission: "opportunities.read" },
       { title: "Campaigns", icon: MailIcon, phase: 4 },
       { title: "Email Templates", icon: MailIcon, phase: 4 },
       { title: "Email Queue", icon: MailIcon, phase: 4 },
@@ -159,7 +162,7 @@ export const NAVIGATION: NavGroup[] = [
     items: [
       { title: "Conversion Funnels", icon: BarChart3Icon, phase: 8 },
       { title: "Cohort Analysis", icon: BarChart3Icon, phase: 8 },
-      { title: "Probability Models", icon: BarChart3Icon, phase: 3 },
+      { title: "Probability Models", href: "/analytics/probabilities", icon: SigmaIcon, permission: "analytics.read" },
       { title: "A/B Testing", icon: BarChart3Icon, phase: 8 },
       { title: "Forecasting", icon: BarChart3Icon, phase: 8 },
       { title: "Monte Carlo Simulation", icon: BarChart3Icon, phase: 8 },

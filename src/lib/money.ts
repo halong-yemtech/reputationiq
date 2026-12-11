@@ -51,3 +51,34 @@ export function microsToAudInput(micros: number | null | undefined): string {
   const fraction = String(micros % MICROS_PER_AUD).padStart(6, "0").replace(/0+$/, "");
   return fraction ? `${whole}.${fraction}` : String(whole);
 }
+
+/** Customer money is integer cents (100 cents = 1 AUD). */
+export const CENTS_PER_AUD = 100;
+
+const DOLLARS_CENTS = /^\s*\$?\s*(\d{1,9})(?:\.(\d{1,2}))?\s*$/;
+
+/** "250" or "$250.50" -> cents; null when not a plain non-negative amount with at most two decimals. */
+export function audToCents(value: string): number | null {
+  const m = DOLLARS_CENTS.exec(value);
+  if (!m) return null;
+  const cents = Number(m[1]) * CENTS_PER_AUD + Number((m[2] ?? "").padEnd(2, "0"));
+  return Number.isSafeInteger(cents) ? cents : null;
+}
+
+/** Formats cents as AUD with two decimals ("$1,250.00"). */
+export function formatAudCents(cents: number | null | undefined): string {
+  if (cents === null || cents === undefined || !Number.isFinite(cents)) return "—";
+  const negative = cents < 0;
+  const abs = Math.abs(Math.trunc(cents));
+  const whole = Math.floor(abs / CENTS_PER_AUD);
+  const fraction = String(abs % CENTS_PER_AUD).padStart(2, "0");
+  return `${negative ? "-" : ""}$${groupThousands(String(whole))}.${fraction}`;
+}
+
+/** Cents as a plain dollars string for form inputs ("250", "250.5"). */
+export function centsToAudInput(cents: number | null | undefined): string {
+  if (cents === null || cents === undefined) return "";
+  const whole = Math.floor(cents / CENTS_PER_AUD);
+  const fraction = String(cents % CENTS_PER_AUD).padStart(2, "0").replace(/0+$/, "");
+  return fraction ? `${whole}.${fraction}` : String(whole);
+}

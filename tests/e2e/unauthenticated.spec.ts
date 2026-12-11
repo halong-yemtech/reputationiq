@@ -19,6 +19,14 @@ test.describe("signed-out access", () => {
     await expect(page).toHaveURL(/\/login\?next=%2Fbusinesses%3Fstate%3DNSW$/);
     await page.goto("/admin/integrations");
     await expect(page).toHaveURL(/\/login\?next=%2Fadmin%2Fintegrations$/);
+
+    // Phase 3 pages.
+    for (const path of ["/reviews/assessments", "/reviews/queue", "/opportunities", "/opportunities/scoring", "/leads", "/analytics/probabilities"]) {
+      await page.goto(path);
+      await expect(page).toHaveURL(new RegExp(`/login\\?next=${encodeURIComponent(path)}$`));
+    }
+    await page.goto("/opportunities/00000000-0000-4000-8000-000000000001");
+    await expect(page).toHaveURL(/\/login\?next=%2Fopportunities%2F00000000-0000-4000-8000-000000000001$/);
   });
 
   test("shows an accessible staff sign-in form with no public sign-up", async ({ page }) => {

@@ -813,3 +813,433 @@ export async function fetchMatchCandidates(
   );
   return z.array(matchCandidateRowSchema).parse(data);
 }
+
+/* -------------------------------------------------------------------------- */
+/* Review intelligence (Phase 3)                                               */
+/* -------------------------------------------------------------------------- */
+
+const evidenceSpanRowSchema = z.object({ rule: z.string(), label: z.string(), start: z.number().int(), end: z.number().int() });
+
+/** private.assessment_json(): an assessor result plus its human verification. */
+export const assessmentSchema = z.object({
+  id: z.uuid(),
+  classification: z.string(),
+  secondary_classifications: z.array(z.string()),
+  sentiment: z.string(),
+  complaint_category: z.string(),
+  potential_violation: z.boolean(),
+  eligibility: z.string(),
+  evidence_availability: z.string(),
+  evidence: z.array(evidenceSpanRowSchema),
+  confidence: z.string(),
+  required_verification: z.string(),
+  review_age_days: z.number().int(),
+  reasons: z.array(z.string()),
+  assessor_key: z.string(),
+  assessor_version: z.string(),
+  assessed_at: z.string(),
+  verification_status: z.string(),
+  verified_classification: z.string().nullable(),
+  verified_eligibility: z.string().nullable(),
+  verified_by: z.uuid().nullable(),
+  verified_at: z.string().nullable(),
+  verification_note: z.string().nullable(),
+  effective_classification: z.string(),
+  effective_eligibility: z.string(),
+});
+export type Assessment = z.infer<typeof assessmentSchema>;
+
+export const reviewIndicatorsSchema = z
+  .object({
+    business_id: z.uuid(),
+    reported_rating: nullableNumeric,
+    reported_review_count: z.number().int().nullable(),
+    reported_provider_key: z.string().nullable(),
+    retrieved_count: z.number().int(),
+    dataset: z.enum(["complete", "sample", "none"]),
+    star_1: z.number().int(),
+    star_2: z.number().int(),
+    star_3: z.number().int(),
+    star_4: z.number().int(),
+    star_5: z.number().int(),
+    negative_count: z.number().int(),
+    negative_share: nullableNumeric,
+    recent_negative_count: z.number().int(),
+    latest_review_at: z.string().nullable(),
+    median_review_age_days: z.number().int().nullable(),
+    assessed_count: z.number().int(),
+    flagged_count: z.number().int(),
+    confirmed_count: z.number().int(),
+    needs_review_count: z.number().int(),
+    last_retrieved_at: z.string().nullable(),
+    last_assessed_at: z.string().nullable(),
+    is_synthetic: z.boolean(),
+    computed_at: z.string(),
+  })
+  .loose();
+export type ReviewIndicators = z.infer<typeof reviewIndicatorsSchema>;
+
+export const retrievalRowSchema = z.object({
+  id: z.uuid(),
+  provider_key: z.string(),
+  status: z.string(),
+  trigger: z.string(),
+  pages_fetched: z.number().int(),
+  max_pages: z.number().int(),
+  reviews_returned: z.number().int(),
+  reviews_new: z.number().int(),
+  reviews_changed: z.number().int(),
+  reported_review_count: z.number().int().nullable(),
+  completeness: z.string().nullable(),
+  waiting_reason: z.string().nullable(),
+  error: z.string().nullable(),
+  cost_micros: numeric,
+  is_synthetic: z.boolean(),
+  created_at: z.string(),
+  finished_at: z.string().nullable(),
+});
+export type RetrievalRow = z.infer<typeof retrievalRowSchema>;
+
+export const businessReviewIntelligenceSchema = z.object({
+  indicators: reviewIndicatorsSchema.nullable(),
+  retrievals: z.array(retrievalRowSchema),
+  reviews: z.array(
+    z.object({
+      id: z.uuid(),
+      provider_key: z.string(),
+      rating: z.number().int(),
+      text: z.string().nullable(),
+      author_label: z.string().nullable(),
+      published_at: z.string(),
+      last_observation: z.enum(["returned", "not_returned"]),
+      last_observed_at: z.string(),
+      content_changed_at: z.string().nullable(),
+      retain_until: z.string(),
+      is_synthetic: z.boolean(),
+      assessment: assessmentSchema.nullable(),
+    }),
+  ),
+});
+export type BusinessReviewIntelligence = z.infer<typeof businessReviewIntelligenceSchema>;
+
+export async function fetchBusinessReviewIntelligence(client: SupabaseClient, businessId: string): Promise<BusinessReviewIntelligence> {
+  const data = check(
+    "get_business_review_intelligence",
+    await client.rpc("get_business_review_intelligence", { p_business_id: businessId }),
+  );
+  return businessReviewIntelligenceSchema.parse(data);
+}
+
+export const assessmentListRowSchema = assessmentSchema.extend({
+  review_id: z.uuid(),
+  rating: z.number().int(),
+  text: z.string().nullable(),
+  published_at: z.string(),
+  author_label: z.string().nullable(),
+  provider_key: z.string(),
+  is_synthetic: z.boolean(),
+  business: businessSummarySchema,
+});
+export type AssessmentListRow = z.infer<typeof assessmentListRowSchema>;
+
+export const assessmentCursorSchema = z.object({ assessed_at: z.string(), id: z.uuid() });
+export type AssessmentCursor = z.infer<typeof assessmentCursorSchema>;
+export const assessmentListSchema = z.object({
+  rows: z.array(assessmentListRowSchema),
+  next_cursor: assessmentCursorSchema.nullable(),
+});
+
+export function encodeAssessmentCursor(cursor: AssessmentCursor): string {
+  return `${cursor.assessed_at}|${cursor.id}`;
+}
+
+export function decodeAssessmentCursor(value: string | undefined): AssessmentCursor | undefined {
+  if (!value) return undefined;
+  const at = value.lastIndexOf("|");
+  const parsed = assessmentCursorSchema.safeParse({ assessed_at: value.slice(0, at), id: value.slice(at + 1) });
+  return at > 0 && parsed.success && !Number.isNaN(Date.parse(parsed.data.assessed_at)) ? parsed.data : undefined;
+}
+
+export const ASSESSMENT_PAGE_SIZE = 50;
+export interface AssessmentFilters {
+  queue?: "all" | "verification";
+  classification?: string;
+  eligibility?: string;
+  verification?: "all" | "unverified" | "confirmed" | "corrected";
+  synthetic?: "all" | "synthetic" | "real";
+  business_id?: string;
+  cursor?: AssessmentCursor;
+}
+
+export async function fetchAssessments(
+  client: SupabaseClient,
+  orgId: string,
+  filters: AssessmentFilters,
+  limit = ASSESSMENT_PAGE_SIZE,
+): Promise<z.infer<typeof assessmentListSchema>> {
+  const data = check(
+    "list_review_assessments",
+    await client.rpc("list_review_assessments", { p_organisation_id: orgId, p_filters: filters, p_limit: limit }),
+  );
+  return assessmentListSchema.parse(data);
+}
+
+export const RETRIEVAL_COLUMNS =
+  "id, business_id, provider_key, status, trigger, pages_fetched, max_pages, reviews_returned, reviews_new, reviews_changed, reported_review_count, completeness, waiting_reason, error, cost_micros, is_synthetic, created_at, finished_at";
+export const retrievalListRowSchema = retrievalRowSchema.extend({
+  business_id: z.uuid(),
+  business: z.object({ display_name: z.string() }).nullable(),
+});
+export type RetrievalListRow = z.infer<typeof retrievalListRowSchema>;
+
+export async function fetchRecentRetrievals(client: SupabaseClient, orgId: string, limit = 50): Promise<RetrievalListRow[]> {
+  const data = check(
+    "review_retrievals",
+    await client
+      .from("review_retrievals")
+      .select(`${RETRIEVAL_COLUMNS}, business:businesses(display_name)`)
+      .eq("organisation_id", orgId)
+      .order("created_at", { ascending: false })
+      .limit(limit),
+  );
+  return z.array(retrievalListRowSchema).parse(data);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Opportunities, leads, scoring models, probability estimates (Phase 3)       */
+/* -------------------------------------------------------------------------- */
+
+export const opportunityListRowSchema = z.object({
+  id: z.uuid(),
+  status: z.enum(["identified", "assessed", "qualified", "disqualified"]),
+  compliance_status: z.enum(["eligible", "needs_review", "ineligible"]),
+  compliance_reasons: z.array(z.string()),
+  score: z.number().int().nullable(),
+  expected_value_micros: z.number().int().nullable(),
+  expected_revenue_micros: z.number().int().nullable(),
+  expected_cases: nullableNumeric,
+  score_flags: z.array(z.string()),
+  scored_at: z.string().nullable(),
+  owner_id: z.uuid().nullable(),
+  next_action: z.string().nullable(),
+  next_action_due_at: z.string().nullable(),
+  qualified_at: z.string().nullable(),
+  disqualification_code: z.string().nullable(),
+  is_synthetic: z.boolean(),
+  created_at: z.string(),
+  business: businessSummarySchema,
+  industry_key: z.string().nullable(),
+  state: z.string().nullable(),
+  flagged_count: z.number().int(),
+  confirmed_count: z.number().int(),
+  dataset: z.string(),
+});
+export type OpportunityListRow = z.infer<typeof opportunityListRowSchema>;
+
+export const opportunityCursorSchema = z.object({ k: numeric, id: z.uuid() });
+export type OpportunityCursor = z.infer<typeof opportunityCursorSchema>;
+export const opportunityListSchema = z.object({
+  rows: z.array(opportunityListRowSchema),
+  next_cursor: opportunityCursorSchema.nullable(),
+});
+
+export function encodeOpportunityCursor(cursor: OpportunityCursor): string {
+  return `${cursor.k}|${cursor.id}`;
+}
+
+export function decodeOpportunityCursor(value: string | undefined): OpportunityCursor | undefined {
+  if (!value) return undefined;
+  const at = value.lastIndexOf("|");
+  const k = value.slice(0, at);
+  if (at <= 0 || !/^-?\d+(\.\d+)?$/.test(k)) return undefined;
+  const parsed = opportunityCursorSchema.safeParse({ k, id: value.slice(at + 1) });
+  return parsed.success ? parsed.data : undefined;
+}
+
+export const OPPORTUNITY_PAGE_SIZE = 50;
+export interface OpportunityFilters {
+  view?: "opportunities" | "leads";
+  status?: "open" | "all" | "identified" | "assessed" | "qualified" | "disqualified";
+  compliance?: "all" | "eligible" | "needs_review" | "ineligible";
+  sort?: "score" | "value" | "recent" | "due";
+  state?: string;
+  industry_key?: string;
+  owner?: string;
+  synthetic?: "all" | "synthetic" | "real";
+  cursor?: OpportunityCursor;
+}
+
+export async function fetchOpportunities(
+  client: SupabaseClient,
+  orgId: string,
+  filters: OpportunityFilters,
+): Promise<z.infer<typeof opportunityListSchema>> {
+  const data = check(
+    "list_opportunities",
+    await client.rpc("list_opportunities", { p_organisation_id: orgId, p_filters: filters, p_limit: OPPORTUNITY_PAGE_SIZE }),
+  );
+  return opportunityListSchema.parse(data);
+}
+
+const stageEstimateUsedSchema = z.object({
+  mean: z.number(),
+  n: z.number(),
+  low_evidence: z.boolean(),
+  segment_type: z.string(),
+});
+
+export const opportunityScoreSchema = z.object({
+  id: numeric,
+  score: z.number().int(),
+  components: z.record(z.string(), z.number()),
+  probabilities: z.record(z.string(), z.union([stageEstimateUsedSchema, z.number()])),
+  inputs: z.record(z.string(), z.unknown()),
+  expected_cases: numeric,
+  expected_revenue_micros: z.number().int(),
+  expected_costs: z.record(z.string(), z.number()),
+  expected_contribution_micros: z.number().int(),
+  flags: z.array(z.string()),
+  compliance_status: z.string(),
+  model_version_id: z.uuid(),
+  scorer_version: z.string(),
+  scored_at: z.string(),
+});
+export type OpportunityScore = z.infer<typeof opportunityScoreSchema>;
+
+export const opportunityDetailSchema = z.object({
+  opportunity: z
+    .object({
+      id: z.uuid(),
+      business_id: z.uuid(),
+      status: z.enum(["identified", "assessed", "qualified", "disqualified"]),
+      compliance_status: z.enum(["eligible", "needs_review", "ineligible"]),
+      compliance_reasons: z.array(z.string()),
+      compliance_checked_at: z.string(),
+      score: z.number().int().nullable(),
+      expected_value_micros: z.number().int().nullable(),
+      expected_revenue_micros: z.number().int().nullable(),
+      expected_cases: nullableNumeric,
+      score_flags: z.array(z.string()),
+      model_version_id: z.uuid().nullable(),
+      scored_at: z.string().nullable(),
+      owner_id: z.uuid().nullable(),
+      next_action: z.string().nullable(),
+      next_action_due_at: z.string().nullable(),
+      qualified_by: z.uuid().nullable(),
+      qualified_at: z.string().nullable(),
+      qualification_note: z.string().nullable(),
+      disqualification_code: z.string().nullable(),
+      disqualification_reason: z.string().nullable(),
+      disqualified_by: z.uuid().nullable(),
+      disqualified_at: z.string().nullable(),
+      is_synthetic: z.boolean(),
+      created_at: z.string(),
+    })
+    .loose(),
+  business: businessSummarySchema,
+  indicators: reviewIndicatorsSchema.nullable(),
+  model: z.object({ id: z.uuid(), version: z.number().int(), name: z.string(), status: z.string() }).nullable(),
+  scores: z.array(opportunityScoreSchema),
+  notes: z.array(z.object({ id: z.uuid(), author_id: z.uuid().nullable(), body: z.string(), created_at: z.string() })),
+  cases: z.array(
+    assessmentSchema.extend({
+      review_id: z.uuid(),
+      rating: z.number().int(),
+      text: z.string().nullable(),
+      published_at: z.string(),
+      author_label: z.string().nullable(),
+    }),
+  ),
+});
+export type OpportunityDetail = z.infer<typeof opportunityDetailSchema>;
+
+export async function fetchOpportunityDetail(client: SupabaseClient, id: string): Promise<OpportunityDetail> {
+  const data = check("get_opportunity_detail", await client.rpc("get_opportunity_detail", { p_opportunity_id: id }));
+  return opportunityDetailSchema.parse(data);
+}
+
+/** The opportunity for a business, if scoring has identified one (RLS: opportunities.read). */
+export async function fetchOpportunityIdForBusiness(client: SupabaseClient, businessId: string): Promise<string | null> {
+  const data = check(
+    "opportunities",
+    await client.from("opportunities").select("id").eq("business_id", businessId).maybeSingle(),
+  );
+  return z.object({ id: z.uuid() }).nullable().parse(data)?.id ?? null;
+}
+
+export const SCORING_MODEL_COLUMNS =
+  "id, version, name, description, status, config, created_by, activated_by, activated_at, retired_at, created_at, updated_at";
+export const scoringModelRowSchema = z.object({
+  id: z.uuid(),
+  version: z.number().int(),
+  name: z.string(),
+  description: z.string().nullable(),
+  status: z.enum(["draft", "active", "retired"]),
+  config: z.record(z.string(), z.unknown()),
+  created_by: z.uuid().nullable(),
+  activated_by: z.uuid().nullable(),
+  activated_at: z.string().nullable(),
+  retired_at: z.string().nullable(),
+  created_at: z.string(),
+  updated_at: z.string(),
+});
+export type ScoringModelRow = z.infer<typeof scoringModelRowSchema>;
+
+export async function fetchScoringModels(client: SupabaseClient, orgId: string): Promise<ScoringModelRow[]> {
+  const data = check(
+    "scoring_model_versions",
+    await client
+      .from("scoring_model_versions")
+      .select(SCORING_MODEL_COLUMNS)
+      .eq("organisation_id", orgId)
+      .order("version", { ascending: false })
+      .limit(100),
+  );
+  return z.array(scoringModelRowSchema).parse(data);
+}
+
+export const PROBABILITY_ESTIMATE_COLUMNS =
+  "id, model_version_id, stage, segment_type, segment_key, prior_alpha, prior_beta, prior_source, successes, failures, pending, posterior_alpha, posterior_beta, posterior_mean, ci_low, ci_high, low_evidence, data_status, is_synthetic, computed_at";
+export const probabilityEstimateRowSchema = z.object({
+  id: numeric,
+  model_version_id: z.uuid(),
+  stage: z.string(),
+  segment_type: z.enum(["organisation", "industry", "state"]),
+  segment_key: z.string(),
+  prior_alpha: numeric,
+  prior_beta: numeric,
+  prior_source: z.enum(["configured", "shrinkage"]),
+  successes: z.number().int(),
+  failures: z.number().int(),
+  pending: z.number().int(),
+  posterior_alpha: numeric,
+  posterior_beta: numeric,
+  posterior_mean: numeric,
+  ci_low: numeric,
+  ci_high: numeric,
+  low_evidence: z.boolean(),
+  data_status: z.enum(["observed", "no_data_source"]),
+  is_synthetic: z.boolean(),
+  computed_at: z.string(),
+});
+export type ProbabilityEstimateRow = z.infer<typeof probabilityEstimateRowSchema>;
+
+export async function fetchProbabilityEstimates(
+  client: SupabaseClient,
+  orgId: string,
+  modelVersionId: string,
+): Promise<ProbabilityEstimateRow[]> {
+  const data = check(
+    "probability_estimates",
+    await client
+      .from("probability_estimates")
+      .select(PROBABILITY_ESTIMATE_COLUMNS)
+      .eq("organisation_id", orgId)
+      .eq("model_version_id", modelVersionId)
+      .order("stage")
+      .order("segment_type")
+      .order("segment_key")
+      .limit(2000),
+  );
+  return z.array(probabilityEstimateRowSchema).parse(data);
+}
