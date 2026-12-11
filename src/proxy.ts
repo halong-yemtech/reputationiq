@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { updateSession } from "@/lib/supabase/proxy";
 
 /** Routes reachable without a session. Everything else requires sign-in. */
-const PUBLIC_PATHS = [/^\/login$/, /^\/auth\//, /^\/u\/[A-Za-z0-9_.-]+$/];
+const PUBLIC_PATHS = [/^\/login$/, /^\/auth\//, /^\/u\/[A-Za-z0-9_.-]+$/, /^\/agree\/[A-Za-z0-9_.-]+$/];
 
 export async function proxy(request: NextRequest) {
   const { response, userId } = await updateSession(request);

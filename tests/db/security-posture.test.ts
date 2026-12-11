@@ -17,6 +17,29 @@ const AUTHENTICATED_RPC_ALLOWLIST = [
   "update_business_contact",
   "verify_marketing_consent",
   "withdraw_marketing_consent",
+  // Phase 5: pricing, negotiation, agreements
+  "activate_pricing_version",
+  "approve_ai_decision",
+  "create_agreement",
+  "create_staff_quote",
+  "get_agreement",
+  "get_negotiation",
+  "get_sales_pipeline",
+  "list_ai_decisions",
+  "list_negotiations",
+  "reject_ai_decision",
+  "request_ai_draft",
+  "retire_service_fact",
+  "save_service_fact",
+  "save_terms_version",
+  "send_agreement",
+  "set_ai_settings",
+  "set_terms_version_status",
+  "start_negotiation_for_conversation",
+  "terminate_agreement",
+  "update_negotiation",
+  "upsert_pricing_version",
+  "verify_agreement_authority",
   // Phase 4: email
   "get_conversation",
   "get_email_delivery_stats",
@@ -83,6 +106,12 @@ const AUTHENTICATED_RPC_ALLOWLIST = [
 ].sort();
 
 const SERVICE_ONLY_RPCS = [
+  "accept_agreement",
+  "ai_classify_begin",
+  "ai_classify_record",
+  "get_agreement_by_token",
+  "negotiation_respond_begin",
+  "negotiation_respond_record",
   "acquire_job_lock",
   "business_refresh_begin",
   "business_refresh_record",
@@ -220,6 +249,7 @@ describe("database security posture", () => {
   it("schedules the engine's cron jobs with schedules pg_cron accepts", async () => {
     const r = await db.query<{ jobname: string; schedule: string }>("select jobname, schedule from cron.job order by 1");
     expect(r.rows).toEqual([
+      { jobname: "riq-commercial-hourly", schedule: "41 * * * *" },
       { jobname: "riq-discovery-scheduler", schedule: "* * * * *" },
       { jobname: "riq-dispatch-outbox", schedule: "5 seconds" },
       { jobname: "riq-email-scheduler", schedule: "* * * * *" },

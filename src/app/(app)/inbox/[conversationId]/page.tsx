@@ -7,10 +7,17 @@ import { PageHeader } from "@/components/common/page-header";
 import { StatusBadge, humanise, toneForStatus } from "@/components/common/status-badge";
 import { SyntheticBadge } from "@/components/common/synthetic-badge";
 import { ComplianceBadge } from "@/components/opportunities/score-display";
+import { StartNegotiationButton } from "@/components/commercial/negotiation-actions";
 import { ConversationActions, ReplyForm } from "@/components/outreach/conversation-actions";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { fetchConversation, fetchProfileNames, QueryError, type ConversationDetail } from "@/lib/data/queries";
+import {
+  fetchConversation,
+  fetchNegotiationForConversation,
+  fetchProfileNames,
+  QueryError,
+  type ConversationDetail,
+} from "@/lib/data/queries";
 import { INBOUND_CATEGORY_LABELS, type InboundCategory } from "@/lib/email/variables";
 import { formatAudMicros } from "@/lib/money";
 import { createClient } from "@/lib/supabase/server";
@@ -42,6 +49,7 @@ export default async function ConversationPage(props: PageProps<"/inbox/[convers
     await createClient(),
     [c.paused_by, ...d.timeline.map((t) => (t.direction === "outbound" ? t.created_by : null))].filter((x): x is string => Boolean(x)),
   );
+  const negotiation = can(org, "negotiations.read") ? await fetchNegotiationForConversation(await createClient(), c.id) : null;
   const hasInbound = d.timeline.some((t) => t.direction === "inbound");
   const replyDisabled = !hasInbound
     ? "Staff replies answer a message from the contact; there is none yet."
@@ -243,9 +251,29 @@ export default async function ConversationPage(props: PageProps<"/inbox/[convers
               ))}
             </CardContent>
           </Card>
-          <p className="text-xs text-foreground-lighter">
-            Quotes, negotiation history, review cases and invoices appear here as Phases 5 to 7 add them.
-          </p>
+          {can(org, "negotiations.read") ? (
+            <Card>
+              <CardHeader>
+                <CardTitle>Negotiation</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-2 text-sm">
+                {negotiation ? (
+                  <Link href={`/negotiations/${negotiation.id}`} className="flex items-center gap-2 text-brand-link hover:underline">
+                    Open negotiation <StatusBadge tone={toneForStatus(negotiation.status)}>{humanise(negotiation.status)}</StatusBadge>
+                  </Link>
+                ) : (
+                  <p className="text-foreground-light">None. One starts when the contact replies with commercial interest.</p>
+                )}
+                {(!negotiation || negotiation.status === "accepted" || negotiation.status === "declined") &&
+                can(org, "negotiations.manage") &&
+                hasInbound &&
+                d.opportunity?.status === "qualified" ? (
+                  <StartNegotiationButton conversationId={c.id} />
+                ) : null}
+              </CardContent>
+            </Card>
+          ) : null}
+          <p className="text-xs text-foreground-lighter">Review cases and invoices appear here as Phases 6 and 7 add them.</p>
         </div>
       </div>
     </>

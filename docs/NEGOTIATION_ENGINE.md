@@ -2,7 +2,7 @@
 
 AI-assisted negotiation, deterministic pricing and customer agreements (specification §13–15).
 
-**Status.** Phase 5 design. Not implemented. Phase 1 provides the `ai_replies`, `outbound_email` and `all_automation` kill switches (paused by default), the cost categories `ai_input_tokens` and `ai_output_tokens`, circuit breakers, the event engine and audit.
+**Status.** Implemented in Phase 5 (simulation only), migration `20261211001500_commercial.sql`. Code: `src/lib/commercial/pricing.ts` (pricing mirror), `src/lib/ai/negotiation.ts` (schemas, prompts, validator), `src/lib/ai/models.ts` (simulated model and Claude), handlers `ai.classify_inbound` and `negotiation.respond`. See "Implementation notes" at the end for where the build differs from this design.
 
 ## 1. Division of responsibility
 
@@ -159,3 +159,13 @@ States: `draft → sent → accepted → active → completed | terminated`; `se
 ## 10. Tests (Phase 5)
 
 Pricing calculations (tiers, caps, floors, packages, GST rounding, minimum order), version immutability (settings change does not alter accepted prices), validator rejection cases (invented amounts, out-of-ladder options, guarantee language, bank details, deceptive urgency, escalation triggers), an adversarial corpus of prompt-injection emails run against **recorded** model outputs (no live API calls in CI), autonomy mode gating, takeover blocking, acceptance-link token handling, and snapshot immutability.
+
+## Implementation notes (Phase 5)
+
+- **Flow.** `email.replied` → `ai.classify_inbound` (rules category, or the model when the rules said unknown) → on a commercial reply from a qualified, compliance-eligible lead, `private.start_negotiation` (sequences stop) and `negotiation.reply_requested` → `negotiation.respond` → `negotiation_respond_record`, which decides blocked, escalated, draft, pending approval or sent.
+- **What the model sees** is built by `negotiation_respond_begin`: business summary, human-confirmed cases, the price ladder (never the floor), active service facts, earlier quotes and the last 20 messages. Customer text is passed as untrusted data inside a JSON field.
+- **Model choice.** `AI_PROVIDER=anthropic` plus `ANTHROPIC_API_KEY` uses `claude-opus-5-5` with structured outputs (`output_config.format`), an explicit effort from the AI settings, and the server-side refusal fallback. Otherwise a deterministic simulated model drafts replies marked `[Synthetic reply]`.
+- **Autonomy.** Manual: every reply is a draft. Supervised: only the unattended intents send without approval. Controlled: replies at or above the confidence threshold send. In every mode a proposal is held when validation failed, an escalation was raised, the model asked for approval, the conversation is taken over, the address is suppressed, or `all_automation`, `ai_replies` or `outbound_email` is paused.
+- **Staff edits** of a draft pass the same text rules (`textFailures`) before the database accepts them; the option is re-checked against today's prices on approval.
+- **Quotes** are created only by the database from a ladder option (or a special price with `pricing.approve_special` and a reason); the quote block with amounts, GST and validity is appended by the system, so the model's text never carries the authoritative numbers.
+- **Agreements** follow §15: content fixed at send time, single-use link, typed name and two confirmations, immutable acceptance snapshot with hash, authority verified automatically only on a matching email domain, otherwise by a person.

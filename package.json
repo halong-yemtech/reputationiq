@@ -20,6 +20,7 @@
     "prepare": "tsx scripts/git/install.mts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.20.0",
     "@hookform/resolvers": "7.0.13",
     "@supabase/ssr": "0.12.7",
     "@supabase/supabase-js": "2.120.0",

@@ -225,6 +225,57 @@ export const emailMessageMachine = define({
   ],
 });
 
+export const pricingVersionMachine = define({
+  key: "pricing_version",
+  initial: ["draft"],
+  terminal: ["retired"],
+  transitions: [["draft", "active"], ["draft", "retired"], ["active", "retired"]],
+});
+
+export const termsVersionMachine = define({
+  key: "terms_version",
+  initial: ["draft"],
+  terminal: ["retired"],
+  transitions: [["draft", "approved"], ["draft", "retired"], ["approved", "retired"]],
+});
+
+export const negotiationMachine = define({
+  key: "negotiation",
+  initial: ["active"],
+  terminal: ["accepted", "declined"],
+  transitions: [
+    ["active", "quote_sent"], ["active", "escalated"], ["active", "declined"],
+    ["quote_sent", "counter_offer"], ["quote_sent", "accepted"], ["quote_sent", "declined"], ["quote_sent", "expired"],
+    ["quote_sent", "escalated"],
+    ["counter_offer", "quote_sent"], ["counter_offer", "escalated"], ["counter_offer", "declined"],
+    ["escalated", "active"], ["escalated", "quote_sent"], ["escalated", "declined"],
+    ["expired", "active"], ["expired", "quote_sent"], ["expired", "declined"],
+    ["active", "accepted"], ["counter_offer", "accepted"], ["escalated", "accepted"], ["expired", "accepted"],
+  ],
+});
+
+export const quotationMachine = define({
+  key: "quotation",
+  initial: ["draft", "sent"],
+  terminal: ["accepted", "declined", "expired", "superseded"],
+  transitions: [
+    ["draft", "sent"], ["draft", "superseded"],
+    ["sent", "accepted"], ["sent", "declined"], ["sent", "expired"], ["sent", "superseded"],
+  ],
+});
+
+export const agreementMachine = define({
+  key: "agreement",
+  initial: ["draft"],
+  terminal: ["completed", "terminated", "expired", "declined"],
+  transitions: [
+    ["draft", "sent"], ["draft", "terminated"],
+    ["sent", "accepted"], ["sent", "expired"], ["sent", "declined"], ["sent", "terminated"],
+    ["accepted", "active"], ["accepted", "terminated"],
+    ["active", "completed"], ["active", "terminated"],
+  ],
+});
+
 export const STATE_MACHINES = [
   backgroundJobMachine,
   workflowExecutionMachine,
@@ -246,6 +297,11 @@ export const STATE_MACHINES = [
   emailCampaignMachine,
   campaignEnrolmentMachine,
   emailMessageMachine,
+  pricingVersionMachine,
+  termsVersionMachine,
+  negotiationMachine,
+  quotationMachine,
+  agreementMachine,
 ] as const;
 
 export type BackgroundJobStatus = (typeof backgroundJobMachine.transitions)[number][number];
@@ -265,6 +321,9 @@ export type OpportunityStatus = (typeof opportunityMachine.transitions)[number][
 export type EmailCampaignStatus = (typeof emailCampaignMachine.transitions)[number][number];
 export type EmailMessageStatus = (typeof emailMessageMachine.transitions)[number][number];
 export type ConversationStatus = (typeof conversationMachine.transitions)[number][number];
+export type NegotiationStatus = (typeof negotiationMachine.transitions)[number][number];
+export type QuotationStatus = (typeof quotationMachine.transitions)[number][number];
+export type AgreementStatus = (typeof agreementMachine.transitions)[number][number];
 
 export function statesOf<S extends string>(machine: StateMachineDefinition<S>): S[] {
   const states = new Set<S>([...machine.initial, ...machine.terminal]);

@@ -269,9 +269,9 @@ Coverage is listed in `docs/TESTING.md` §2.
 - **Monitoring** (re-checking a review's status after a report) is Phase 6.
 - **Compliance wording:** the interface says "potential violation" and never "fake", "illegal" or "removable". Customer-facing wording waits for Phase 4–5 templates and legal review.
 
-## Phase 4: Outreach ✅ (code complete, simulation only; **not tested**, see "Not yet verified")
+## Phase 4: Outreach ✅ (code complete, simulation only; merged to `main` in PR #2)
 
-Work is on branch `feat/p4-outreach`.
+The pre-push hook ran the full suite before the merge (42 files, 496 tests passing), after fixing the three failures it found (see the fix migration `20261211001400`).
 
 ### Delivered
 
@@ -312,8 +312,8 @@ Work is on branch `feat/p4-outreach`.
 
 ### Not yet verified
 
-- **Tests:** no Phase 4 tests were written or run. `tests/db/contacts-consent.test.ts` was written early and never run. Parity, event-contract and security-posture tests were updated for the new permissions, events, handlers, RPCs and cron job, but not run. Read-model and component tests for the new pages do not exist yet.
-- **The hosted Supabase project:** the Phase 3 and Phase 4 migrations are not applied.
+- **Tests:** the suite passes, including the contacts/consent test and the event contracts for every Phase 4 event. Read-model and component tests for the new pages do not exist yet.
+- **The hosted Supabase project:** the owner applied the Phase 3 and Phase 4 migrations; the fix migration `20261211001400` still needs applying.
 - **Any real email:** only the simulated provider exists. A real provider needs the owner's selection, terms review, domain verification and explicit approval to go live.
 
 ### Known limitations and decisions
@@ -324,8 +324,53 @@ Work is on branch `feat/p4-outreach`.
 - Opportunity states are unchanged: outreach status lives on enrolments and conversations. Deal states arrive with Phase 5.
 - Template A/B testing and per-version performance tracking are Phase 8.
 
-## Next: Phase 5 (negotiation)
+## Phase 5: Negotiation, pricing and agreements ✅ (code complete, simulation only; **not tested**, see "Not yet verified")
 
-1. AI reply classification with structured output, recorded model outputs and human correction.
-2. Controlled autonomous negotiation within validated boundaries; the pricing engine and versioned pricing rules (AI never sets prices or terms).
-3. Quotations and customer agreements with acceptance snapshots and authority verification.
+Work is on branch `feat/p5-negotiation`.
+
+### Delivered
+
+**Database** (`20261211001500_commercial.sql`, 10 new tables, 84 in total, all with RLS):
+- **Pricing:** versioned pricing (`pricing_versions`, one active per organisation) in integer cents and basis points: standard and floor price, largest automatic discount, volume tiers, industry prices, packages, GST, quote validity and payment terms. `private.price_ladder` computes the options a quote may use; the floor price never leaves the database. A default version is seeded for every organisation.
+- **Terms:** versioned service terms that can be approved only with a legal-review reference and no placeholder text.
+- **AI settings and facts:** autonomy mode (manual, supervised, controlled), unattended intents, confidence threshold and effort; approved service facts (immutable: retire and replace).
+- **Negotiations, AI decisions and quotations:** one open negotiation per conversation (starting one stops the business's sequences); every model output recorded unchanged with its validation result, tokens and cost; immutable, numbered quotes that supersede each other and expire hourly (`riq-commercial-hourly`).
+- **Agreements and clients:** agreement content fixed when the link is sent (hash stored); a single-use acceptance link (only its hash is stored, cleared on acceptance); acceptance needs a typed name and two confirmations and records IP, user agent and an immutable snapshot with its hash. Authority is verified automatically only when the representative's email domain matches the business website; otherwise a person verifies it (`agreements.verify`). A verified agreement makes the business a client.
+- The pre-send gate also holds AI-written replies while a conversation is taken over.
+- 10 permissions, 12 event types, 2 handlers, 5 state machines, 1 cron job, 22 user RPCs and 6 service RPCs.
+
+**AI** (`src/lib/ai/`):
+- `negotiation.ts`: the structured-output schemas, prompts (inbound text is wrapped as untrusted data) and the deterministic validator: the option must be in the ladder, any amount or percentage in the text must be the option's, and no guarantees, deceptive urgency, bank details, term changes or unknown facts. Customer messages about lawyers, threats, removing all negative reviews, unclear authority or custom contracts force an escalation.
+- `models.ts`: a deterministic simulated model (default, offline, replies marked synthetic) and Claude (`claude-opus-5-5`, structured outputs, server-side refusal fallback), used only when `AI_PROVIDER=anthropic` and `ANTHROPIC_API_KEY` are set.
+- Handlers `ai.classify_inbound` (the model classifies replies the rules could not; a commercial reply on a qualified, eligible lead starts a negotiation) and `negotiation.respond` (proposal, validation, then the database routes it to blocked, escalated, draft, awaiting approval or sent).
+
+**Pages:** Active Negotiations (list, detail with AI proposals to approve, edit or reject, price options, confirmed reviews, staff quotes including special prices with `pricing.approve_special`, agreement preparation), AI Conversations, Sales Pipeline, Quotations, Agreements (list, detail with sending, authority verification and termination, terms versions), Pricing Rules (versions, editor with live preview, activation), Clients, AI Settings, the public acceptance page `/agree/[token]`, and a negotiation card on the inbox thread.
+
+**Configuration:** optional `AI_PROVIDER` (`simulated` by default) and `ANTHROPIC_API_KEY`.
+
+### Checked (2026-12-11)
+
+| Check | Result |
+| --- | --- |
+| `pnpm typecheck` | ✅ clean |
+| `pnpm lint` | ✅ clean |
+| All 15 migrations applied to an in-memory database | ✅ (84 tables) |
+| `pnpm test`, `pnpm build`, `pnpm test:e2e` | **Not run** during development; the pre-push hook runs the suite |
+
+### Not yet verified
+
+- **Tests:** no Phase 5 tests were written. Parity, event-contract and security-posture lists were updated for the new permissions, events, handlers, state machines, RPCs and cron job.
+- **Claude:** the Anthropic adapter has not been called; it needs the owner's API key and a decision to pay for it.
+- **The hosted Supabase project:** this migration is not applied.
+
+### Known limitations and decisions
+
+- Terms are not seeded: an owner must write terms, have them legally reviewed and approve them before any agreement can be prepared. The starter text offered in the editor contains placeholders that block approval.
+- Rules-classified commercial replies also start negotiations; the model is called only for replies the rules could not classify.
+- When the model refuses or returns invalid output, the proposal is recorded as an escalation for a person, never retried in a loop.
+- AI cost is an estimate (list prices converted to AUD) and is marked as such in the cost ledger.
+
+## Next: Phase 6 (review case management)
+
+1. Review cases for clients, evidence verification and the official reporting workflow (human approval, manual submission confirmation, no bulk submission).
+2. Automated outcome monitoring that never assumes a missing review was removed (two checks, human confirmation).

@@ -96,6 +96,17 @@ const STATUS_TONES: Record<string, Tone> = {
   blocked: "critical",
   needs_attention: "warning",
   stopped: "neutral",
+  // Commercial
+  quote_sent: "info",
+  counter_offer: "warning",
+  escalated: "warning",
+  accepted: "ok",
+  declined: "neutral",
+  expired: "neutral",
+  terminated: "neutral",
+  verified: "ok",
+  rejected: "neutral",
+  recorded: "neutral",
 };
 
 export function toneForStatus(status: string): Tone {

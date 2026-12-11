@@ -31,6 +31,13 @@ const serverEnvSchema = z.object({
   UNSUBSCRIBE_TOKEN_SECRET: z.string().min(32).optional(),
   /** Public base URL of the app, for unsubscribe links (e.g. https://crm.example.com.au). */
   APP_BASE_URL: z.url().optional(),
+  /**
+   * Language model for classification and negotiation drafts. "simulated"
+   * (default) is deterministic and offline; "anthropic" calls Claude and
+   * needs ANTHROPIC_API_KEY. Outputs are validated and routed by autonomy mode either way.
+   */
+  AI_PROVIDER: z.enum(["simulated", "anthropic"]).default("simulated"),
+  ANTHROPIC_API_KEY: z.string().min(20).optional(),
 });
 
 export type ServerEnv = z.infer<typeof serverEnvSchema>;
@@ -47,6 +54,8 @@ export function serverEnv(): ServerEnv {
     EMAIL_WEBHOOK_SECRET: process.env.EMAIL_WEBHOOK_SECRET || undefined,
     UNSUBSCRIBE_TOKEN_SECRET: process.env.UNSUBSCRIBE_TOKEN_SECRET || undefined,
     APP_BASE_URL: process.env.APP_BASE_URL || undefined,
+    AI_PROVIDER: process.env.AI_PROVIDER || undefined,
+    ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY || undefined,
   });
   if (!parsed.success) throw new ConfigurationError(invalidKeys(parsed.error));
   cached = parsed.data;

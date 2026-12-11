@@ -208,6 +208,12 @@ beforeAll(async () => {
     await as3("select public.set_email_campaign_status($1, $2, null)", [emailCampaign, action]);
   }
   await db.query("update public.automation_controls set is_paused = false where organisation_id = $1", [p3.orgId]);
+  // Deterministic simulated outcomes: every email delivered, no random bounce, complaint or reply.
+  await db.query(
+    `insert into public.system_settings (organisation_id, key, value) values ($1, 'email.simulation', $2::jsonb)
+     on conflict (organisation_id, key) do update set value = excluded.value`,
+    [p3.orgId, JSON.stringify({ hard_bounce_rate: 0, soft_bounce_rate: 0, complaint_rate: 0, reply_rate: 0 })],
+  );
   await db.query("select private.schedule_email_work()");
   await drainJobs(db);
   // email.sent, email.simulate_events (email.delivered); then email.bounced, email.complained by webhook
@@ -235,6 +241,51 @@ beforeAll(async () => {
     },
   });
   await drainJobs(db);
+
+  // Phase 5. The reply above ("How much would this cost?") was classified by the simulated model:
+  // ai.decision_recorded, negotiation.started, negotiation.reply_requested, then a draft quote reply.
+  const draft = await db.query<{ id: string; negotiation_id: string }>(
+    "select id, negotiation_id from public.ai_decisions where organisation_id = $1 and kind = 'reply' and status = 'draft' limit 1",
+    [p3.orgId],
+  );
+  expect(draft.rows[0], "the simulated model drafted a reply").toBeDefined();
+  // quote.generated, negotiation.changed
+  await as3("select public.approve_ai_decision($1, null)", [draft.rows[0]!.id]);
+  // pricing.version_changed, terms.version_changed, ai.settings_changed
+  const pricing = await one<string>("select public.upsert_pricing_version($1, null, $2::jsonb) as v", [
+    p3.orgId,
+    JSON.stringify({
+      name: "Contract pricing", standard_unit_price_cents: 25000, minimum_unit_price_cents: 18000, max_auto_discount_bps: 1000,
+      min_contribution_margin_bps: 4000, minimum_order_cents: 25000, quote_validity_days: 14, payment_terms_days: 14,
+      industry_overrides: {}, volume_tiers: [{ min_qty: 3, discount_bps: 500 }], packages: [], gst_registered: true, gst_rate_bps: 1000,
+    }),
+  ]);
+  await as3("select public.activate_pricing_version($1, 'Contract test pricing')", [pricing]);
+  const terms = await one<string>("select public.save_terms_version($1, null, 'Service terms', $2) as v", [
+    p3.orgId,
+    "Contract test terms: fees apply only to verified removals; no removal is guaranteed.",
+  ]);
+  await as3("select public.set_terms_version_status($1, 'approve', 'Legal review LR-001')", [terms]);
+  await as3("select public.set_ai_settings($1, $2::jsonb)", [
+    p3.orgId,
+    JSON.stringify({ autonomy_mode: "supervised", unattended_intents: ["answer_question"], reason: "Contract test autonomy change" }),
+  ]);
+  // agreement.sent, agreement.confirmed, authorisation.verified, client.created
+  const quote = await db.query<{ id: string }>(
+    "select id from public.quotations where negotiation_id = $1 and status = 'sent' limit 1",
+    [draft.rows[0]!.negotiation_id],
+  );
+  const agreement = await one<string>("select public.create_agreement($1, $2, '{}'::jsonb) as v", [quote.rows[0]!.id, contactId]);
+  const agreementToken = await one<string>("select public.send_agreement($1, 'https://crm.example') as v", [agreement]);
+  await asService(db, (tx) =>
+    tx.query("select public.accept_agreement($1, 'Pat Owner', true, true, '203.0.113.5', 'contract-test')", [agreementToken]),
+  );
+  const authority = await db.query<{ authority_status: string }>("select authority_status from public.agreements where id = $1", [agreement]);
+  if (authority.rows[0]!.authority_status === "pending") {
+    await as3("select public.verify_agreement_authority($1, 'verified', 'Phoned the listed business number')", [agreement]);
+  }
+  await drainJobs(db);
+
   await ingest({ type: "delivery", event_id: "c-spam", provider_message_id: sent.provider_message_id, status: "complained" });
   // contact.unsubscribed, conversation.changed
   await asService(db, (tx) =>
