@@ -31,6 +31,8 @@ export const mockSettingsSchema = z.object({
   duplicate_rate: z.number().min(0).max(1).default(0.15),
   missing_review_rate: z.number().min(0).max(1).default(0.02),
   downtime: z.boolean().default(false),
+  /** Reviews the simulated platform has taken down (a simulated removal; never inferred from absence). */
+  removed_review_ids: z.array(z.string().min(1).max(300)).max(500).default([]),
 });
 export type MockSettings = z.infer<typeof mockSettingsSchema>;
 
@@ -339,13 +341,17 @@ export class MockBusinessDataProvider implements BusinessDataProvider {
     for (let i = offset; i < Math.min(total, offset + REVIEW_PAGE_SIZE); i += 1) {
       const id = `${providerBusinessId}#r${i}`;
       // Temporarily missing reviews (spec §39): absent this hour, back later.
-      if (this.isMissing(id)) continue;
+      if (this.isMissing(id) || this.removed.has(id)) continue;
       items.push(this.review(providerBusinessId, listing, i));
     }
     const next = offset + REVIEW_PAGE_SIZE < total ? encodeToken({ o: offset + REVIEW_PAGE_SIZE }) : null;
     // A provider that caps reviews returns a sample, and says so.
     const completeness = listing.base.review_count > MOCK_REVIEW_CAP ? "partial" : "complete";
     return { kind: "ok", latencyMs, data: { items, next_page_token: next, completeness } };
+  }
+
+  private get removed(): ReadonlySet<string> {
+    return new Set(this.settings.removed_review_ids);
   }
 
   private isMissing(providerReviewId: string): boolean {

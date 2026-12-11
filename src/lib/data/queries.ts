@@ -2248,3 +2248,215 @@ export async function fetchSalesPipeline(client: SupabaseClient, orgId: string):
   const data = check("get_sales_pipeline", await client.rpc("get_sales_pipeline", { p_organisation_id: orgId }));
   return salesPipelineSchema.parse(data);
 }
+
+// ---------------------------------------------------------------------------
+// Phase 6: review cases, evidence, submissions, status checks, outcomes
+// ---------------------------------------------------------------------------
+export const CASE_VIEWS = ["open", "preparation", "reporting", "monitoring", "appeals", "successful", "closed", "all"] as const;
+export type CaseView = (typeof CASE_VIEWS)[number];
+
+export const EVIDENCE_KINDS = ["review_snapshot", "policy_reference", "screenshot", "customer_statement", "official_decision", "other"] as const;
+export const SUBMISSION_CHANNELS = ["google_business_profile", "google_maps", "google_support_form"] as const;
+
+export const caseListRowSchema = z.object({
+  id: z.uuid(),
+  case_number: z.number().int(),
+  status: z.string(),
+  status_reason: z.string().nullable(),
+  business: businessSummarySchema,
+  agreement_id: z.uuid().nullable(),
+  client_id: z.uuid().nullable(),
+  policy_key: z.string().nullable(),
+  unit_price_cents: cents,
+  submitted_at: z.string().nullable(),
+  last_check_at: z.string().nullable(),
+  last_check_status: z.string().nullable(),
+  next_check_at: z.string().nullable(),
+  appeal_status: z.enum(["none", "eligible", "submitted", "resolved"]),
+  billing_eligible: z.boolean(),
+  is_synthetic: z.boolean(),
+  pending_evidence: z.number().int(),
+  created_at: z.string(),
+  updated_at: z.string(),
+});
+export type CaseListRow = z.infer<typeof caseListRowSchema>;
+
+export async function fetchReviewCases(client: SupabaseClient, orgId: string, view: CaseView = "open"): Promise<CaseListRow[]> {
+  const data = check("list_review_cases", await client.rpc("list_review_cases", { p_organisation_id: orgId, p_view: view, p_limit: 200 }));
+  return z.array(caseListRowSchema).parse(data);
+}
+
+const caseEvidenceSchema = z.object({
+  id: z.uuid(),
+  case_id: z.uuid(),
+  kind: z.enum(EVIDENCE_KINDS),
+  description: z.string(),
+  reference: z.string().nullable(),
+  content: z.record(z.string(), z.unknown()).nullable(),
+  content_sha256: z.string().nullable(),
+  status: z.enum(["pending", "verified", "rejected"]),
+  added_by: z.uuid().nullable(),
+  verified_by: z.uuid().nullable(),
+  verified_at: z.string().nullable(),
+  verification_note: z.string().nullable(),
+  is_synthetic: z.boolean(),
+  created_at: z.string(),
+});
+export type CaseEvidence = z.infer<typeof caseEvidenceSchema>;
+
+export const caseDetailSchema = z.object({
+  case: z.object({
+    id: z.uuid(),
+    case_number: z.number().int(),
+    status: z.string(),
+    status_reason: z.string().nullable(),
+    business_id: z.uuid(),
+    client_id: z.uuid().nullable(),
+    agreement_id: z.uuid().nullable(),
+    review_id: z.uuid().nullable(),
+    provider_key: z.string().nullable(),
+    provider_review_id: z.string().nullable(),
+    assessment_id: z.uuid().nullable(),
+    policy_key: z.string().nullable(),
+    justification: z.string().nullable(),
+    justification_by: z.uuid().nullable(),
+    unit_price_cents: cents,
+    gst_rate_bps: z.number().int(),
+    prepared_by: z.uuid().nullable(),
+    approved_by: z.uuid().nullable(),
+    approved_at: z.string().nullable(),
+    submitted_by: z.uuid().nullable(),
+    submitted_at: z.string().nullable(),
+    official_decision: z.enum(["removed", "rejected"]).nullable(),
+    official_decision_at: z.string().nullable(),
+    appeal_status: z.enum(["none", "eligible", "submitted", "resolved"]),
+    last_check_at: z.string().nullable(),
+    last_check_status: z.string().nullable(),
+    next_check_at: z.string().nullable(),
+    absent_since: z.string().nullable(),
+    absent_checks: z.number().int(),
+    outcome: z.enum(["removed", "not_removed"]).nullable(),
+    outcome_method: z.enum(["official_decision", "agreed_verification"]).nullable(),
+    outcome_verified_by: z.uuid().nullable(),
+    outcome_verified_at: z.string().nullable(),
+    billing_eligible: z.boolean(),
+    invoice_id: z.uuid().nullable(),
+    is_synthetic: z.boolean(),
+    created_at: z.string(),
+    updated_at: z.string(),
+  }),
+  business: businessSummarySchema,
+  agreement: z
+    .object({ id: z.uuid(), number: z.number().int(), status: z.string(), authority_status: z.enum(["pending", "verified", "rejected"]) })
+    .nullable(),
+  evidence: z.array(caseEvidenceSchema),
+  submissions: z.array(
+    z.object({
+      id: z.uuid(),
+      kind: z.enum(["report", "appeal"]),
+      channel: z.string(),
+      official_link: z.string().nullable(),
+      external_reference: z.string().nullable(),
+      confirmed_by: z.uuid().nullable(),
+      confirmed_at: z.string(),
+    }),
+  ),
+  checks: z.array(
+    z.object({
+      id: z.uuid(),
+      checked_at: z.string(),
+      provider_key: z.string().nullable(),
+      returned_status: z.string(),
+      completeness: z.enum(["complete", "partial", "unknown"]).nullable(),
+      verification_source: z.string(),
+      pages_fetched: z.number().int(),
+      cost_micros: z.coerce.number().int(),
+      next_check_at: z.string().nullable(),
+      detail: z.string().nullable(),
+    }),
+  ),
+  outcome: z
+    .object({
+      id: z.uuid(),
+      method: z.enum(["official_decision", "agreed_verification"]),
+      verified_at: z.string(),
+      unit_price_cents: cents,
+      gst_cents: cents,
+      total_cents: cents,
+      status: z.enum(["chargeable", "invoiced", "void"]),
+      reappeared_at: z.string().nullable(),
+    })
+    .nullable(),
+  official_reporting_url: z.string().nullable(),
+  verification_days: z.number().int(),
+});
+export type CaseDetail = z.infer<typeof caseDetailSchema>;
+
+export async function fetchReviewCase(client: SupabaseClient, id: string): Promise<CaseDetail> {
+  const data = check("get_review_case", await client.rpc("get_review_case", { p_case_id: id }));
+  return caseDetailSchema.parse(data);
+}
+
+export const CASE_EVIDENCE_COLUMNS =
+  "id, case_id, kind, description, reference, content, content_sha256, status, added_by, verified_by, verified_at, verification_note, is_synthetic, created_at";
+
+/** Evidence across cases (Evidence Management), newest first, with each case's number and business. */
+export async function fetchCaseEvidence(client: SupabaseClient, orgId: string, status: "pending" | "verified" | "rejected" = "pending") {
+  const rows = z.array(caseEvidenceSchema).parse(
+    check(
+      "case_evidence",
+      await client
+        .from("case_evidence")
+        .select(CASE_EVIDENCE_COLUMNS)
+        .eq("organisation_id", orgId)
+        .eq("status", status)
+        .order("created_at", { ascending: false })
+        .limit(200),
+    ),
+  );
+  const cases = await caseLabels(client, rows.map((r) => r.case_id));
+  return rows.map((r) => ({ ...r, case_number: cases.get(r.case_id)?.case_number ?? null, business_name: cases.get(r.case_id)?.business_name ?? "Unknown business" }));
+}
+
+async function caseLabels(client: SupabaseClient, ids: readonly string[]) {
+  const unique = [...new Set(ids)];
+  if (unique.length === 0) return new Map<string, { case_number: number; business_name: string }>();
+  const rows = z
+    .array(z.object({ id: z.string(), case_number: z.number().int(), business_id: z.string() }))
+    .parse(check("review_cases", await client.from("review_cases").select("id, case_number, business_id").in("id", unique)));
+  const names = await businessNames(client, rows.map((r) => r.business_id));
+  return new Map(rows.map((r) => [r.id, { case_number: r.case_number, business_name: names.get(r.business_id) ?? "Unknown business" }]));
+}
+
+export const CASE_OUTCOME_COLUMNS =
+  "id, case_id, agreement_id, business_id, client_id, method, verified_by, verified_at, unit_price_cents, gst_cents, total_cents, status, void_reason, reappeared_at, is_synthetic";
+
+export const caseOutcomeRowSchema = z.object({
+  id: z.uuid(),
+  case_id: z.uuid(),
+  agreement_id: z.uuid().nullable(),
+  business_id: z.uuid(),
+  client_id: z.uuid().nullable(),
+  method: z.enum(["official_decision", "agreed_verification"]),
+  verified_by: z.uuid().nullable(),
+  verified_at: z.string(),
+  unit_price_cents: cents,
+  gst_cents: cents,
+  total_cents: cents,
+  status: z.enum(["chargeable", "invoiced", "void"]),
+  void_reason: z.string().nullable(),
+  reappeared_at: z.string().nullable(),
+  is_synthetic: z.boolean(),
+});
+
+/** Successful (chargeable) outcomes, newest first. */
+export async function fetchCaseOutcomes(client: SupabaseClient, orgId: string) {
+  const rows = z.array(caseOutcomeRowSchema).parse(
+    check(
+      "case_outcomes",
+      await client.from("case_outcomes").select(CASE_OUTCOME_COLUMNS).eq("organisation_id", orgId).order("verified_at", { ascending: false }).limit(200),
+    ),
+  );
+  const cases = await caseLabels(client, rows.map((r) => r.case_id));
+  return rows.map((r) => ({ ...r, case_number: cases.get(r.case_id)?.case_number ?? null, business_name: cases.get(r.case_id)?.business_name ?? "Unknown business" }));
+}

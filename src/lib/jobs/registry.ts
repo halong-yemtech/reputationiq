@@ -1,5 +1,7 @@
 import { aiClassifyInboundHandler } from "./handlers/ai-classify-inbound";
 import { businessRefreshHandler } from "./handlers/business-refresh";
+import { caseCheckStatusHandler } from "./handlers/case-check-status";
+import { casesOpenForAgreementHandler } from "./handlers/cases-open-for-agreement";
 import { contactsFetchHandler } from "./handlers/contacts-fetch";
 import { emailProcessInboundHandler } from "./handlers/email-process-inbound";
 import { emailSendHandler } from "./handlers/email-send";
@@ -34,6 +36,8 @@ export const JOB_HANDLERS: readonly JobHandler<unknown>[] = [
   emailProcessInboundHandler as JobHandler<unknown>,
   aiClassifyInboundHandler as JobHandler<unknown>,
   negotiationRespondHandler as JobHandler<unknown>,
+  casesOpenForAgreementHandler as JobHandler<unknown>,
+  caseCheckStatusHandler as JobHandler<unknown>,
 ];
 
 export const handlerRegistry: ReadonlyMap<string, JobHandler<unknown>> = new Map(

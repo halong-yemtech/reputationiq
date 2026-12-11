@@ -154,9 +154,11 @@ describe("navigation", () => {
     const overview = (perms: string[]) => visibleNavigation(perms).find((g) => g.key === "overview")!;
     expect(sectionHref(overview(["events.read", "automation.read"]))).toBe("/activity");
     expect(sectionHref(overview(["automation.read"]))).toBe("/automation");
-    const finance = NAVIGATION.find((g) => g.key === "finance")!;
+    // Without cases.read, Finance has only planned pages (Successful Outcomes needs it).
+    const finance = visibleNavigation(["members.read"]).find((g) => g.key === "finance")!;
     expect(sectionHref(finance)).toBeUndefined();
     expect(sectionPhase(finance)).toBe(7);
+    expect(sectionHref(NAVIGATION.find((g) => g.key === "finance")!)).toBe("/outcomes");
   });
 
   it("links the business intelligence pages by permission (phase 2)", () => {

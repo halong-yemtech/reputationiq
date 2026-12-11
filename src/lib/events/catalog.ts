@@ -610,6 +610,79 @@ export const EVENT_CATALOG = {
     description: "A business became a client (accepted agreement with verified authority).",
     metadata: z.strictObject({ business_id: uuid, agreement_id: uuid }),
   },
+  "case.created": {
+    version: 1,
+    entityType: "review_case",
+    description: "A review case was opened for an agreed review.",
+    metadata: z.strictObject({ business_id: uuid, agreement_id: uuid }),
+  },
+  "case.status_changed": {
+    version: 1,
+    entityType: "review_case",
+    description: "A review case changed status.",
+    metadata: z.strictObject({ business_id: uuid, from: z.string(), to: z.string(), reason: z.string().max(200).nullable() }),
+  },
+  "case.evidence_changed": {
+    version: 1,
+    entityType: "review_case",
+    description: "Evidence was added to a case, or verified or rejected.",
+    metadata: z.strictObject({
+      change: z.enum(["added", "verified", "rejected"]),
+      kind: z.enum(["review_snapshot", "policy_reference", "screenshot", "customer_statement", "official_decision", "other"]),
+    }),
+  },
+  "case.approved": {
+    version: 1,
+    entityType: "review_case",
+    description: "A case was approved for reporting by a person.",
+    metadata: z.strictObject({ business_id: uuid }),
+  },
+  "case.submitted": {
+    version: 1,
+    entityType: "review_case",
+    description: "Staff confirmed a manual report or appeal submission through an official channel.",
+    metadata: z.strictObject({
+      business_id: uuid,
+      kind: z.enum(["report", "appeal"]),
+      channel: z.enum(["google_business_profile", "google_maps", "google_support_form"]),
+    }),
+  },
+  "review.status_checked": {
+    version: 1,
+    entityType: "review_case",
+    description: "A permitted status check of a reported review finished.",
+    metadata: z.strictObject({
+      status: z.enum([
+        "present", "unavailable", "provider_unavailable", "partial_results", "request_failed", "listing_unavailable",
+        "official_removal_confirmed", "official_rejection_confirmed", "unknown",
+      ]),
+      completeness: z.enum(["complete", "partial", "unknown"]),
+      case_status: z.string(),
+    }),
+  },
+  "case.removal_verified": {
+    version: 1,
+    entityType: "review_case",
+    description: "A removal was verified (official decision or agreed method); a chargeable outcome was recorded.",
+    metadata: z.strictObject({
+      business_id: uuid,
+      agreement_id: uuid.nullable(),
+      method: z.enum(["official_decision", "agreed_verification"]),
+      total_cents: z.number().int().nonnegative(),
+    }),
+  },
+  "case.rejected": {
+    version: 1,
+    entityType: "review_case",
+    description: "Google declined to remove the review (report or appeal).",
+    metadata: z.strictObject({ business_id: uuid, stage: z.enum(["report", "appeal"]) }),
+  },
+  "case.reappeared": {
+    version: 1,
+    entityType: "review_case",
+    description: "A review verified as removed was returned again by a status check.",
+    metadata: z.strictObject({ business_id: uuid }),
+  },
 } as const satisfies Record<
   string,
   { version: number; entityType: string; description: string; metadata: z.ZodType }

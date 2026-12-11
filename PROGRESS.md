@@ -324,9 +324,9 @@ The pre-push hook ran the full suite before the merge (42 files, 496 tests passi
 - Opportunity states are unchanged: outreach status lives on enrolments and conversations. Deal states arrive with Phase 5.
 - Template A/B testing and per-version performance tracking are Phase 8.
 
-## Phase 5: Negotiation, pricing and agreements ✅ (code complete, simulation only; **not tested**, see "Not yet verified")
+## Phase 5: Negotiation, pricing and agreements ✅ (code complete, simulation only; merged to `main` in PR #3)
 
-Work is on branch `feat/p5-negotiation`.
+Work was on branch `feat/p5-negotiation`.
 
 ### Delivered
 
@@ -370,7 +370,46 @@ Work is on branch `feat/p5-negotiation`.
 - When the model refuses or returns invalid output, the proposal is recorded as an escalation for a person, never retried in a loop.
 - AI cost is an estimate (list prices converted to AUD) and is marked as such in the cost ledger.
 
-## Next: Phase 6 (review case management)
+## Phase 6: Review case management ✅ (code complete, simulation only; see "Not yet verified")
 
-1. Review cases for clients, evidence verification and the official reporting workflow (human approval, manual submission confirmation, no bulk submission).
-2. Automated outcome monitoring that never assumes a missing review was removed (two checks, human confirmation).
+Work is on branch `feat/p6-review-cases`.
+
+### Delivered
+
+**Database** (`20261211001600_review_cases.sql`, 5 new tables, 89 in total, all with RLS):
+- **Cases:** one independent case per agreed review (`review_cases`), opened by the `cases.open_for_agreement` handler when a customer accepts an agreement, with an immutable, hashed snapshot of the review as its first evidence item. Cases move to evidence preparation only when authority to act is verified, and close if authority is rejected or the agreement ends before reporting.
+- **State machine `review_case`** (BUSINESS_RULES §4.8 plus the monitoring transitions) and a guard trigger that enforces the mandatory steps for every caller: verified authority before evidence; a justification and supporting evidence before verification; every evidence item reviewed, at least one verified, and an approver who neither prepared the case nor wrote its justification before approval; a confirmed manual submission before "submitted"; and, for "removal verified", either verified official-decision evidence or the agreed method (missing from two complete checks at least `cases.removal_verification_days` apart, confirmed by a person).
+- **Evidence** (`case_evidence`): never edited; verified or rejected by someone other than the person who added it. Files stay in the document store; cases hold references.
+- **Reporting:** staff open Google's official page, submit by hand, and confirm one case at a time (`case_submissions`), with a daily cap (`cases.max_submissions_per_day`, default 20). There is no bulk path.
+- **Monitoring:** `riq-case-monitoring` (every 10 minutes, at most 200 cases a run) queues `case.check_status`, which pages through the licensed provider under the "monitoring" use and records only whether the review id was returned (`case_status_checks`). A complete check without the review moves a case to "temporarily unavailable", and after a second complete check the agreed number of days later to "removal suspected" with an exception asking a person to confirm. Partial results, provider failures and missing listings are recorded and never interpreted as removal. Check intervals come from `cases.monitoring_schedule`.
+- **Outcomes:** a verified removal records one chargeable outcome per case (`case_outcomes`, unit price plus GST in cents, unique per case), publishes `case.removal_verified`, and queues the client notification through the existing reply gate; if that cannot be sent, staff get an exception. Verified removals stay monitored; a review that comes back raises a critical exception and `case.reappeared`.
+- Declined reports can be appealed (`appeal_eligible`, manual appeal submission, decision).
+- The mock provider accepts `removed_review_ids` to simulate a removal.
+- 4 permissions (`cases.read/manage/verify/approve`), 9 event types, 2 handlers, 1 state machine, 1 cron job, 9 user RPCs and 5 service RPCs.
+
+**Pages:** Review Cases with views (open, preparation, reporting queue, outcome monitoring, appeals, successful, closed), the case page (evidence with snapshot, justification, verification and approval, the official link and the manual submission form, Google's decision, agreed-method verification, appeals, status checks with cost, outcome and record), Evidence Management (verify or reject across cases), and Successful Outcomes.
+
+### Checked (2026-12-11)
+
+| Check | Result |
+| --- | --- |
+| `pnpm typecheck` | ✅ clean |
+| `pnpm lint` | ✅ clean |
+| All 16 migrations applied to an in-memory database | ✅ (89 tables) |
+| Event contracts (the full case lifecycle: evidence, maker-checker verification and approval, report, check, rejection, appeal, removal, reappearance), parity, security posture | ✅ |
+
+### Not yet verified
+
+- **Tests:** no dedicated Phase 6 tests (guard-trigger refusals, the agreed-method path, the daily cap, read-model contracts) were written yet.
+- **The hosted Supabase project:** this migration is not applied.
+- `cases.official_reporting_url` points at Google's public help page; confirm the right official channel before production.
+
+### Known limitations and decisions
+
+- Official decisions are recorded by a person with `cases.verify`, with a description and reference of Google's written decision; the evidence item is created verified by that person.
+- A removal-verified case stays open (monitored for reappearance) until it is paid; closing it as successful is part of invoicing (Phase 7).
+- Staff "check now" is limited to once an hour per case.
+
+## Next: Phase 7 (finance)
+
+1. Invoices from chargeable outcomes with GST, restricted banking settings (maker-checker with MFA), bank-transaction reconciliation (never from email), payment reminders, and closing cases as successful when paid.

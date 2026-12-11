@@ -136,11 +136,11 @@ export const NAVIGATION: NavGroup[] = [
     title: "Service Operations",
     icon: WrenchIcon,
     items: [
-      { title: "Review Cases", icon: ClipboardCheckIcon, phase: 6 },
-      { title: "Evidence Management", icon: ClipboardCheckIcon, phase: 6 },
-      { title: "Reporting Queue", icon: ClipboardCheckIcon, phase: 6 },
-      { title: "Outcome Monitoring", icon: ClipboardCheckIcon, phase: 6 },
-      { title: "Appeals", icon: ScaleIcon, phase: 6 },
+      { title: "Review Cases", href: "/cases", icon: ClipboardCheckIcon, permission: "cases.read" },
+      { title: "Evidence Management", href: "/cases/evidence", icon: FileSearchIcon, permission: "cases.read" },
+      { title: "Reporting Queue", href: "/cases?view=reporting", icon: ListChecksIcon, permission: "cases.read" },
+      { title: "Outcome Monitoring", href: "/cases?view=monitoring", icon: ActivityIcon, permission: "cases.read" },
+      { title: "Appeals", href: "/cases?view=appeals", icon: ScaleIcon, permission: "cases.read" },
     ],
   },
   {
@@ -148,7 +148,7 @@ export const NAVIGATION: NavGroup[] = [
     title: "Finance",
     icon: BanknoteIcon,
     items: [
-      { title: "Successful Outcomes", icon: BanknoteIcon, phase: 7 },
+      { title: "Successful Outcomes", href: "/outcomes", icon: BanknoteIcon, permission: "cases.read" },
       { title: "Invoices", icon: BanknoteIcon, phase: 7 },
       { title: "Bank Transfers", icon: BanknoteIcon, phase: 7 },
       { title: "Reconciliation", icon: BanknoteIcon, phase: 7 },
