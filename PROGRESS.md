@@ -789,9 +789,9 @@ Goal: build the business list for Perth from open data, link each business to it
   - The ABR fixture's ABNs failed the checksum the database enforces.
 
 ### Not yet verified
-- `pnpm test`, `pnpm test:db` and `pnpm test:e2e` were not run, because the owner deferred testing. Before merging, run `pnpm test:db`: `parity.test.ts`, `event-contracts.test.ts` and `security-posture.test.ts` must accept the new events, state machines, handlers and RPCs, which were added to their lists. Write DB tests for the new RPCs and read-model contract tests for the new queries.
+- `pnpm test` passed on 2026-12-12 (43 files, 548 tests), and CI passed on the pull request. `event-contracts.test.ts` now drives every POC event through one scenario: an OpenStreetMap import, Google links, a market map and a low-rated sweep. `pnpm test:e2e` was not run. The new RPCs have no dedicated DB tests yet, and the new queries (place links, market map, place sweeps) have no read-model contract tests.
 - The pages have not been opened in a browser. The low-rated list's embedded query (flags → known places → businesses) has not run through PostgREST.
-- The migrations are not applied to the hosted project; that needs the owner's approval.
+- **Applied to the hosted project on 2026-12-12** with `supabase db push --remote`: migrations `20261212000600` to `20261212000900`, 31 in all, none pending. A read-only check found the Perth market area, both sweep capabilities on the existing provider configurations, the two `place_sweep` events and the three new job handlers. The new tables are empty.
 - **No real data and no live Google call.** The Google adapters follow Google's published API reference but have never run against the service.
 
 ### Owner gates before real data (`COMPLIANCE.md` §11, gate 8)
@@ -809,4 +809,4 @@ Goal: build the business list for Perth from open data, link each business to it
 
 ## Next
 
-Phases 1–9 and the Perth data POC are complete in simulation. For the POC (including place sweeps): run the DB tests, review it in the browser, apply migrations `20261212000600` to `20261212000900` to the hosted project with approval, then the owner gates above. Otherwise, what remains is outside the code: enable MFA (TOTP) in Supabase Auth, run the staging rehearsal, and take the go-live decisions in `docs/PRODUCTION_READINESS.md` §7.
+Phases 1–9 and the Perth data POC are complete in simulation. For the POC (including place sweeps): the DB tests pass and the migrations are applied to the hosted project (2026-12-12). What remains is a review in the browser, then the owner gates above. Otherwise, what remains is outside the code: enable MFA (TOTP) in Supabase Auth, run the staging rehearsal, and take the go-live decisions in `docs/PRODUCTION_READINESS.md` §7.
