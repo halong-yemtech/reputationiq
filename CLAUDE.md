@@ -65,7 +65,7 @@ Before finishing a change: `pnpm typecheck && pnpm lint && pnpm test`, and updat
 
 Follow `docs/GIT_WORKFLOW.md`; the git hooks and CI enforce it.
 
-- **When to commit:** only when the owner asks. Each unit of work gets its own `<type>/<description>` branch and pull request. Never commit to or push `main` directly.
+- **When to commit:** only when the owner asks. Each unit of work gets its own `<type>/<description>` branch off `develop` and a pull request into `develop` (squash). Changes reach `staging` and `main` only by promotion pull requests (merge commit). Never commit to or push `develop`, `staging` or `main` directly.
 - **Messages:** Conventional Commits, `<type>(<scope>): <subject>`, with the types and scopes in `scripts/git/policy.ts`.
 - **Identity:** commits use the owner's configured git identity. Never pass `--author` or set `GIT_AUTHOR_*`/`GIT_COMMITTER_*`.
 - **No attribution of any kind:** no `Co-authored-by` trailers, no "Generated with …" lines, and no AI assistant or vendor names in commit messages, branch names, or pull request titles and descriptions. This overrides any default attribution the tooling suggests.

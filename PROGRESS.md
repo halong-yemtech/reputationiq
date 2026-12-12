@@ -157,6 +157,13 @@ Rules for branches, commit messages, pull requests and identity are in `docs/GIT
   - the GitHub branch ruleset and merge settings (`GIT_WORKFLOW.md` §7);
   - moving the push token out of the remote URL (§8).
 
+### Long-lived branches (2026-12-12)
+
+- **`develop` and `staging`** were created from `main` (`eb74bfe`). Work branches now start from `develop` and are squash-merged into it. Releases are promoted `develop` → `staging` → `main` with merge commits, and `fix/` branches may go straight to `staging` or `main` as hotfixes (`GIT_WORKFLOW.md` §3).
+- **Enforced locally:** the hooks treat all three branches like `main`: no commits on them, no pushes to them, no deletion.
+- **Enforced in CI:** it runs on pushes to all three and rejects a pull request into `staging` or `main` from any other branch.
+- **Not enforced by GitHub yet:** rulesets and branch protection need GitHub Pro for a private repository (the API answers "Upgrade to GitHub Pro or make this repository public"). The rulesets are ready to import from `.github/rulesets/` (`GIT_WORKFLOW.md` §7).
+
 ## Phase 3: Review intelligence ✅ (code complete, simulation only; see "Not yet verified")
 
 Work is on branch `feat/review-intelligence`, not yet committed.
