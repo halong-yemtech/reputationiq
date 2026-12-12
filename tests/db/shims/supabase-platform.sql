@@ -19,6 +19,8 @@ create role authenticated nologin noinherit;
 create role service_role nologin noinherit bypassrls;
 
 create schema extensions;
+-- pg_trgm is loaded into PGlite by the harness (supabase/migrations/*_search_extensions.sql on Supabase).
+create extension if not exists pg_trgm with schema extensions;
 grant usage on schema public to anon, authenticated, service_role;
 grant usage on schema extensions to anon, authenticated, service_role;
 

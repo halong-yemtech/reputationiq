@@ -1,3 +1,4 @@
+import { CheckIcon, MinusIcon } from "lucide-react";
 import type { MatchCandidateRow } from "@/lib/data/queries";
 
 type Signals = MatchCandidateRow["signals"];
@@ -15,15 +16,27 @@ export function MatchSignals({ score, signals }: { score: number; signals: Signa
   const same = FLAGS.filter(([key]) => signals[key] === true).map(([, label]) => label);
   const differs = FLAGS.filter(([key]) => signals[key] === false).map(([, label]) => label);
   return (
-    <div className="space-y-0.5 text-xs">
-      <div>
-        <span className="font-medium tabular-nums">Score {score.toFixed(2)}</span>
+    <div className="space-y-1 text-xs">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span className="inline-flex h-5 items-center rounded-md border border-border-strong bg-surface-200 px-1.5 font-medium text-foreground tabular-nums">
+          Score {score.toFixed(2)}
+        </span>
         {signals.name_similarity !== undefined ? (
-          <span className="text-foreground-light"> · name similarity {Math.round(signals.name_similarity * 100)}%</span>
+          <span className="text-foreground-light">Name similarity {Math.round(signals.name_similarity * 100)}%</span>
         ) : null}
       </div>
-      {same.length > 0 ? <div className="text-foreground-light">Same {same.join(", ")}</div> : null}
-      {differs.length > 0 ? <div className="text-foreground-lighter">Differs or missing: {differs.join(", ")}</div> : null}
+      {same.length > 0 ? (
+        <div className="flex items-start gap-1 text-foreground-light">
+          <CheckIcon className="mt-px size-3.5 shrink-0 text-brand-link" aria-hidden />
+          <span>Same {same.join(", ")}</span>
+        </div>
+      ) : null}
+      {differs.length > 0 ? (
+        <div className="flex items-start gap-1 text-foreground-lighter">
+          <MinusIcon className="mt-px size-3.5 shrink-0" aria-hidden />
+          <span>Differs or missing: {differs.join(", ")}</span>
+        </div>
+      ) : null}
     </div>
   );
 }

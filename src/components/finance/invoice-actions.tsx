@@ -1,6 +1,18 @@
 "use client";
 
-import { FilePlusIcon, SendIcon } from "lucide-react";
+import {
+  BanIcon,
+  CircleCheckIcon,
+  CircleXIcon,
+  FilePlusIcon,
+  HandshakeIcon,
+  MessageSquareWarningIcon,
+  PauseIcon,
+  PlayIcon,
+  SendIcon,
+  Undo2Icon,
+  type LucideIcon,
+} from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTransition } from "react";
 import { toast } from "sonner";
@@ -8,9 +20,23 @@ import { ReasonDialog } from "@/components/common/reason-dialog";
 import { Button } from "@/components/ui/button";
 import type { InvoiceStatus } from "@/lib/state-machines/definitions";
 import type { INVOICE_ACTIONS } from "@/lib/validation/schemas";
+import { cn } from "@/lib/utils";
 import { createInvoiceForAgreement, updateInvoice } from "@/server/actions/finance";
 
 type InvoiceAction = (typeof INVOICE_ACTIONS)[number];
+
+const ACTION_ICONS: Partial<Record<InvoiceAction, LucideIcon>> = {
+  issue: SendIcon,
+  send: SendIcon,
+  dispute: MessageSquareWarningIcon,
+  pause_reminders: PauseIcon,
+  resume_reminders: PlayIcon,
+  record_arrangement: HandshakeIcon,
+  clear_arrangement: Undo2Icon,
+  resolve_dispute: CircleCheckIcon,
+  cancel: CircleXIcon,
+  write_off: BanIcon,
+};
 
 interface ActionSpec {
   action: InvoiceAction;
@@ -123,40 +149,45 @@ export function InvoiceActions({
   remindersPaused,
   hasArrangement,
   permissions,
+  className,
 }: {
   invoiceId: string;
   status: InvoiceStatus;
   remindersPaused: boolean;
   hasArrangement: boolean;
   permissions: InvoicePermissions;
+  className?: string;
 }) {
   const specs = actionsFor(status, remindersPaused, hasArrangement, permissions);
   if (specs.length === 0) return null;
   return (
-    <div className="flex flex-wrap gap-2">
-      {specs.map((s) => (
-        <ReasonDialog
-          key={s.action}
-          trigger={
-            <Button variant={s.primary ? "default" : "outline"} size="sm">
-              {s.action === "issue" || s.action === "send" ? <SendIcon /> : null}
-              {s.label}
-            </Button>
-          }
-          title={s.title}
-          description={s.description}
-          confirmLabel={s.label}
-          reasonLabel={s.reason ? "Reason" : "Note"}
-          required={s.reason}
-          minLength={s.reason ? 5 : 0}
-          destructive={s.destructive}
-          onConfirm={async (reason) => {
-            const r = await updateInvoice({ invoiceId, action: s.action, reason });
-            if (r.ok) toast.success(s.success);
-            return r;
-          }}
-        />
-      ))}
+    <div className={cn("flex flex-wrap gap-2", className)}>
+      {specs.map((s) => {
+        const Icon = ACTION_ICONS[s.action];
+        return (
+          <ReasonDialog
+            key={s.action}
+            trigger={
+              <Button variant={s.primary ? "default" : s.destructive ? "destructive" : "outline"} size="sm">
+                {Icon ? <Icon /> : null}
+                {s.label}
+              </Button>
+            }
+            title={s.title}
+            description={s.description}
+            confirmLabel={s.label}
+            reasonLabel={s.reason ? "Reason" : "Note"}
+            required={s.reason}
+            minLength={s.reason ? 5 : 0}
+            destructive={s.destructive}
+            onConfirm={async (reason) => {
+              const r = await updateInvoice({ invoiceId, action: s.action, reason });
+              if (r.ok) toast.success(s.success);
+              return r;
+            }}
+          />
+        );
+      })}
     </div>
   );
 }

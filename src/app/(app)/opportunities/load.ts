@@ -1,11 +1,11 @@
 import "server-only";
 import {
   decodeOpportunityCursor,
-  encodeOpportunityCursor,
   fetchOpportunities,
-  fetchProfileNames,
+  fetchStaffNames,
   type OpportunityFilters,
 } from "@/lib/data/queries";
+import { preloadListStatistics } from "@/components/common/list-statistics";
 import { createClient } from "@/lib/supabase/server";
 import { opportunityFiltersSchema } from "@/lib/validation/schemas";
 
@@ -13,10 +13,9 @@ const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v
 const ANY = "any";
 const KEYS = ["status", "compliance", "sort", "state", "industry_key", "owner", "synthetic"] as const;
 
-/** Shared by /opportunities and /leads: URL filters -> list, owner names and paging links. */
+/** Shared by /opportunities and /leads: URL filters -> list and owner names (paging links: opportunityPaging). */
 export async function loadOpportunityList(
   orgId: string,
-  path: string,
   raw: Record<string, string | string[] | undefined>,
   view: "opportunities" | "leads",
 ) {
@@ -36,24 +35,21 @@ export async function loadOpportunityList(
     synthetic: parsed.synthetic,
     cursor: decodeOpportunityCursor(parsed.cursor),
   };
+  const statFilters = {
+    view: filters.view,
+    status: filters.status,
+    compliance: filters.compliance,
+    state: filters.state,
+    industry_key: filters.industry_key,
+    owner: filters.owner,
+    synthetic: filters.synthetic,
+  };
+  // Statistics, the list and owner names load together, not one after another.
+  preloadListStatistics("opportunities", orgId, statFilters);
   const client = await createClient();
-  const page = await fetchOpportunities(client, orgId, filters);
-  const ownerNames = await fetchProfileNames(client, page.rows.flatMap((r) => (r.owner_id ? [r.owner_id] : [])));
-  const href = (cursor?: string) => {
-    const params = new URLSearchParams();
-    for (const key of KEYS) {
-      const value = parsed[key];
-      if (value) params.set(key, value);
-    }
-    if (cursor) params.set("cursor", cursor);
-    const s = params.toString();
-    return s ? `${path}?${s}` : path;
-  };
-  return {
-    filters,
-    page,
-    ownerNames,
-    firstHref: filters.cursor ? href() : null,
-    nextHref: page.next_cursor ? href(encodeOpportunityCursor(page.next_cursor)) : null,
-  };
+  const [page, ownerNames] = await Promise.all([
+    fetchOpportunities(client, orgId, filters),
+    fetchStaffNames(client).catch(() => new Map<string, string>()),
+  ]);
+  return { filters, statFilters, page, ownerNames };
 }

@@ -1,6 +1,6 @@
 # Progress
 
-_Last updated: 2026-12-11._
+_Last updated: 2026-12-12._
 
 ## Phase 1: Foundation ✅ (code complete; see "Not yet verified")
 
@@ -563,6 +563,141 @@ Specification §38–41. Work is on branch `feat/p9-readiness`.
   - The synthetic provider's daily spending limit is lifted, because the accelerated clock cannot reach tomorrow.
   - Staff merge true duplicates (the mock's ground truth), add notes to qualified leads, and record the outreach policy.
   - A `seed` scenario was added: 4 states × 5 industries × 100 businesses.
+
+## UI overhaul and list performance (2026-12-12, branch `feat/ui-overhaul`)
+
+### Delivered
+- **Theme and shell.** New neutral palette and radius, card shadows, a validated chart palette (`--viz-1..8`) and a yellow rating colour. Collapsible sidebar with grouped navigation and a distinct icon for every page (reviews use a yellow star), breadcrumbs, a ⌘K command palette that searches businesses, cases and invoices (`search_records`), a navigation progress bar, theme toggle. (The workspace switcher was later removed with the organisation concept; see below.)
+- **Components** (`src/components/common/`): `PageHeader` with the page's icon, `StatCard` (change and sparkline), `ChartCard` with `TrendChart`, `DonutChart`, `BarList` and a table view for every chart, `DataTable` (search, facets, sort, page sizes), `ListToolbar` (URL-driven search and filters with a spinner), `Pager`, `ViewTabs`, `SegmentedLinks`, `EmptyState`, `StarRating`, `Spinner`, skeletons, and record-page building blocks (`BackLink`, `SectionCard`, `DetailGrid`, `Timeline`).
+- **Dashboard** rebuilt: 7/30/90-day KPIs with change against the previous period and sparklines; charts for discovery and analysis, outreach, revenue, cases by status, opportunity pipeline and review eligibility (`get_dashboard_trends`).
+- **Pages** restyled onto these components, with server paging kept where the list is large (businesses, assessments, opportunities, leads, email queue, inbox) and `DataTable` for bounded work queues.
+- **Loading:** a `loading.tsx` skeleton beside every page; client router cache for 30 s; package import optimisation for icons and charts.
+- **Performance** (`20261211002100`, `20261211002200`, applied to the development project with the owner's approval):
+  - assessments list: index-first page selection and a capped count, 2.6–3.9 s → 43 ms in the database;
+  - business search: trigram index plus exact phone, domain, postcode and ABN matches, 31 ms; capped total;
+  - created-order and status indexes for the other large lists;
+  - quotations, agreements, clients, invoices, case evidence and outcomes read the business or case name in the same request instead of a second (and for cases, third) round trip.
+
+- **One company, no "organisation" in the app.** The session uses the signed-in person's membership; the workspace switcher, the create-organisation form and action, and the active-organisation cookie are gone. People without access see an "access isn't set up yet" page with Sign out. The company is created once by `scripts/create-staff-user.mts --company`. Permission names, event areas and safety messages say "company". `organisation_id` stays in the schema for RLS, audit and safety gates, and all data is kept.
+- **Icons.** Navigation, page headers and stat cards use the standard icon style, the reviews star included. Yellow is kept only for star ratings themselves.
+- **Every table pages, sorts, filters and reports statistics.**
+  - Server-paged lists: businesses, assessments, the verification queue, opportunities, leads, email queue, inbox, activity and audit logs.
+    - `SortableHead` column headers sort through the URL: businesses by name, first seen or created, either direction; the others by direction, or by score, value or due date.
+    - New filters on activity (area, record type, actor, order) and audit logs (action, record type, actor, order).
+    - `ListStatistics`: headline cards plus breakdown charts and a 30-day series over every matching row (`get_list_statistics`).
+    - Email and inbox now show totals.
+  - `DataTable` lists:
+    - A totals row, multi-select facets with counts, a column picker and CSV export.
+    - An Analyse panel: descriptive statistics, date ranges and group-by.
+    - Value formats: AUD cents and micro-dollars, percent, basis points, durations, dates.
+    - Sits flush inside cards.
+  - Two parallel passes annotated every bounded table in the app with these, and converted about 18 plain record tables to `DataTable`. Chart table views, statistical result tables, invoice lines and the coverage matrix stay plain on purpose.
+- **Migration `20261212000100_list_sorting_statistics.sql`.** Its functions were run on PGlite: every sort and direction, keyset paging with no overlap, the legacy cursor, all seven statistics lists, and the `22023` error for an unknown list. Applied to the development project with the owner's approval (2026-12-12) and recorded in its migration history.
+- **Empty "Toredi" organisation removed from the development project (2026-12-12).** It held no business data, only its setup rows and the hourly statistics jobs queued for it. The owner ran the deletion in the SQL editor as one transaction: guards for the right organisation and no business data, its queue messages removed, the `riq.allow_audit_purge` opt-in for its 4 audit-log entries, then the cascade. Verified afterwards: no rows, jobs or audit entries left for it, and one organisation remains.
+- **Record drawers.** A record opened by a link appears in a wide drawer over the page it came from. This covers businesses, cases, invoices, opportunities, negotiations, agreements, conversations, discovery campaigns and runs, email campaigns and templates, experiments, Monte Carlo runs and integrations. The URL stays the record's own; refreshing, opening it directly or *Open full page* shows the full page. Links inside the drawer replace it in place, and Close, Escape and Back return to the list. Static pages beside those records (possible duplicates, evidence, new campaign and so on) still open as pages. Checked in a production build against the development project: the drawer frame appears in about 0.26 s, content follows as the page's data arrives, and there were no console errors.
+- **Rating breakdown.** Clicking a business's rating (businesses list, business, opportunity, conversation) opens how it is made up: reviews by star rating with counts and shares, the sum and division that give the average, and a plain note on how that average relates to the listed figure. The note covers a sample of reviews, a provider that returned fewer reviews than the listing counts, and an average that rounds to the listed rating. The business page's review card shows the same breakdown.
+- **Businesses table fits the window.** On screens at least 1024 × 640 px the All Businesses page no longer scrolls: the header, filters and statistics stay put and only the table scrolls, both ways, with its header row and the Business column pinned. The page opts in with `data-page-fill` (the app layout's `page-fit` variant). Smaller screens keep normal page scrolling, with the table scrolling inside a 75% height box. Columns: Business, Enrichment, Industry, Address, Phones, Website, Rating, Reviews, Emails and Website state.
+  - *Enrichment* shows five tiles: provider listing, ABN, email, website and retrieved reviews. A solid tile means found, a tinted tile means partly found (a sample of reviews), a dashed tile means missing and a dotted tile means hidden by permissions. Hovering or focusing lists each one, and screen readers get the same list as text.
+  - *Phones* shows Australian formatting, where the number came from (the provider, staff or an import) and a count of other contact numbers. *Emails* shows the first active address and a count of the rest, and needs `contacts.read`. *Reviews* shows the listed count and how many were retrieved.
+  - *Website state* is worked out from the address on record, without visiting the site: own domain, hosted page (site builders, booking and ordering platforms, directories), social page, test domain (reserved `.example` addresses on synthetic records) or no website.
+  - Street, ABN, contacts and retrieved-review counts come from one extra set of parallel reads per page (`fetchBusinessListExtras`), under the person's own row-level security, so no migration was needed. From this machine that set adds about one round trip to the hosted database (about 0.5–1 s; most of it network distance). Folding these fields into `list_businesses` would remove it.
+- **Compact businesses page, with controls in the table header.** The page header is one line: title, count and Possible duplicates. The table card starts with a slim statistics strip (four figures, a sparkline, Clear filters and Analysis). Analysis opens the breakdown charts in a side panel instead of pushing the table down. Search, sort and filters are in the column headers:
+  - Business: sort, a search box (name, phone, website, postcode or ABN) and a status and record-type menu.
+  - Industry and Address (state): filter menus that show the chosen value beside the column name, with ✕ to clear it.
+  - The header stays when nothing matches, so the search can still be changed.
+  - At 1860 × 964 the table now has 736 px (12 rows) instead of 457 px (7 rows); at 1366 × 768, 540 px (8 rows) instead of 261 px (3 rows).
+  - The pieces are reusable: `PageHeader compact`, `ListStatistics variant="strip"` (`StatStrip`, `AnalysisSheet`), `SortableHead extra`, and `HeaderSearch`, `ColumnFilter` and `ClearListFilters` in `table-header-controls.tsx`.
+- **No synthetic badges.** At the owner's request, the "Synthetic" badge is gone from every page (about 50 places), along with the dashboard's "Simulation: includes synthetic records" badge and the expenses "Simulated" badges. The `is_synthetic` flag, the Real/Synthetic record-type filters and the Simulation indicator in the top bar remain. This relaxes the per-record labelling in specification §39: synthetic records are still flagged in the database and still filterable, but no longer marked row by row.
+  - Not changed:
+    - the "SYNTHETIC TEST DATA" note on the customer-facing agreement page (`/agree/[token]`);
+    - the note that a synthetic ABN is not registered;
+    - "[Synthetic]" / "[Synthetic review]" at the start of simulated email subjects and review text, which the simulation writes into the content itself.
+- **Businesses: statistics card, clickable rows, numbered pages, card view and relationship stage.**
+  - **Overview card.** The title, the actions (Clear filters, Analysis, Table/Cards, Possible duplicates) and the statistics share one card above the list, with a soft brand glow (`bg-hero-glow`). It has five tiles, each with a small picture (`src/components/businesses/business-overview.tsx`):
+    - businesses, with a 30-day first-seen trend;
+    - average rating, with stars and a histogram of rating bands;
+    - reviews on record, with a meter of businesses that have a rating;
+    - contact details, with phone and website meters;
+    - where they are, with the top three states (wide screens only).
+  - The tiles read the same cached statistics as the Analysis panel (`ListAnalysis`), so the page makes one statistics call. On windows under 800 px tall the pictures are hidden, which gives that height to the table.
+  - Clicking anywhere on a row (or card) opens the record in the detail drawer and rings the row while it is selected. It stays marked after the drawer closes. Links, buttons and the rating popover keep their own behaviour, and Ctrl/⌘-click opens a new tab. `SelectableRow`, `SelectableCard` and `SelectionScope` are in `src/components/common/selectable.tsx`.
+  - Paging has round page buttons (first, last and those around the current page), Previous and Next, and a Rows per page choice of 25, 50, 100 or 200 (`PageNumberPager`; `page` and `size` in the URL). Changing the size keeps the first visible row on screen.
+  - Table or Cards (`view=cards`). The card view has its own toolbar (search, status, industry, state, order), since it has no column headers.
+  - A Stage column and badge show how far the relationship has come: Not contacted, Email sent, Replied, Agreement signed, Documents verified, Reported to Google, Processing reviews, Invoiced, Payment received, Client. Each badge has a 9-step meter and a description. The stage comes from records only (`private.business_stage`).
+  - Migration `20261212000200_business_list_pages.sql` adds `list_businesses_page`: numbered pages, the size of your choice, and every column (street, ABN, source, contacts, retrieved reviews, stage) in one call instead of two. It also adds the indexes the stage needs.
+    - **Applied to the hosted development project on 2026-12-12** (recorded in `supabase_migrations.schema_migrations`), with the owner's approval. The businesses there by stage: 1,661 not contacted, 97 emailed, 76 replied, 6 processing reviews, 3 invoiced, 17 clients.
+    - A database without the migration still works: the page falls back to the keyset list plus the second read, with Previous/Next only and "Not available" for the stage. The fallback stops asking for the missing call for 5 minutes after it is refused.
+- **Businesses table: rating sort, presence filters, low-rating highlight, address under the name, column and density choices.**
+  - **Opening the drawer.** Clicking anywhere on a row selects it (the ring). Only the business cell opens the detail drawer: the avatar, name or address. In the Cards view, that is the card's top area. The `data-open-record` marker sets this (`selectable.tsx`).
+  - **Columns:** Business (with the address beneath the name), Stage, Rating, Reviews, Enrichment, Industry, Phones, Website, Emails. The Address and Website state columns are gone, and the state filter moved to the Business column's menu. Rating and Reviews moved next to Stage, so low ratings sit beside the name.
+  - **Rating:** the column sorts (lowest first, businesses without a rating last either way). Its filter offers Low (below 3.5), 3.5 to 3.9, 4.0 to 4.4, 4.5 and above, or No rating. With review access it also offers "Has 1–2★ reviews" or none.
+  - **Presence filters:** Emails (has an email or none; needs contacts access) and Website (has one or none, plus the website check: site active, site inactive for any reason, domain not found, or not checked).
+  - **Website checks.** Under each website address, two small round badges show whether the domain exists and whether the site responds (tick, cross or dash, plus a short label such as "Site active"). A tooltip gives the detail and when it was checked. Results live in `public.website_checks`, kept in step with each business's domain by a trigger.
+    - Sites are never visited in simulation mode. Synthetic records get a stand-in result worked out from the domain (about 80% active, 14% inactive with HTTP 503, 8% domain not found) that says it is simulated. Real records show "Not checked" until live checks are approved.
+    - The Enrichment column's website item shows partial when the site is inactive or the domain is not found.
+  - **Stage filter** in the Stage column (and the card toolbar): each stage under its phase (Prospect, Outreach, Onboarding, Disputing reviews, Billing, Client) with a colour dot and how many businesses are at it under the other filters. The counts come from the statistics call the page already makes; choosing a stage adds one more call, in parallel.
+  - **Stage badges** are coloured by phase, show "n/9", a meter in phase colours (hidden for Not contacted) and, on hover or focus, the whole path with the steps done, the current step and those ahead. The overview's fifth tile is now **Pipeline**: businesses contacted, their share, clients, and one bar split by phase with a labelled count for each. The Analysis panel adds a "By stage" chart.
+  - **Low ratings stand out.** A business rated below 3.5 has a warning stripe and tint on its row (an orange bar on its card), a "Low rating" label beside the name and "Below 3.5" under the stars. The label carries the meaning, not only the colour. The Reviews column adds "N low-rated (1–2★)" from the retrieved reviews.
+  - **Styling:**
+    - column headers with icons and small capitals;
+    - avatars coloured from the name;
+    - icons beside phones, websites and emails.
+  - **Columns menu** in the footer: hide or show any column but Business, choose Comfortable or Compact rows (compact hides second lines), or reset to the default. The choice is kept per person in a cookie (`riq.table.businesses`), so the server renders it with no flash (`TablePreferences`, `src/lib/table-preferences.ts`).
+  - **Migration `20261212000400_business_list_filters.sql`:**
+    - `list_businesses_page` version 2 (the rating sort, the filters, and 1–2★ and flagged counts per row);
+    - `get_list_statistics` takes the same filters for businesses, so the overview figures match the table;
+    - `public.website_checks` with its trigger and backfill (`private.refresh_website_check`), plus `by_stage`, `site_active`, `site_inactive` and `site_unchecked` in the businesses statistics;
+    - helpers `private.business_rating`, `private.check_business_filters` (unknown values 22023; email and review filters need contacts or reviews access, 42501) and `private.business_extra_match` (including the site and stage filters).
+    - **Applied to the hosted development project on 2026-12-12** with the owner's approval and recorded. Website checks there: 1,208 active, 194 inactive, 114 domain not found (all synthetic, so all simulated).
+    - A database without it shows a notice above the list that the new sort and filters are not applied, instead of silently ignoring them.
+- **Every review from the rating.** Clicking a rating (businesses table and cards, business, opportunity and conversation pages) opens the listed rating with two tabs.
+  - **Reviews** lists every stored review still within its retention period (newest 1,000), newest first. It has:
+    - a search of the text and reviewer, with matches marked;
+    - chips that filter by star score, each showing how many reviews have that score (counted under the other filters, so a chip says what choosing it shows);
+    - "With text" and "Potential violations" toggles, and a sort (newest, oldest, lowest or highest rated).
+  - Each review shows the reviewer, stars, age, and its assessment (potential violation, confirmed by a person, or needs review). A review the latest retrieval did not return says so; it is never shown as removed. Long reviews open with "Read more", and the list shows 40 at a time.
+  - **Rating breakdown** keeps the bars and the arithmetic behind the average.
+  - Reviews are read with `fetchBusinessReviews` (`review_cache` under its `reviews.read` row-level security, with the current assessment) and cached for a minute. Owner replies are not stored by any provider adapter yet, so the popover has no replies filter.
+- **The business page's look across the app.**
+  - `PageHeader` is now a hero card with a soft brand glow, the page icon, title, description and actions. Its children sit inside the card: list pages put their headline figures there.
+  - `HeroTiles`/`HeroTile` (`src/components/common/hero-tiles.tsx`) are the businesses overview tiles made reusable. `ListStatistics` has a `hero` variant that draws its figures as these tiles; `ListAnalysis` (with a `size`) puts the Analysis panel in the header's actions. Opportunities, leads, inbox, email queue, review assessments, the verification queue, activity and audit logs use them.
+  - About 40 other pages had a row of `StatCard`s under the header; those rows now sit inside the hero. `StatCard` matches the hero tiles (small icon chip beside the label, larger figure, chart along the bottom) and turns translucent inside a hero.
+  - Table headers everywhere use small capitals (`TableHead`), with a stronger rule under the header row. `SectionHeading` has a brand accent bar. Loading skeletons match the new hero.
+  - Fixed: score notes on Potential Opportunities overflowed into the Expected value column.
+  - Server-paged lists (opportunities, leads, inbox, email queue, review assessments, the verification queue, audit logs) now sit in one `ListPanel` (`src/components/common/list-panel.tsx`), as on All Businesses: filters on top, then the table, then the pager, all in one card. `ListToolbar` is more compact (h-8 controls; active filters tinted brand).
+  - `NameAvatar` (`src/components/common/name-avatar.tsx`) gives each business a coloured initials chip on businesses, opportunities, leads and the inbox, where it carries an unread dot.
+  - Hero figures with a 30-day trend show the sparkline beside the figure, so every tile in a row keeps the same height.
+  - Fixed: squeezed columns on Leads and Review Assessments, and email addresses that wrapped over two or three lines in the inbox and email queue (now one line with the full address on hover). On Leads, below 2xl the case counts move under Expected value to leave room for owner and next action.
+  - Checked at 1440 px in light and dark: no table wider than its panel except All Businesses, which scrolls by design. At 1280 px Leads, Review Assessments and the inbox scroll sideways inside their panel.
+  - **The rating opens a drawer.** Clicking a business's rating (the Rating column on All Businesses, and the business, opportunity and conversation pages) opens a side drawer titled with the business name. It holds what the popover held: the reviews with the star-score filter and counts, search and sort, and the rating breakdown tab.
+  - **One slim hero on every page.** `PageHeader` now uses the All Businesses sizes everywhere (small icon chip, 18 px title, description held to two lines with the full text on hover). The app's gutters and spacing between blocks match All Businesses too.
+  - **Lists fill the window.** `FillPage` plus `ListPanel fill` make opportunities, leads, inbox, email queue, review assessments, the verification queue and audit logs fit the window on large screens as All Businesses does: the table scrolls inside its card under a pinned header row and the pager stays in view. Views of those pages without a list (unmatched email, recent retrievals) scroll as ordinary pages (`FillPage when`).
+  - **Every other table matches All Businesses.** `DataTable`, behind about 45 pages (invoices, agreements, negotiations, campaigns, cases, payments, clients, admin and analytics tables), now has: filters inside the column headings with counts (a facet goes to the column with its key, or `column`), shown in the toolbar too while active; an initials chip in business, client and customer columns (`avatar`); a tinted toolbar with the search turning brand when used; and the round page-number pager of All Businesses.
+- **Pages load their parts together.**
+  - List statistics start loading at the same time as the list. Before, they started only after the list had loaded. `preloadListStatistics` covers businesses, opportunities, leads, inbox, email queue, review assessments, the verification queue, activity and audit logs.
+  - Names for activity, audit logs, opportunities and leads come from one parallel read of the people you can see (`fetchStaffNames`), not a read that waits for the list.
+  - The signed-in person's context (`get_my_context`) is kept in memory for a minute. It is cleared when memberships change.
+  - Measured from this machine (about 170 ms to Sydney per round trip): the businesses page went from four waves of database calls to one. The list and its statistics now run side by side, about 0.55 s each.
+- **Slow queries (migration `20261212000500_query_performance.sql`).** Measured on the hosted project with `EXPLAIN ANALYZE`:
+  - five indexes: the verification queue, a covering index for dashboard trends, the current-review check, activity statistics, and open outbox rows;
+  - the assessments, activity and audit statistics make one pass with `GROUPING SETS` instead of 8–11 scans of spilled copies (assessments about 0.7 s to 0.3 s warm, and far less cold);
+  - `get_dashboard_trends` reads the window's assessments once.
+
+  Output is unchanged; the migration notes how that was checked. It keeps the businesses statistics from `20261212000400` and runs after it: it was first written as `…0300`, which would have undone the business filters on the hosted project.
+  - **Applied to the hosted development project on 2026-12-12** with the owner's approval, and recorded in `supabase_migrations.schema_migrations`. The five indexes exist, and `get_list_statistics` uses the one-pass form while keeping the business filters and stages.
+  - Through the app afterwards, the pages that use these functions load with no errors. The dashboard took 10 s on an earlier first visit and now takes about 2.2 s (1.2 s on a repeat). Review assessments, the verification queue and activity take 1.1–1.4 s on a repeat visit. These times include the round trips to Sydney and the browser's rendering.
+
+
+### Not yet verified
+- `pnpm test`, `pnpm test:db` and `pnpm test:e2e` were not run for this work (the owner deferred testing). Component tests next to restyled components may need their queries updated. `tests/db/security-posture.test.ts` and `tests/db/read-models-discovery.test.ts` pass with the new migrations (the latter now covers numbered pages, the rating sort, the new filters and the website checks). `pnpm test:db` passed in full (263 tests) before the UI changes.
+- Checked on a production build against the hosted project: all 58 list and settings pages return 200 with no console errors; the stage filter, the site filters and both tooltips work; screenshots in light and dark.
+- Load testing at millions of rows on Supabase. The indexes and capped counts are designed for it; only the seed data volume has been measured.
+
+### Known limitations and decisions
+- `DataTable` lists are bounded work queues (200–500 rows); their "All" views show the most recent rows only. Move a list to server paging (`ListToolbar` + `Pager`) if it must browse beyond that.
+- Totals beyond the cap read "10,000+" rather than an exact figure, by design. List statistics are exact up to 100,000 rows (50,000 for assessments, activity and audit), and above that they describe the newest rows and say so.
+- Activity and audit filters on a rare record type or actor can scan many rows to fill a page. Add a composite index if that proves slow at volume.
+- The breadcrumbs follow the URL, so while a drawer is open they name the record rather than the list underneath.
 
 ## Next
 

@@ -122,11 +122,13 @@ pg_cron accepts only cron expressions and `'[1-59] seconds'`; anything else (for
 
 To rotate the worker secret: set the new value in Vercel, redeploy, then update the Vault secret (`select vault.update_secret(id, '<new>') from vault.secrets where name = 'riq_worker_secret'`). Requests between the two steps fail with 401 and are retried on the next tick.
 
-### 4.4 First administrator and organisation
+### 4.4 First administrator and the company
 
-1. With production values in a local `.env.local` (never committed; the script reads only that file), run `pnpm staff:create --email <owner email> --name "<name>"`. The one-time password is printed once.
-2. The owner signs in, sets up MFA, and creates the organisation on the onboarding page. They become its owner. Kill switches start **paused** and the execution mode is `simulation`.
-3. Add staff from **Administration → Staff**.
+The app serves one company; there is no organisation to choose or switch in the interface. (Every row still carries the company's id, because row security, audit and the safety gates are built on it.)
+
+1. With production values in a local `.env.local` (never committed; the script reads only that file), run `pnpm staff:create --email <owner email> --name "<name>" --company "<company name>"`. This creates the owner account and the company, once; the script refuses `--company` when a company already exists. The one-time password is printed once. Kill switches start **paused** and the execution mode is `simulation`.
+2. The owner signs in and sets up MFA.
+3. Add staff with `pnpm staff:create` (without `--company`), then give them a role under **Administration → Staff**. Until then they see "Your access isn't set up yet".
 
 ### 4.5 Verification after deploy
 

@@ -389,7 +389,7 @@ export function ProviderForm({
           <CardTitle>Provider</CardTitle>
           <CardDescription>
             Simulated providers generate labelled synthetic data and never make network calls. HTTP providers stay
-            simulated until live mode is approved for this organisation and deployment.
+            simulated until live mode is approved and enabled for the deployment.
           </CardDescription>
         </CardHeader>
         <CardContent>

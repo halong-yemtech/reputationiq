@@ -27,15 +27,7 @@ import {
   reopenOpportunity,
   requestOpportunityRescore,
 } from "@/server/actions/opportunities";
-
-export const DISQUALIFICATION_LABELS: Record<(typeof DISQUALIFICATION_CODES)[number], string> = {
-  not_a_fit: "Not a fit for the service",
-  no_legitimate_cases: "No legitimate cases",
-  compliance: "Compliance concern",
-  duplicate: "Duplicate record",
-  business_closed: "Business closed",
-  other: "Other",
-};
+import { DISQUALIFICATION_LABELS } from "./labels";
 
 const disqualifyFormSchema = z.object({
   code: z.enum(DISQUALIFICATION_CODES, "Choose a reason."),

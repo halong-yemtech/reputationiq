@@ -1,14 +1,33 @@
+import {
+  BuildingIcon,
+  CircleXIcon,
+  ClockIcon,
+  CoinsIcon,
+  DatabaseIcon,
+  LightbulbIcon,
+  MailIcon,
+  PercentIcon,
+  RadarIcon,
+  TableIcon,
+  TargetIcon,
+  TrendingDownIcon,
+  TrophyIcon,
+  WalletIcon,
+} from "lucide-react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { EstimateNotice, StatGrid, StatTile } from "@/components/analytics/common";
 import { HistogramChart } from "@/components/analytics/charts";
+import { EstimateNotice } from "@/components/analytics/common";
 import { AccessDenied } from "@/components/common/access-denied";
+import { ChartCard } from "@/components/common/charts";
 import { DateTime } from "@/components/common/date-time";
+import { BackLink, DetailGrid, DetailItem, SectionCard } from "@/components/common/detail";
 import { LiveRefresh } from "@/components/common/live-refresh";
 import { PageHeader } from "@/components/common/page-header";
+import { StatCard, StatCardGrid } from "@/components/common/stat-card";
 import { humanise, StatusBadge, toneForStatus } from "@/components/common/status-badge";
-import { SyntheticBadge } from "@/components/common/synthetic-badge";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Spinner } from "@/components/ui/spinner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { pct, SCENARIO_LABELS } from "@/lib/analytics/labels";
 import { fetchForecastRun } from "@/lib/data/queries";
@@ -48,6 +67,8 @@ const RATE_LABELS: Record<(typeof RATE_KEYS)[number], string> = {
   payment: "Payment",
 };
 
+const cents = (v: number) => formatAudCents(Math.round(v));
+
 export default async function ForecastRunPage(props: PageProps<"/analytics/monte-carlo/[runId]">) {
   const session = await requireOrganisation();
   const org = session.active;
@@ -60,30 +81,45 @@ export default async function ForecastRunPage(props: PageProps<"/analytics/monte
   const results = run.status === "completed" ? forecastResultSchema.safeParse(run.results) : null;
   const res = results?.success ? results.data : null;
   const fmt = (o: (typeof OUTPUTS)[number], v: number) =>
-    o.money ? formatAudCents(Math.round(v)) : o.key === "workload_minutes" ? (v / 60).toLocaleString("en-AU", { maximumFractionDigits: 0 }) : Math.round(v).toLocaleString("en-AU");
+    o.money ? cents(v) : o.key === "workload_minutes" ? (v / 60).toLocaleString("en-AU", { maximumFractionDigits: 0 }) : Math.round(v).toLocaleString("en-AU");
+  const inProgress = run.status === "queued" || run.status === "running";
+  const binTotal = res ? res.outputs.contribution_cents.histogram.reduce((sum, b) => sum + b.count, 0) || 1 : 1;
 
   return (
     <>
-      <LiveRefresh organisationId={org.organisation_id} entityTypes={["forecast_run"]} active={run.status === "queued" || run.status === "running"} intervalMs={3_000} />
-      <PageHeader title={run.name} description={`${SCENARIO_LABELS[run.scenario]}, ${run.iterations.toLocaleString("en-AU")} iterations, seed ${run.seed}, model ${run.model_version}.`} />
-      <div className="flex flex-wrap items-center gap-2 text-sm text-foreground-light">
-        <StatusBadge tone={toneForStatus(run.status)}>{humanise(run.status)}</StatusBadge>
-        <SyntheticBadge synthetic={run.is_synthetic} />
-        <span>
-          Requested <DateTime value={run.created_at} />
-        </span>
-        {run.completed_at ? (
-          <span>
-            · Finished <DateTime value={run.completed_at} />
-          </span>
-        ) : null}
-      </div>
+      <LiveRefresh organisationId={org.organisation_id} entityTypes={["forecast_run"]} active={inProgress} intervalMs={3_000} />
+      <BackLink href="/analytics/monte-carlo">Back to Monte Carlo Simulation</BackLink>
+      <PageHeader
+        title={run.name}
+        description={`${SCENARIO_LABELS[run.scenario]}, ${run.iterations.toLocaleString("en-AU")} iterations, seed ${run.seed}, model ${run.model_version}.`}
+        meta={
+          <>
+            <StatusBadge tone={toneForStatus(run.status)}>{humanise(run.status)}</StatusBadge>
+            <span className="text-xs text-foreground-lighter">
+              Requested <DateTime value={run.created_at} />
+            </span>
+            {run.completed_at ? (
+              <span className="text-xs text-foreground-lighter">
+                · Finished <DateTime value={run.completed_at} />
+              </span>
+            ) : null}
+          </>
+        }
+      />
       {run.status === "failed" ? (
-        <p role="alert" className="text-sm text-destructive">
-          The forecast failed: {run.error ?? "unknown error"}.
-        </p>
+        <Alert variant="destructive">
+          <CircleXIcon />
+          <AlertTitle>The forecast failed</AlertTitle>
+          <AlertDescription>{run.error ?? "Unknown error"}.</AlertDescription>
+        </Alert>
       ) : null}
-      {run.status === "queued" || run.status === "running" ? <p className="text-sm text-foreground-light">The simulation is running. This page updates when it finishes.</p> : null}
+      {inProgress ? (
+        <Alert>
+          <Spinner className="text-info" />
+          <AlertTitle>The simulation is {run.status === "queued" ? "queued" : "running"}</AlertTitle>
+          <AlertDescription>This page updates when it finishes.</AlertDescription>
+        </Alert>
+      ) : null}
 
       {res ? (
         <>
@@ -91,151 +127,174 @@ export default async function ForecastRunPage(props: PageProps<"/analytics/monte
             Ranges show the 10th to 90th percentile of {res.iterations.toLocaleString("en-AU")} simulated outcomes: in this model, eight in ten
             outcomes fall inside. They assume the future behaves like the measured past and that the inputs below hold.
           </EstimateNotice>
-          <StatGrid>
-            <StatTile
+          <StatCardGrid>
+            <StatCard
               label="Contribution (median)"
-              value={formatAudCents(Math.round(res.outputs.contribution_cents.p50))}
-              detail={`P10 ${formatAudCents(Math.round(res.outputs.contribution_cents.p10))} · P90 ${formatAudCents(Math.round(res.outputs.contribution_cents.p90))}`}
+              value={cents(res.outputs.contribution_cents.p50)}
+              icon={WalletIcon}
+              tone="brand"
+              hint={`P10 ${cents(res.outputs.contribution_cents.p10)} · P90 ${cents(res.outputs.contribution_cents.p90)}`}
             />
-            <StatTile label="Probability of a loss" value={pct(res.probability_of_loss)} detail="Contribution below zero" />
+            <StatCard
+              label="Probability of a loss"
+              value={pct(res.probability_of_loss)}
+              icon={TrendingDownIcon}
+              tone={res.probability_of_loss > 0 ? "warning" : "default"}
+              hint="Contribution below zero"
+            />
             {res.probability_of_target !== null && inputs.success && inputs.data.target_contribution_cents !== null ? (
-              <StatTile
+              <StatCard
                 label="Probability of reaching the target"
                 value={pct(res.probability_of_target)}
-                detail={`Target ${formatAudCents(inputs.data.target_contribution_cents)}`}
+                icon={TargetIcon}
+                tone="info"
+                hint={`Target ${formatAudCents(inputs.data.target_contribution_cents)}`}
               />
             ) : null}
-            <StatTile
+            <StatCard
               label="Verified removals (median)"
               value={Math.round(res.outputs.verified_successes.p50).toLocaleString("en-AU")}
-              detail={`P10 ${Math.round(res.outputs.verified_successes.p10)} · P90 ${Math.round(res.outputs.verified_successes.p90)}`}
+              icon={TrophyIcon}
+              hint={`P10 ${Math.round(res.outputs.verified_successes.p10)} · P90 ${Math.round(res.outputs.verified_successes.p90)}`}
             />
-          </StatGrid>
-          <Card>
-            <CardHeader>
-              <CardTitle>Distribution of contribution</CardTitle>
-              <CardDescription>Collected revenue minus costs and staff time, per simulated outcome.</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <HistogramChart
-                bins={res.outputs.contribution_cents.histogram}
-                format="aud_cents"
-                caption="Share of iterations by contribution (AUD)"
-                reference={res.outputs.contribution_cents.min < 0 && res.outputs.contribution_cents.max > 0 ? { value: 0, label: "Break-even" } : undefined}
-              />
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader>
-              <CardTitle>All outputs</CardTitle>
-              <CardDescription>MCSE is the Monte Carlo standard error of the mean: simulation noise, not forecast uncertainty.</CardDescription>
-            </CardHeader>
-            <CardContent>
+          </StatCardGrid>
+          <ChartCard
+            title="Distribution of contribution"
+            description="Collected revenue minus costs and staff time, per simulated outcome: share of iterations by contribution (AUD)."
+            table={
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Output</TableHead>
-                    <TableHead className="text-right">P10</TableHead>
-                    <TableHead className="text-right">Median</TableHead>
-                    <TableHead className="text-right">P90</TableHead>
-                    <TableHead className="text-right">Mean</TableHead>
-                    <TableHead className="text-right">MCSE</TableHead>
+                    <TableHead>Contribution from</TableHead>
+                    <TableHead>To</TableHead>
+                    <TableHead className="text-right">Iterations</TableHead>
+                    <TableHead className="text-right">Share</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {OUTPUTS.map((o) => {
-                    const d = res.outputs[o.key];
-                    return (
-                      <TableRow key={o.key}>
-                        <TableCell>{o.label}</TableCell>
-                        <TableCell className="text-right tabular-nums">{fmt(o, d.p10)}</TableCell>
-                        <TableCell className="text-right tabular-nums">{fmt(o, d.p50)}</TableCell>
-                        <TableCell className="text-right tabular-nums">{fmt(o, d.p90)}</TableCell>
-                        <TableCell className="text-right tabular-nums">{fmt(o, d.mean)}</TableCell>
-                        <TableCell className="text-right tabular-nums text-foreground-light">{fmt(o, d.mcse)}</TableCell>
-                      </TableRow>
-                    );
-                  })}
+                  {res.outputs.contribution_cents.histogram.map((b) => (
+                    <TableRow key={b.from}>
+                      <TableCell className="tabular-nums">{cents(b.from)}</TableCell>
+                      <TableCell className="tabular-nums">{cents(b.to)}</TableCell>
+                      <TableCell className="text-right tabular-nums">{b.count.toLocaleString("en-AU")}</TableCell>
+                      <TableCell className="text-right tabular-nums">{pct(b.count / binTotal)}</TableCell>
+                    </TableRow>
+                  ))}
                 </TableBody>
               </Table>
-            </CardContent>
-          </Card>
-        </>
-      ) : null}
-
-      {inputs.success ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Inputs snapshot</CardTitle>
-            <CardDescription>
-              Taken from measured data when the forecast was requested. Rates are Beta posteriors (mean and 95% credible interval, with the
-              number of resolved units behind each).
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
+            }
+          >
+            <HistogramChart
+              bins={res.outputs.contribution_cents.histogram}
+              format="aud_cents"
+              reference={res.outputs.contribution_cents.min < 0 && res.outputs.contribution_cents.max > 0 ? { value: 0, label: "Break-even" } : undefined}
+            />
+          </ChartCard>
+          <SectionCard
+            title="All outputs"
+            icon={TableIcon}
+            description="MCSE is the Monte Carlo standard error of the mean: simulation noise, not forecast uncertainty."
+          >
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Stage rate</TableHead>
-                  <TableHead>Mean (95% interval)</TableHead>
-                  <TableHead className="text-right">Units</TableHead>
+                  <TableHead>Output</TableHead>
+                  <TableHead className="text-right">P10</TableHead>
+                  <TableHead className="text-right">Median</TableHead>
+                  <TableHead className="text-right">P90</TableHead>
+                  <TableHead className="text-right">Mean</TableHead>
+                  <TableHead className="text-right">MCSE</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {RATE_KEYS.map((k) => {
-                  const b = summariseBeta(inputs.data.rates[k]);
+                {OUTPUTS.map((o) => {
+                  const d = res.outputs[o.key];
                   return (
-                    <TableRow key={k}>
-                      <TableCell>{RATE_LABELS[k]}</TableCell>
-                      <TableCell className="tabular-nums">
-                        {pct(b.mean)} ({pct(b.interval.low)}–{pct(b.interval.high)})
-                      </TableCell>
-                      <TableCell className="text-right tabular-nums">{inputs.data.rates[k].n === 0 ? "Prior only" : inputs.data.rates[k].n}</TableCell>
+                    <TableRow key={o.key}>
+                      <TableCell className="font-medium text-foreground">{o.label}</TableCell>
+                      <TableCell className="text-right tabular-nums">{fmt(o, d.p10)}</TableCell>
+                      <TableCell className="text-right font-medium text-foreground tabular-nums">{fmt(o, d.p50)}</TableCell>
+                      <TableCell className="text-right tabular-nums">{fmt(o, d.p90)}</TableCell>
+                      <TableCell className="text-right tabular-nums">{fmt(o, d.mean)}</TableCell>
+                      <TableCell className="text-right text-foreground-light tabular-nums">{fmt(o, d.mcse)}</TableCell>
                     </TableRow>
                   );
                 })}
               </TableBody>
             </Table>
-            <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-3">
-              <div>
-                <dt className="text-foreground-lighter">Businesses to discover</dt>
-                <dd>{inputs.data.discovered.toLocaleString("en-AU")}</dd>
-              </div>
-              <div>
-                <dt className="text-foreground-lighter">Emails per contacted prospect</dt>
-                <dd>{inputs.data.messages_per_prospect.toFixed(2)}</dd>
-              </div>
-              <div>
-                <dt className="text-foreground-lighter">Prices sampled from</dt>
-                <dd>{inputs.data.unit_prices_cents.length} agreed review prices</dd>
-              </div>
-              <div>
-                <dt className="text-foreground-lighter">Discovery cost per business</dt>
-                <dd>{formatAudMicros(Math.round(inputs.data.costs_micros.discovery_per_business))}</dd>
-              </div>
-              <div>
-                <dt className="text-foreground-lighter">Cost per email</dt>
-                <dd>{formatAudMicros(Math.round(inputs.data.costs_micros.email))}</dd>
-              </div>
-              <div>
-                <dt className="text-foreground-lighter">Staff time per case</dt>
-                <dd>
-                  {inputs.data.labour.minutes_per_case} min at {formatAudCents(inputs.data.labour.rate_cents_per_hour)}/h
-                </dd>
-              </div>
-            </dl>
-            {inputs.data.assumptions.length > 0 ? (
-              <div className="space-y-1">
-                <h3 className="text-sm font-medium text-foreground">Assumptions</h3>
-                <ul className="list-disc space-y-0.5 pl-5 text-sm text-foreground-light">
-                  {inputs.data.assumptions.map((a) => (
-                    <li key={a}>{a}</li>
-                  ))}
-                </ul>
-              </div>
-            ) : null}
-          </CardContent>
-        </Card>
+          </SectionCard>
+        </>
+      ) : null}
+
+      {inputs.success ? (
+        <SectionCard
+          title="Inputs snapshot"
+          icon={DatabaseIcon}
+          description="Taken from measured data when the forecast was requested. Rates are Beta posteriors (mean and 95% credible interval, with the number of resolved units behind each)."
+          contentClassName="space-y-5"
+        >
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Stage rate</TableHead>
+                <TableHead>Mean (95% interval)</TableHead>
+                <TableHead className="text-right">Units</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {RATE_KEYS.map((k) => {
+                const b = summariseBeta(inputs.data.rates[k]);
+                return (
+                  <TableRow key={k}>
+                    <TableCell>{RATE_LABELS[k]}</TableCell>
+                    <TableCell className="tabular-nums">
+                      {pct(b.mean)} ({pct(b.interval.low)}–{pct(b.interval.high)})
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {inputs.data.rates[k].n === 0 ? <StatusBadge tone="warning">Prior only</StatusBadge> : inputs.data.rates[k].n}
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+          <DetailGrid>
+            <DetailItem label="Businesses to discover" icon={RadarIcon}>
+              {inputs.data.discovered.toLocaleString("en-AU")}
+            </DetailItem>
+            <DetailItem label="Emails per contacted prospect" icon={MailIcon}>
+              {inputs.data.messages_per_prospect.toFixed(2)}
+            </DetailItem>
+            <DetailItem label="Prices sampled from" icon={PercentIcon}>
+              {inputs.data.unit_prices_cents.length} agreed review prices
+            </DetailItem>
+            <DetailItem label="Discovery cost per business" icon={BuildingIcon}>
+              {formatAudMicros(Math.round(inputs.data.costs_micros.discovery_per_business))}
+            </DetailItem>
+            <DetailItem label="Cost per email" icon={CoinsIcon}>
+              {formatAudMicros(Math.round(inputs.data.costs_micros.email))}
+            </DetailItem>
+            <DetailItem label="Staff time per case" icon={ClockIcon}>
+              {inputs.data.labour.minutes_per_case} min at {formatAudCents(inputs.data.labour.rate_cents_per_hour)}/h
+            </DetailItem>
+          </DetailGrid>
+          {inputs.data.assumptions.length > 0 ? (
+            <div className="space-y-2 border-t pt-4">
+              <h3 className="flex items-center gap-2 text-sm font-medium text-foreground">
+                <LightbulbIcon className="size-4 text-foreground-lighter" aria-hidden />
+                Assumptions
+              </h3>
+              <ul className="space-y-2 text-sm text-foreground-light">
+                {inputs.data.assumptions.map((a) => (
+                  <li key={a} className="flex items-start gap-2">
+                    <span className="mt-2 size-1.5 shrink-0 rounded-full bg-foreground-lighter" aria-hidden />
+                    {a}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+        </SectionCard>
       ) : null}
     </>
   );

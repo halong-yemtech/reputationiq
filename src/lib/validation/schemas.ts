@@ -2,6 +2,7 @@ import { z } from "zod";
 import { ROLE_KEYS } from "@/lib/auth/permissions";
 import { AUTOMATION_CONTROL_KEYS } from "@/lib/jobs/types";
 import { INDUSTRY_KEYS, STATE_CODES } from "@/lib/discovery/reference";
+import { ACTOR_TYPES } from "@/lib/events/envelope";
 import { CLASSIFICATIONS } from "@/lib/intelligence/classification";
 import { scoringConfigSchema } from "@/lib/intelligence/scoring";
 import { audToCents, audToMicros } from "@/lib/money";
@@ -27,10 +28,6 @@ export const signInSchema = z.object({
   email: z.email("Enter a valid email address.").trim().toLowerCase(),
   password: z.string().min(1, "Enter your password."),
   next: z.string().optional(),
-});
-
-export const createOrganisationSchema = z.object({
-  name: z.string().trim().min(2, "At least 2 characters.").max(200, "At most 200 characters."),
 });
 
 export const setAutomationControlSchema = z
@@ -240,9 +237,41 @@ export const requestBusinessRefreshSchema = z.object({
 });
 
 export const BUSINESS_STATUSES = ["active", "merged", "archived", "all"] as const;
+/** List order direction from the URL; anything else means the list's default. */
+export const sortDirSchema = z.enum(["asc", "desc"]).optional().catch(undefined);
+
+const filterKey = z.string().max(60).regex(/^[a-z][a-z0-9_]*$/).optional().catch(undefined);
+
+/** Live activity: the event type's domain, the record type and who acted. */
+export const activityFiltersSchema = z.object({
+  domain: filterKey,
+  entity_type: filterKey,
+  actor_type: z.enum(ACTOR_TYPES).optional().catch(undefined),
+  dir: sortDirSchema,
+});
+
+/** Audit logs: the exact action, the record type and who acted. */
+export const auditFiltersSchema = z.object({
+  action: z.string().max(120).regex(/^[a-z][a-z0-9_.:-]*$/).optional().catch(undefined),
+  entity_type: filterKey,
+  actor_type: z.enum(ACTOR_TYPES).optional().catch(undefined),
+  dir: sortDirSchema,
+});
+
 export const businessFiltersSchema = z.object({
   q: z.string().trim().max(120).optional().catch(undefined),
+  sort: z.enum(["created", "name", "first_seen", "rating"]).optional().catch(undefined),
+  dir: sortDirSchema,
   status: z.enum(BUSINESS_STATUSES).optional().catch(undefined),
+  rating: z.enum(["none", "low", "mid", "good", "top"]).optional().catch(undefined),
+  negative: z.enum(["yes", "no"]).optional().catch(undefined),
+  email: z.enum(["yes", "no"]).optional().catch(undefined),
+  website: z.enum(["yes", "no"]).optional().catch(undefined),
+  site: z.enum(["active", "inactive", "not_found", "unknown", "none"]).optional().catch(undefined),
+  stage: z
+    .enum(["none", "contacted", "replied", "agreed", "documents", "submitted", "processing", "invoiced", "paid", "client"])
+    .optional()
+    .catch(undefined),
   synthetic: z.enum(["all", "synthetic", "real"]).optional().catch(undefined),
   state: z.string().regex(/^[A-Z]{2,3}$/).optional().catch(undefined),
   industry_key: z.string().regex(/^[a-z_]+$/).optional().catch(undefined),
@@ -509,6 +538,7 @@ export const assessmentFiltersSchema = z.object({
   eligibility: z.enum(["potentially_eligible", "needs_review", "not_eligible"]).optional().catch(undefined),
   verification: z.enum(["all", "unverified", "confirmed", "corrected"]).optional().catch(undefined),
   synthetic: z.enum(["all", "synthetic", "real"]).optional().catch(undefined),
+  dir: sortDirSchema,
   cursor: z.string().max(200).optional().catch(undefined),
 });
 

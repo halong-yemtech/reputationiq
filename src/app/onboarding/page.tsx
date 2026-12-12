@@ -1,25 +1,25 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { AuthShell } from "@/components/auth/auth-shell";
-import { CreateOrganisationForm } from "@/components/auth/create-organisation-form";
+import { SignOutButton } from "@/components/auth/sign-out-button";
 import { requireSession } from "@/server/auth/session";
 
-export const metadata: Metadata = { title: "Set up" };
+export const metadata: Metadata = { title: "Access pending" };
 
 export default async function OnboardingPage() {
   const session = await requireSession();
-  if (session.active) redirect("/automation");
+  if (session.active) redirect("/");
   return (
     <AuthShell
-      title="Create your organisation"
+      title="Your access isn't set up yet"
       description={
         <>
-          Signed in as {session.email}. You are not a member of any organisation yet. Create one, or ask an
-          administrator to add you to theirs.
+          You are signed in as {session.email}, but your account has not been given a role yet. Ask an owner or
+          administrator to add you under Administration → Staff, then sign in again.
         </>
       }
     >
-      <CreateOrganisationForm />
+      <SignOutButton />
     </AuthShell>
   );
 }

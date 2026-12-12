@@ -1,19 +1,35 @@
+import {
+  ArrowLeftRightIcon,
+  BanknoteIcon,
+  FileSpreadsheetIcon,
+  HandCoinsIcon,
+  LandmarkIcon,
+  PenLineIcon,
+  TriangleAlertIcon,
+  UploadIcon,
+} from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { AccessDenied } from "@/components/common/access-denied";
+import { DataTable, type DataRow } from "@/components/common/data-table";
 import { DateTime } from "@/components/common/date-time";
-import { PageHeader } from "@/components/common/page-header";
+import { SectionCard } from "@/components/common/detail";
+import { EmptyState } from "@/components/common/empty-state";
+import { PageHeader, SectionHeading } from "@/components/common/page-header";
+import { StatCard, StatCardGrid } from "@/components/common/stat-card";
 import { StatusBadge, humanise, toneForStatus } from "@/components/common/status-badge";
-import { SyntheticBadge } from "@/components/common/synthetic-badge";
+import { formatIsoDate } from "@/components/finance/format";
 import { ManualPaymentForm, StatementImportForm } from "@/components/finance/payments";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
 import { fetchBankImports, fetchBankTransactions, fetchOpenInvoiceChoices } from "@/lib/data/queries";
 import { formatAudCents } from "@/lib/money";
 import { createClient } from "@/lib/supabase/server";
 import { can, requireOrganisation } from "@/server/auth/session";
 
 export const metadata: Metadata = { title: "Bank Transfers" };
+
+const n = (v: number) => v.toLocaleString("en-AU");
 
 export default async function PaymentsPage() {
   const session = await requireOrganisation();
@@ -29,125 +45,211 @@ export default async function PaymentsPage() {
   ]);
   const needsDecision = transactions.filter((t) => t.status === "unmatched" || t.status === "exception").length;
 
+  // Totals over the lines shown (integer cents).
+  const credits = transactions.filter((t) => t.amount_cents > 0);
+  const received = credits.reduce((s, t) => s + t.amount_cents, 0);
+  const allocated = transactions.reduce((s, t) => s + t.allocated_cents, 0);
+  const statuses = [...new Set(transactions.map((t) => t.status))].sort();
+  const sources = [...new Set(transactions.map((t) => t.source))].sort();
+  const methods = [...new Set(transactions.map((t) => t.match_method).filter((m): m is string => Boolean(m)))].sort();
+  const importSources = [...new Set(imports.map((i) => i.source))].sort();
+
+  const rows: DataRow[] = transactions.map((t) => ({
+    id: t.id,
+    search: `${t.description ?? ""} ${t.reference ?? ""} ${t.payer_name ?? ""} ${t.evidence_reference ?? ""} ${t.transaction_date} ${humanise(t.status)} ${t.note ?? ""}`,
+    facets: { status: t.status, source: t.source, method: t.match_method, direction: t.amount_cents < 0 ? "debit" : "credit" },
+    sort: {
+      date: t.transaction_date,
+      description: t.description,
+      payer: t.payer_name,
+      amount: t.amount_cents,
+      allocated: t.allocated_cents,
+      status: t.status,
+      source: t.source,
+    },
+    export: { status: humanise(t.status), source: humanise(t.source) },
+    cells: {
+      date: (
+        <span className="inline-flex flex-wrap items-center gap-2 text-xs tabular-nums">
+          {formatIsoDate(t.transaction_date)}
+        </span>
+      ),
+      description: (
+        <div className="max-w-80 text-xs whitespace-normal">
+          {t.description ?? "—"}
+          {t.reference ? <div className="font-mono text-foreground-lighter">{t.reference}</div> : null}
+          {t.evidence_reference ? <div className="text-foreground-lighter">Evidence: {t.evidence_reference}</div> : null}
+        </div>
+      ),
+      payer: <span className="text-xs">{t.payer_name ?? "—"}</span>,
+      source: <span className="text-xs">{humanise(t.source)}</span>,
+      amount: <span className="tabular-nums">{formatAudCents(t.amount_cents)}</span>,
+      allocated: <span className="tabular-nums">{formatAudCents(t.allocated_cents)}</span>,
+      status: (
+        <div>
+          <StatusBadge tone={toneForStatus(t.status)}>{humanise(t.status)}</StatusBadge>
+          {t.match_method ? <div className="mt-0.5 text-xs text-foreground-lighter">{humanise(t.match_method)}</div> : null}
+        </div>
+      ),
+    },
+  }));
+
+  const importRows: DataRow[] = imports.map((i) => ({
+    id: i.id,
+    search: `${i.file_name ?? ""} ${humanise(i.source)}`,
+    facets: { source: i.source },
+    sort: { file: i.file_name ?? humanise(i.source), rows: i.row_count, new: i.imported_count, duplicates: i.duplicate_count, when: i.created_at },
+    cells: {
+      file: (
+        <span className="inline-flex items-center gap-2 text-xs">
+          <FileSpreadsheetIcon className="size-3.5 text-foreground-lighter" aria-hidden />
+          {i.file_name ?? humanise(i.source)}
+        </span>
+      ),
+      rows: <span className="tabular-nums">{n(i.row_count)}</span>,
+      new: <span className="tabular-nums">{n(i.imported_count)}</span>,
+      duplicates: <span className="tabular-nums">{n(i.duplicate_count)}</span>,
+      when: (
+        <span className="text-xs">
+          <DateTime value={i.created_at} />
+        </span>
+      ),
+    },
+  }));
+
   return (
     <>
       <PageHeader
         title="Bank Transfers"
         description="Payments arrive by bank transfer only. Import the bank statement and each line is matched by its invoice payment reference; anything uncertain goes to reconciliation for a person to decide. An email saying a payment was made is never treated as payment."
-      />
+        actions={
+          <Button variant="outline" asChild>
+            <Link href="/reconciliation">
+              <ArrowLeftRightIcon /> Reconciliation
+            </Link>
+          </Button>
+        }
+      >
+        <StatCardGrid>
+          <StatCard
+            label="Transactions"
+            value={n(transactions.length)}
+            icon={LandmarkIcon}
+            tone="brand"
+            hint={transactions.length >= 300 ? "Showing the latest 300" : "Imported or recorded"}
+          />
+          <StatCard label="Received" value={formatAudCents(received)} icon={BanknoteIcon} tone="info" hint={`${n(credits.length)} credit${credits.length === 1 ? "" : "s"} in these lines`} />
+          <StatCard label="Allocated to invoices" value={formatAudCents(allocated)} icon={HandCoinsIcon} hint="Refunds reduce this" />
+          <StatCard
+            label="Needs a decision"
+            value={n(needsDecision)}
+            icon={ArrowLeftRightIcon}
+            tone={needsDecision > 0 ? "warning" : "default"}
+            hint="Unmatched or exceptions"
+            href="/reconciliation"
+          />
+        </StatCardGrid>
+      </PageHeader>
       {needsDecision > 0 ? (
-        <p className="text-sm">
-          {needsDecision} transaction{needsDecision === 1 ? " needs" : "s need"} a decision in{" "}
-          <Link href="/reconciliation" className="text-brand-link hover:underline">
-            Reconciliation
-          </Link>
-          .
-        </p>
+        <Alert>
+          <TriangleAlertIcon />
+          <AlertTitle>
+            {n(needsDecision)} transaction{needsDecision === 1 ? " needs" : "s need"} a decision
+          </AlertTitle>
+          <AlertDescription>
+            Lines the system could not match with certainty wait in <Link href="/reconciliation">Reconciliation</Link> for a person to decide.
+          </AlertDescription>
+        </Alert>
       ) : null}
-      <div className="grid gap-4 lg:grid-cols-2">
-        {canImport ? (
-          <Card>
-            <CardHeader>
-              <CardTitle>Import a statement</CardTitle>
-              <CardDescription>Up to 2,000 transactions per file.</CardDescription>
-            </CardHeader>
-            <CardContent>
+
+
+      {canImport || canConfirm ? (
+        <div className="grid gap-4 lg:grid-cols-2">
+          {canImport ? (
+            <SectionCard title="Import a statement" icon={UploadIcon} description="Up to 2,000 transactions per file.">
               <StatementImportForm />
-            </CardContent>
-          </Card>
-        ) : null}
-        {canConfirm ? (
-          <Card>
-            <CardHeader>
-              <CardTitle>Record a payment seen on the statement</CardTitle>
-              <CardDescription>For a payment you can see in online banking before the statement is imported.</CardDescription>
-            </CardHeader>
-            <CardContent>
+            </SectionCard>
+          ) : null}
+          {canConfirm ? (
+            <SectionCard
+              title="Record a payment seen on the statement"
+              icon={PenLineIcon}
+              description="For a payment you can see in online banking before the statement is imported."
+            >
               <ManualPaymentForm choices={choices} />
-            </CardContent>
-          </Card>
-        ) : null}
-      </div>
-      <Card>
-        <CardHeader>
-          <CardTitle>Transactions</CardTitle>
-          <CardDescription>The latest 300 lines, newest first.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          {transactions.length === 0 ? (
-            <p className="p-4 text-sm text-foreground-light">No transactions imported yet.</p>
-          ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Date</TableHead>
-                  <TableHead>Description</TableHead>
-                  <TableHead>Payer</TableHead>
-                  <TableHead className="text-right">Amount</TableHead>
-                  <TableHead className="text-right">Allocated</TableHead>
-                  <TableHead>Status</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {transactions.map((t) => (
-                  <TableRow key={t.id}>
-                    <TableCell className="text-xs tabular-nums">
-                      {t.transaction_date} <SyntheticBadge synthetic={t.is_synthetic} />
-                    </TableCell>
-                    <TableCell className="max-w-80 text-xs whitespace-normal">
-                      {t.description ?? "—"}
-                      {t.reference ? <div className="font-mono text-foreground-lighter">{t.reference}</div> : null}
-                      {t.evidence_reference ? <div className="text-foreground-lighter">Evidence: {t.evidence_reference}</div> : null}
-                    </TableCell>
-                    <TableCell className="text-xs">{t.payer_name ?? "—"}</TableCell>
-                    <TableCell className="text-right tabular-nums">{formatAudCents(t.amount_cents)}</TableCell>
-                    <TableCell className="text-right tabular-nums">{formatAudCents(t.allocated_cents)}</TableCell>
-                    <TableCell>
-                      <StatusBadge tone={toneForStatus(t.status)}>{humanise(t.status)}</StatusBadge>
-                      {t.match_method ? <div className="text-xs text-foreground-lighter">{humanise(t.match_method)}</div> : null}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
-        </CardContent>
-      </Card>
-      <Card>
-        <CardHeader>
-          <CardTitle>Recent imports</CardTitle>
-        </CardHeader>
-        <CardContent>
-          {imports.length === 0 ? (
-            <p className="p-4 text-sm text-foreground-light">No statements imported yet.</p>
-          ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>File</TableHead>
-                  <TableHead className="text-right">Rows</TableHead>
-                  <TableHead className="text-right">New</TableHead>
-                  <TableHead className="text-right">Already imported</TableHead>
-                  <TableHead>When</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {imports.map((i) => (
-                  <TableRow key={i.id}>
-                    <TableCell className="text-xs">{i.file_name ?? humanise(i.source)}</TableCell>
-                    <TableCell className="text-right tabular-nums">{i.row_count}</TableCell>
-                    <TableCell className="text-right tabular-nums">{i.imported_count}</TableCell>
-                    <TableCell className="text-right tabular-nums">{i.duplicate_count}</TableCell>
-                    <TableCell className="text-xs">
-                      <DateTime value={i.created_at} />
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
-        </CardContent>
-      </Card>
+            </SectionCard>
+          ) : null}
+        </div>
+      ) : null}
+
+      <section className="space-y-3">
+        <SectionHeading title="Transactions" description="The latest 300 lines, newest first." />
+        <DataTable
+          noun="transactions"
+          searchPlaceholder="Description, reference or payer"
+          columns={[
+            { key: "date", header: "Date", sortable: true, format: "date" },
+            { key: "description", header: "Description" },
+            { key: "payer", header: "Payer", sortable: true, hideBelow: "md" },
+            { key: "source", header: "Source", hidden: true },
+            { key: "amount", header: "Amount", align: "right", sortable: true, format: "aud_cents", summary: "sum" },
+            { key: "allocated", header: "Allocated", align: "right", sortable: true, hideBelow: "md", format: "aud_cents", summary: "sum" },
+            { key: "status", header: "Status", sortable: true },
+          ]}
+          facets={[
+            ...(statuses.length > 1
+              ? [{ key: "status", label: "Status", allLabel: "Any status", options: statuses.map((s) => ({ value: s, label: humanise(s) })) }]
+              : []),
+            ...(sources.length > 1
+              ? [{ key: "source", label: "Source", allLabel: "Any source", options: sources.map((s) => ({ value: s, label: humanise(s) })) }]
+              : []),
+            ...(methods.length > 0
+              ? [{ key: "method", label: "Match method", allLabel: "Any match method", options: methods.map((m) => ({ value: m, label: humanise(m) })) }]
+              : []),
+            {
+              key: "direction",
+              label: "Direction",
+              allLabel: "Credits and debits",
+              options: [
+                { value: "credit", label: "Credits (money in)" },
+                { value: "debit", label: "Debits (refunds)" },
+              ],
+            },
+          ]}
+          rows={rows}
+          defaultSort={{ key: "date", dir: "desc" }}
+          empty={
+            <EmptyState
+              icon={LandmarkIcon}
+              title="No transactions imported yet"
+              description={canImport ? "Import a CSV bank statement above to start matching payments." : "Transactions appear here once a bank statement is imported."}
+            />
+          }
+        />
+      </section>
+
+      <section className="space-y-3">
+        <SectionHeading title="Recent imports" description="The last 20 statement files." />
+        <DataTable
+          noun="imports"
+          searchPlaceholder="File name"
+          columns={[
+            { key: "file", header: "File", sortable: true },
+            { key: "rows", header: "Rows", align: "right", format: "count", summary: "sum" },
+            { key: "new", header: "New", align: "right", format: "count", summary: "sum" },
+            { key: "duplicates", header: "Already imported", align: "right", format: "count", summary: "sum" },
+            { key: "when", header: "When", format: "date" },
+          ]}
+          facets={
+            importSources.length > 1
+              ? [{ key: "source", label: "Source", allLabel: "Any source", options: importSources.map((v) => ({ value: v, label: humanise(v) })) }]
+              : []
+          }
+          rows={importRows}
+          pageSize={10}
+          empty={<EmptyState icon={FileSpreadsheetIcon} title="No statements imported yet" className="py-8" />}
+        />
+      </section>
     </>
   );
 }

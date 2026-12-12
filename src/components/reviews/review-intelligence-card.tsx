@@ -1,20 +1,45 @@
+import {
+  CalendarClockIcon,
+  CircleAlertIcon,
+  CrosshairIcon,
+  DatabaseIcon,
+  InfoIcon,
+  ListChecksIcon,
+  ShieldAlertIcon,
+  StarIcon,
+  ThumbsDownIcon,
+  UserIcon,
+  type LucideIcon,
+} from "lucide-react";
 import Link from "next/link";
+import type { ReactNode } from "react";
+import { DataTable, type DataRow } from "@/components/common/data-table";
 import { DateTime } from "@/components/common/date-time";
+import { SectionCard } from "@/components/common/detail";
+import { EmptyState } from "@/components/common/empty-state";
+import { SectionHeading } from "@/components/common/page-header";
 import { StatusBadge, humanise, toneForStatus } from "@/components/common/status-badge";
-import { SyntheticBadge } from "@/components/common/synthetic-badge";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import type { BusinessReviewIntelligence, ReviewIndicators } from "@/lib/data/queries";
+import { classificationLabel, CONFIDENCE_LEVELS } from "@/lib/intelligence/classification";
 import { AnalyseReviewsButton } from "./analysis-controls";
-import { AssessmentBadges, ReviewText, StarRating } from "./review-text";
-import { VerifyAssessmentDialog } from "./verify-assessment-dialog";
+import { RatingBreakdown } from "./rating-breakdown";
+import { ReviewExcerpt, type ExcerptReview } from "./review-excerpt";
+import { AssessmentBadges, eligibilityLabel } from "./review-text";
+import { VerifyAssessmentDialog, type VerifiableAssessment } from "./verify-assessment-dialog";
 
-function Stat({ label, value, hint }: { label: string; value: React.ReactNode; hint?: React.ReactNode }) {
+const n = (v: number) => v.toLocaleString("en-AU");
+
+function Tile({ label, icon: Icon, value, hint }: { label: string; icon: LucideIcon; value: ReactNode; hint?: ReactNode }) {
   return (
-    <div className="rounded-md border bg-surface-100 p-3">
-      <div className="text-xs text-foreground-light">{label}</div>
-      <div className="mt-1 text-lg tabular-nums">{value}</div>
-      {hint ? <div className="text-xs text-foreground-lighter">{hint}</div> : null}
+    <div className="rounded-lg border bg-surface-100 p-3">
+      <div className="flex items-center gap-1.5 text-xs font-medium text-foreground-lighter">
+        <Icon className="size-3.5" aria-hidden />
+        {label}
+      </div>
+      <div className="mt-1.5 text-lg font-semibold text-foreground tabular-nums">{value}</div>
+      {hint ? <div className="mt-0.5 text-xs text-foreground-lighter">{hint}</div> : null}
     </div>
   );
 }
@@ -26,24 +51,6 @@ export function datasetLabel(ind: Pick<ReviewIndicators, "dataset" | "retrieved_
   return ind.reported_review_count !== null
     ? `Sample: ${ind.retrieved_count} of ${ind.reported_review_count} listed reviews`
     : `Sample of ${ind.retrieved_count} reviews`;
-}
-
-function StarDistribution({ ind }: { ind: ReviewIndicators }) {
-  const counts = [ind.star_5, ind.star_4, ind.star_3, ind.star_2, ind.star_1];
-  const max = Math.max(1, ...counts);
-  return (
-    <dl className="space-y-1 text-xs">
-      {counts.map((n, i) => (
-        <div key={5 - i} className="grid grid-cols-[3rem_1fr_2.5rem] items-center gap-2">
-          <dt className="text-foreground-light">{5 - i} star</dt>
-          <dd className="h-2 rounded-full bg-surface-200" aria-hidden>
-            <div className="h-2 rounded-full bg-foreground-lighter" style={{ width: `${(100 * n) / max}%` }} />
-          </dd>
-          <dd className="text-right tabular-nums">{n}</dd>
-        </div>
-      ))}
-    </dl>
-  );
 }
 
 export function ReviewIntelligenceCard({
@@ -62,143 +69,284 @@ export function ReviewIntelligenceCard({
   const ind = data.indicators;
   const latest = data.retrievals[0];
   const active = latest && (latest.status === "queued" || latest.status === "running");
+  const hasData = Boolean(ind && ind.dataset !== "none");
   return (
-    <Card>
-      <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3">
-        <div className="space-y-1.5">
-          <CardTitle>Review intelligence</CardTitle>
-          <CardDescription>
-            Reviews retrieved under the provider&apos;s licence and kept only for its retention period. Figures describe
-            the retrieved reviews only; a sample is never scaled up to the whole listing.
-          </CardDescription>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {opportunityId ? (
-            <Link href={`/opportunities/${opportunityId}`} className="text-sm text-brand-link hover:underline">
-              View opportunity
-            </Link>
-          ) : null}
-          {canAnalyse && !active ? <AnalyseReviewsButton businessId={businessId} hasData={Boolean(ind && ind.dataset !== "none")} /> : null}
-        </div>
-      </CardHeader>
-      <CardContent className="space-y-4">
+    <div className="space-y-4">
+      <SectionCard
+        title="Review intelligence"
+        icon={StarIcon}
+        description="Reviews retrieved under the provider's licence and kept only for its retention period. Figures describe the retrieved reviews only; a sample is never scaled up to the whole listing."
+        actions={
+          opportunityId || (canAnalyse && !active) ? (
+            <div className="flex flex-wrap justify-end gap-2">
+              {opportunityId ? (
+                <Button variant="outline" size="sm" asChild>
+                  <Link href={`/opportunities/${opportunityId}`}>
+                    <CrosshairIcon /> View opportunity
+                  </Link>
+                </Button>
+              ) : null}
+              {canAnalyse && !active ? <AnalyseReviewsButton businessId={businessId} hasData={hasData} /> : null}
+            </div>
+          ) : null
+        }
+        contentClassName="space-y-4"
+      >
         {active ? (
-          <p className="text-sm text-foreground-light">
-            Retrieval {latest.status}: {latest.pages_fetched} page(s) so far.{" "}
-            {latest.waiting_reason ? <span>{latest.waiting_reason}</span> : null}
-          </p>
+          <div className="flex items-start gap-2 rounded-lg border bg-surface-100 px-3 py-2 text-sm text-foreground-light" role="status">
+            <Spinner className="mt-0.5 shrink-0" />
+            <span>
+              Retrieval {latest.status}: {latest.pages_fetched} page(s) so far.{" "}
+              {latest.waiting_reason ? <span>{latest.waiting_reason}</span> : null}
+            </span>
+          </div>
         ) : null}
         {latest?.status === "failed" && latest.error ? (
-          <p className="text-sm text-destructive">Last retrieval failed: {latest.error}</p>
+          <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+            <CircleAlertIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
+            <span>Last retrieval failed: {latest.error}</span>
+          </div>
         ) : null}
         {!ind || ind.dataset === "none" ? (
-          <p className="text-sm text-foreground-light">
-            {latest ? "No reviews are stored for this business." : "Reviews have not been analysed yet."}
-          </p>
+          <EmptyState
+            icon={StarIcon}
+            className="py-8"
+            title={latest ? "No reviews are stored for this business" : "Reviews have not been analysed yet"}
+            description={
+              canAnalyse
+                ? "Analysing retrieves the listing's reviews through the licensed provider and assesses each one."
+                : undefined
+            }
+          />
         ) : (
           <>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <Stat
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <Tile
                 label="Dataset"
+                icon={DatabaseIcon}
                 value={<StatusBadge tone={toneForStatus(ind.dataset)}>{ind.dataset === "complete" ? "Complete" : "Sample"}</StatusBadge>}
                 hint={datasetLabel(ind)}
               />
-              <Stat
+              <Tile
                 label="Negative (1–2 stars)"
-                value={`${ind.negative_count}${ind.negative_share !== null ? ` · ${(ind.negative_share * 100).toFixed(0)}%` : ""}`}
+                icon={ThumbsDownIcon}
+                value={
+                  <>
+                    {n(ind.negative_count)}
+                    {ind.negative_share !== null ? (
+                      <span className="text-sm font-normal text-foreground-lighter"> · {(ind.negative_share * 100).toFixed(0)}%</span>
+                    ) : null}
+                  </>
+                }
                 hint={`${ind.recent_negative_count} in the last 90 days${ind.dataset === "sample" ? ", of the sample" : ""}`}
               />
-              <Stat
+              <Tile
                 label="Potential violations"
-                value={`${ind.flagged_count} flagged · ${ind.confirmed_count} confirmed`}
+                icon={ShieldAlertIcon}
+                value={
+                  <>
+                    {n(ind.flagged_count)}
+                    <span className="text-sm font-normal text-foreground-lighter"> flagged · {n(ind.confirmed_count)} confirmed</span>
+                  </>
+                }
                 hint={ind.needs_review_count > 0 ? `${ind.needs_review_count} need legal or records review` : "Flags need a person to confirm"}
               />
-              <Stat
+              <Tile
                 label="Assessed"
-                value={`${ind.assessed_count} of ${ind.retrieved_count}`}
+                icon={ListChecksIcon}
+                value={
+                  <>
+                    {n(ind.assessed_count)}
+                    <span className="text-sm font-normal text-foreground-lighter"> of {n(ind.retrieved_count)}</span>
+                  </>
+                }
                 hint={ind.last_assessed_at ? <DateTime value={ind.last_assessed_at} /> : undefined}
               />
             </div>
-            <div className="grid gap-4 lg:grid-cols-[16rem_1fr]">
-              <StarDistribution ind={ind} />
-              <div className="text-xs text-foreground-light">
-                {ind.reported_rating !== null ? (
-                  <p>
-                    The listing reports {ind.reported_rating.toFixed(1)} stars from {ind.reported_review_count ?? 0} reviews
-                    (via {ind.reported_provider_key}).
-                  </p>
-                ) : null}
+            <div className="grid gap-5 lg:grid-cols-[minmax(0,26rem)_1fr]">
+              <RatingBreakdown indicators={ind} />
+              <div className="space-y-2 text-xs text-foreground-light">
                 {ind.latest_review_at ? (
-                  <p>
-                    Latest review <DateTime value={ind.latest_review_at} />; median age {ind.median_review_age_days ?? "—"} days.
+                  <p className="flex items-start gap-1.5">
+                    <CalendarClockIcon className="mt-px size-3.5 shrink-0 text-foreground-lighter" aria-hidden />
+                    <span>
+                      Latest review <DateTime value={ind.latest_review_at} />; median age {ind.median_review_age_days ?? "—"} days.
+                    </span>
                   </p>
                 ) : null}
-                <p>Reviews a later retrieval did not return are marked &ldquo;not returned&rdquo;, never assumed removed.</p>
+                <p className="flex items-start gap-1.5">
+                  <InfoIcon className="mt-px size-3.5 shrink-0 text-foreground-lighter" aria-hidden />
+                  <span>Reviews a later retrieval did not return are marked &ldquo;not returned&rdquo;, never assumed removed.</span>
+                </p>
               </div>
             </div>
           </>
         )}
-      </CardContent>
-      {data.reviews.length > 0 ? (
-        <CardContent>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead className="min-w-80">Review</TableHead>
-                <TableHead>Assessment</TableHead>
-                <TableHead>Published</TableHead>
-                {canVerify ? <TableHead className="sr-only">Actions</TableHead> : null}
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {data.reviews.map((r) => (
-                <TableRow key={r.id}>
-                  <TableCell className="max-w-lg whitespace-normal align-top text-sm">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <StarRating rating={r.rating} />
-                      <SyntheticBadge synthetic={r.is_synthetic} />
-                      {r.last_observation === "not_returned" ? (
-                        <StatusBadge tone="neutral">Not returned by the last retrieval</StatusBadge>
-                      ) : null}
-                    </div>
-                    <p className="mt-1">
-                      <ReviewText text={r.text} evidence={r.assessment?.evidence ?? []} />
-                    </p>
-                    {r.author_label ? <div className="mt-1 text-xs text-foreground-lighter">{r.author_label}</div> : null}
-                  </TableCell>
-                  <TableCell className="max-w-72 whitespace-normal align-top">
-                    {r.assessment ? (
-                      <>
-                        <AssessmentBadges assessment={r.assessment} />
-                        {r.assessment.reasons[0] ? (
-                          <div className="mt-1 text-xs text-foreground-lighter">{r.assessment.reasons[0]}</div>
-                        ) : null}
-                        <div className="mt-1 text-xs text-foreground-lighter">
-                          {humanise(r.assessment.confidence)} confidence · {r.assessment.assessor_key} {r.assessment.assessor_version}
-                        </div>
-                      </>
-                    ) : (
-                      <span className="text-xs text-foreground-light">Awaiting assessment</span>
-                    )}
-                  </TableCell>
-                  <TableCell className="align-top">
-                    <DateTime value={r.published_at} />
-                  </TableCell>
-                  {canVerify ? (
-                    <TableCell className="text-right align-top">
-                      {r.assessment ? (
-                        <VerifyAssessmentDialog
-                          assessment={{ ...r.assessment, rating: r.rating, text: r.text }}
-                        />
-                      ) : null}
-                    </TableCell>
+      </SectionCard>
+      {data.reviews.length > 0 ? <ReviewsTable reviews={data.reviews} canVerify={canVerify} /> : null}
+    </div>
+  );
+}
+
+type StoredReview = BusinessReviewIntelligence["reviews"][number];
+
+const VERIFICATION_FACET = [
+  { value: "unverified", label: "Not verified" },
+  { value: "confirmed", label: "Confirmed by a person" },
+  { value: "corrected", label: "Corrected by a person" },
+];
+
+/** The stored reviews (newest first): searchable, filterable by stars and assessment, with verification for reviewers. */
+function ReviewsTable({ reviews, canVerify }: { reviews: StoredReview[]; canVerify: boolean }) {
+  const outcomes = [...new Set(reviews.map((r) => r.assessment?.effective_eligibility ?? "awaiting"))].sort();
+  const classifications = [...new Set(reviews.flatMap((r) => (r.assessment ? [r.assessment.effective_classification] : [])))].sort((a, b) =>
+    classificationLabel(a).localeCompare(classificationLabel(b)),
+  );
+  const providers = [...new Set(reviews.map((r) => r.provider_key))].sort();
+  const notReturned = reviews.some((r) => r.last_observation === "not_returned");
+  const rows: DataRow[] = reviews.map((r) => {
+    const a = r.assessment;
+    // One object for both the review cell and the verify dialog, so the page sends the text once.
+    const verifiable: VerifiableAssessment | null = a
+      ? {
+          id: a.id,
+          classification: a.classification,
+          verification_status: a.verification_status,
+          reasons: a.reasons,
+          evidence: a.evidence,
+          rating: r.rating,
+          text: r.text,
+        }
+      : null;
+    const review: ExcerptReview = verifiable ?? { rating: r.rating, text: r.text, evidence: [] };
+    return {
+      id: r.id,
+      search: `${r.text ?? ""} ${r.author_label ?? ""} ${a ? `${classificationLabel(a.effective_classification)} ${eligibilityLabel(a.effective_eligibility)} ${a.reasons.join(" ")}` : ""}`,
+      facets: {
+        rating: String(r.rating),
+        outcome: a?.effective_eligibility ?? "awaiting",
+        classification: a?.effective_classification ?? null,
+        verification: a?.verification_status ?? null,
+        observation: r.last_observation,
+        provider: r.provider_key,
+      },
+      sort: {
+        stars: r.rating,
+        assessment: a ? classificationLabel(a.effective_classification) : null,
+        // Ranked so sorting reads low → medium → high; the CSV carries the word.
+        confidence: a ? (CONFIDENCE_LEVELS as readonly string[]).indexOf(a.confidence) : null,
+        published: r.published_at,
+        last_seen: r.last_observed_at,
+        kept: r.retain_until,
+      },
+      export: {
+        review: r.text ?? "",
+        assessment: a ? `${classificationLabel(a.effective_classification)} (${eligibilityLabel(a.effective_eligibility)})` : "Awaiting assessment",
+        confidence: a ? humanise(a.confidence) : null,
+      },
+      cells: {
+        review: (
+          <div className="max-w-xl min-w-72 whitespace-normal">
+            <ReviewExcerpt
+              review={review}
+              meta={
+                <>
+                  {r.last_observation === "not_returned" ? <StatusBadge tone="neutral">Not returned by the last retrieval</StatusBadge> : null}
+                  {r.author_label ? (
+                    <span className="inline-flex items-center gap-1 text-xs text-foreground-lighter">
+                      <UserIcon className="size-3" aria-hidden />
+                      {r.author_label}
+                    </span>
                   ) : null}
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </CardContent>
-      ) : null}
-    </Card>
+                </>
+              }
+            />
+          </div>
+        ),
+        assessment: a ? (
+          <div className="max-w-72 whitespace-normal">
+            <AssessmentBadges assessment={a} />
+            {a.reasons[0] ? <div className="mt-1.5 text-xs text-foreground-lighter">{a.reasons[0]}</div> : null}
+            <div className="mt-1 text-xs text-foreground-lighter">
+              {humanise(a.confidence)} confidence · {a.assessor_key} {a.assessor_version}
+            </div>
+          </div>
+        ) : (
+          <span className="text-xs text-foreground-light">Awaiting assessment</span>
+        ),
+        stars: <span className="tabular-nums">{r.rating}</span>,
+        confidence: a ? <span className="text-xs">{humanise(a.confidence)}</span> : "—",
+        published: <DateTime value={r.published_at} />,
+        last_seen: <DateTime value={r.last_observed_at} />,
+        kept: <DateTime value={r.retain_until} relative={false} />,
+        verify: canVerify && verifiable ? <VerifyAssessmentDialog assessment={verifiable} /> : null,
+      },
+    };
+  });
+
+  return (
+    <section className="space-y-3">
+      <SectionHeading
+        title="Reviews"
+        description={`The ${n(reviews.length)} most recently published stored reviews. Review text is shown as data, with the assessor's evidence highlighted.`}
+      />
+      <DataTable
+        noun="reviews"
+        searchPlaceholder="Search review text or author"
+        columns={[
+          { key: "review", header: "Review" },
+          { key: "stars", header: "Stars", align: "right", format: "number", summary: "avg", hidden: true },
+          { key: "assessment", header: "Assessment", sortable: true },
+          { key: "confidence", header: "Confidence", hidden: true },
+          { key: "published", header: "Published", sortable: true, hideBelow: "md", format: "date" },
+          { key: "last_seen", header: "Last returned", format: "date", hidden: true },
+          { key: "kept", header: "Kept until", format: "date", hidden: true },
+          ...(canVerify ? [{ key: "verify", header: "Verify", align: "right" as const, srOnlyHeader: true }] : []),
+        ]}
+        facets={[
+          {
+            key: "rating",
+            label: "Stars",
+            allLabel: "Any rating",
+            options: [5, 4, 3, 2, 1].map((s) => ({ value: String(s), label: `${s} star${s === 1 ? "" : "s"}` })),
+          },
+          {
+            key: "outcome",
+            label: "Assessment",
+            allLabel: "Any assessment",
+            options: outcomes.map((o) => ({ value: o, label: o === "awaiting" ? "Awaiting assessment" : eligibilityLabel(o) })),
+          },
+          ...(classifications.length > 1
+            ? [
+                {
+                  key: "classification",
+                  label: "Classification",
+                  allLabel: "Any classification",
+                  options: classifications.map((c) => ({ value: c, label: classificationLabel(c) })),
+                },
+              ]
+            : []),
+          { key: "verification", label: "Verification", allLabel: "Any verification", options: VERIFICATION_FACET },
+          ...(providers.length > 1 ? [{ key: "provider", label: "Provider", allLabel: "Any provider", options: providers.map((p) => ({ value: p, label: p })) }] : []),
+          ...(notReturned
+            ? [
+                {
+                  key: "observation",
+                  label: "Last retrieval",
+                  allLabel: "Returned or not",
+                  options: [
+                    { value: "returned", label: "Returned by the last retrieval" },
+                    { value: "not_returned", label: "Not returned by the last retrieval" },
+                  ],
+                },
+              ]
+            : []),
+        ]}
+        rows={rows}
+        defaultSort={{ key: "published", dir: "desc" }}
+        pageSize={10}
+        empty={<EmptyState icon={StarIcon} title="No reviews stored" />}
+      />
+    </section>
   );
 }

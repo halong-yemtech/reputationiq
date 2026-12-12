@@ -1,6 +1,6 @@
 "use client";
 
-import { HandIcon, PlayIcon, SendIcon } from "lucide-react";
+import { ArchiveIcon, HandIcon, PlayIcon, RotateCcwIcon, SendIcon, type LucideIcon } from "lucide-react";
 import { useEffect, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { ReasonDialog } from "@/components/common/reason-dialog";
@@ -34,7 +34,7 @@ export function ConversationActions({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conversationId]);
 
-  const quick = (action: "close" | "reopen", label: string) => (
+  const quick = (action: "close" | "reopen", label: string, Icon: LucideIcon) => (
     <Button
       variant="outline"
       disabled={pending}
@@ -45,7 +45,7 @@ export function ConversationActions({
         })
       }
     >
-      {label}
+      <Icon /> {label}
     </Button>
   );
 
@@ -87,8 +87,8 @@ export function ConversationActions({
           }}
         />
       ) : null}
-      {canReply && status !== "closed" ? quick("close", "Close") : null}
-      {canReply && status === "closed" ? quick("reopen", "Reopen") : null}
+      {canReply && status !== "closed" ? quick("close", "Close", ArchiveIcon) : null}
+      {canReply && status === "closed" ? quick("reopen", "Reopen", RotateCcwIcon) : null}
     </div>
   );
 }

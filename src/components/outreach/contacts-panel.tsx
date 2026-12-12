@@ -5,10 +5,10 @@ import { DownloadIcon, PlusIcon, ShieldCheckIcon } from "lucide-react";
 import { useState, useTransition } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
+import { DataTable, type DataRow } from "@/components/common/data-table";
 import { DateTime } from "@/components/common/date-time";
 import { ReasonDialog } from "@/components/common/reason-dialog";
 import { StatusBadge, humanise } from "@/components/common/status-badge";
-import { SyntheticBadge } from "@/components/common/synthetic-badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -23,9 +23,8 @@ import {
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
-import type { Contact } from "@/lib/data/queries";
+import type { ConsentRecord, Contact } from "@/lib/data/queries";
 import {
   addContactSchema,
   EXPRESS_EVIDENCE_KINDS,
@@ -307,6 +306,71 @@ function FetchContactsButton({ businessId }: { businessId: string }) {
   );
 }
 
+function eligibilityText(key: string): string {
+  return key === "not_email" ? "Not used for email" : (ELIGIBILITY_LABEL[key as keyof typeof ELIGIBILITY_LABEL] ?? humanise(key));
+}
+
+/** Consent and harvesting controls for one contact (contacts.manage; verifying also needs compliance.manage). */
+function ContactActions({ contact: c, current, canVerify }: { contact: Contact; current: ConsentRecord | undefined; canVerify: boolean }) {
+  return (
+    <div className="space-y-1 text-right">
+      {c.kind === "email" ? <ConsentDialog contact={c} /> : null}
+      {canVerify && current && !current.verified_at && current.basis.startsWith("inferred") ? (
+        <ReasonDialog
+          trigger={
+            <Button variant="ghost" size="sm">
+              <ShieldCheckIcon /> Verify
+            </Button>
+          }
+          title="Verify inferred consent"
+          description="You must be a different person from the one who recorded it. Check the evidence itself."
+          confirmLabel="Verify"
+          reasonLabel="What you checked"
+          required
+          minLength={10}
+          onConfirm={async (note) => {
+            const r = await verifyMarketingConsent({ consentId: current.id, note });
+            if (r.ok) toast.success("Consent verified.");
+            return r;
+          }}
+        />
+      ) : null}
+      {current ? (
+        <ReasonDialog
+          trigger={
+            <Button variant="ghost" size="sm">
+              Withdraw
+            </Button>
+          }
+          title="Withdraw consent"
+          description="The address stops being eligible at once."
+          confirmLabel="Withdraw"
+          required
+          destructive
+          onConfirm={async (note) => {
+            const r = await withdrawMarketingConsent({ consentId: current.id, note });
+            if (r.ok) toast.success("Consent withdrawn.");
+            return r;
+          }}
+        />
+      ) : null}
+      {!c.is_harvested ? (
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={async () => {
+            const r = await updateBusinessContact({ contactId: c.id, isHarvested: true });
+            if (r.ok) toast.success("Marked as harvested: it can never be emailed.");
+            else toast.error(r.error);
+          }}
+        >
+          Mark harvested
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
 export function ContactsPanel({
   businessId,
   contacts,
@@ -320,6 +384,88 @@ export function ContactsPanel({
   canVerify: boolean;
   names: Record<string, string>;
 }) {
+  const currentConsent = (c: Contact) => c.consents.find((m) => !m.withdrawn_at);
+  const eligibilityKey = (c: Contact) => (c.kind === "email" ? c.eligibility.status : "not_email");
+  const kinds = [...new Set(contacts.map((c) => c.kind))].sort();
+  const sources = [...new Set(contacts.map((c) => c.source))].sort();
+  const bases = [...new Set(contacts.map((c) => currentConsent(c)?.basis ?? "none"))].sort();
+  const eligibilities = [...new Set(contacts.map(eligibilityKey))].sort();
+
+  const rows: DataRow[] = contacts.map((c) => {
+    const current = currentConsent(c);
+    const basis = current?.basis ?? "none";
+    return {
+      id: c.id,
+      search: `${c.value} ${c.display_name ?? ""} ${c.role_title ?? ""} ${humanise(c.source)} ${c.source_detail ?? ""} ${BASIS_LABEL[basis] ?? basis} ${eligibilityText(eligibilityKey(c))}`,
+      facets: { kind: c.kind, source: c.source, consent: basis, eligibility: eligibilityKey(c) },
+      sort: {
+        contact: c.value,
+        kind: c.kind,
+        source: humanise(c.source),
+        consent: current ? (BASIS_LABEL[current.basis] ?? current.basis) : null,
+        recorded: current?.recorded_at ?? null,
+        eligibility: eligibilityText(eligibilityKey(c)),
+        added: c.created_at,
+      },
+      export: { kind: humanise(c.kind), consent: current ? (BASIS_LABEL[current.basis] ?? current.basis) : "None recorded" },
+      cells: {
+        contact: (
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-mono text-xs">{c.value}</span>
+              {c.status !== "active" ? <StatusBadge tone="neutral">{humanise(c.status)}</StatusBadge> : null}
+              {c.is_harvested ? <StatusBadge tone="critical">Harvested</StatusBadge> : null}
+            </div>
+            <div className="text-xs text-foreground-lighter">{[c.display_name, c.role_title].filter(Boolean).join(" · ") || humanise(c.kind)}</div>
+          </div>
+        ),
+        kind: <span className="text-xs">{humanise(c.kind)}</span>,
+        source: (
+          <div className="max-w-56 text-xs whitespace-normal">
+            {humanise(c.source)}
+            {c.source_detail ? <div className="text-foreground-lighter">{c.source_detail}</div> : null}
+            {c.source === "provider" ? (
+              <div className="text-foreground-lighter">Licence: {c.permitted_uses.map(humanise).join(", ") || "none"}</div>
+            ) : null}
+          </div>
+        ),
+        consent: (
+          <div className="max-w-64 text-xs whitespace-normal">
+            {current ? (
+              <>
+                {BASIS_LABEL[current.basis] ?? current.basis}
+                <div className="text-foreground-lighter">
+                  Recorded <DateTime value={current.recorded_at} />
+                  {current.recorded_by ? ` by ${names[current.recorded_by] ?? "a member"}` : ""}
+                </div>
+                {current.verified_at ? (
+                  <div className="text-foreground-lighter">Verified{current.verified_by ? ` by ${names[current.verified_by] ?? "a member"}` : ""}</div>
+                ) : null}
+              </>
+            ) : (
+              <span className="text-foreground-lighter">None recorded</span>
+            )}
+          </div>
+        ),
+        recorded: current ? <DateTime value={current.recorded_at} /> : "—",
+        eligibility: (
+          <div className="max-w-64 whitespace-normal">
+            {c.kind === "email" ? (
+              <>
+                <StatusBadge tone={ELIGIBILITY_TONE[c.eligibility.status]}>{ELIGIBILITY_LABEL[c.eligibility.status]}</StatusBadge>
+                <div className="mt-1 text-xs text-foreground-light">{c.eligibility.reasons[0]}</div>
+              </>
+            ) : (
+              <span className="text-xs text-foreground-lighter">Not used for email</span>
+            )}
+          </div>
+        ),
+        added: <DateTime value={c.created_at} />,
+        actions: <ContactActions contact={c} current={current} canVerify={canVerify} />,
+      },
+    };
+  });
+
   return (
     <div className="space-y-3">
       {canManage ? (
@@ -328,133 +474,40 @@ export function ContactsPanel({
           <FetchContactsButton businessId={businessId} />
         </div>
       ) : null}
-      {contacts.length === 0 ? (
-        <p className="text-sm text-foreground-light">No contacts recorded.</p>
-      ) : (
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Contact</TableHead>
-              <TableHead>Source</TableHead>
-              <TableHead>Consent</TableHead>
-              <TableHead>Marketing eligibility</TableHead>
-              {canManage ? <TableHead className="sr-only">Actions</TableHead> : null}
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {contacts.map((c) => {
-              const current = c.consents.find((m) => !m.withdrawn_at);
-              return (
-                <TableRow key={c.id}>
-                  <TableCell className="align-top">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-xs">{c.value}</span>
-                      <SyntheticBadge synthetic={c.is_synthetic} />
-                      {c.status !== "active" ? <StatusBadge tone="neutral">{humanise(c.status)}</StatusBadge> : null}
-                      {c.is_harvested ? <StatusBadge tone="critical">Harvested</StatusBadge> : null}
-                    </div>
-                    <div className="text-xs text-foreground-lighter">
-                      {[c.display_name, c.role_title].filter(Boolean).join(" · ") || humanise(c.kind)}
-                    </div>
-                  </TableCell>
-                  <TableCell className="max-w-56 whitespace-normal align-top text-xs">
-                    {humanise(c.source)}
-                    {c.source_detail ? <div className="text-foreground-lighter">{c.source_detail}</div> : null}
-                    {c.source === "provider" ? (
-                      <div className="text-foreground-lighter">Licence: {c.permitted_uses.map(humanise).join(", ") || "none"}</div>
-                    ) : null}
-                  </TableCell>
-                  <TableCell className="max-w-64 whitespace-normal align-top text-xs">
-                    {current ? (
-                      <>
-                        {BASIS_LABEL[current.basis] ?? current.basis}
-                        <div className="text-foreground-lighter">
-                          Recorded <DateTime value={current.recorded_at} />
-                          {current.recorded_by ? ` by ${names[current.recorded_by] ?? "a member"}` : ""}
-                        </div>
-                        {current.verified_at ? (
-                          <div className="text-foreground-lighter">
-                            Verified{current.verified_by ? ` by ${names[current.verified_by] ?? "a member"}` : ""}
-                          </div>
-                        ) : null}
-                      </>
-                    ) : (
-                      <span className="text-foreground-lighter">None recorded</span>
-                    )}
-                  </TableCell>
-                  <TableCell className="max-w-64 whitespace-normal align-top">
-                    {c.kind === "email" ? (
-                      <>
-                        <StatusBadge tone={ELIGIBILITY_TONE[c.eligibility.status]}>{ELIGIBILITY_LABEL[c.eligibility.status]}</StatusBadge>
-                        <div className="mt-1 text-xs text-foreground-light">{c.eligibility.reasons[0]}</div>
-                      </>
-                    ) : (
-                      <span className="text-xs text-foreground-lighter">Not used for email</span>
-                    )}
-                  </TableCell>
-                  {canManage ? (
-                    <TableCell className="space-y-1 text-right align-top">
-                      {c.kind === "email" ? <ConsentDialog contact={c} /> : null}
-                      {canVerify && current && !current.verified_at && current.basis.startsWith("inferred") ? (
-                        <ReasonDialog
-                          trigger={
-                            <Button variant="ghost" size="sm">
-                              <ShieldCheckIcon /> Verify
-                            </Button>
-                          }
-                          title="Verify inferred consent"
-                          description="You must be a different person from the one who recorded it. Check the evidence itself."
-                          confirmLabel="Verify"
-                          reasonLabel="What you checked"
-                          required
-                          minLength={10}
-                          onConfirm={async (note) => {
-                            const r = await verifyMarketingConsent({ consentId: current.id, note });
-                            if (r.ok) toast.success("Consent verified.");
-                            return r;
-                          }}
-                        />
-                      ) : null}
-                      {current ? (
-                        <ReasonDialog
-                          trigger={
-                            <Button variant="ghost" size="sm">
-                              Withdraw
-                            </Button>
-                          }
-                          title="Withdraw consent"
-                          description="The address stops being eligible at once."
-                          confirmLabel="Withdraw"
-                          required
-                          destructive
-                          onConfirm={async (note) => {
-                            const r = await withdrawMarketingConsent({ consentId: current.id, note });
-                            if (r.ok) toast.success("Consent withdrawn.");
-                            return r;
-                          }}
-                        />
-                      ) : null}
-                      {!c.is_harvested ? (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={async () => {
-                            const r = await updateBusinessContact({ contactId: c.id, isHarvested: true });
-                            if (r.ok) toast.success("Marked as harvested: it can never be emailed.");
-                            else toast.error(r.error);
-                          }}
-                        >
-                          Mark harvested
-                        </Button>
-                      ) : null}
-                    </TableCell>
-                  ) : null}
-                </TableRow>
-              );
-            })}
-          </TableBody>
-        </Table>
-      )}
+      <DataTable
+        noun="contacts"
+        searchPlaceholder="Address, name, role or source"
+        columns={[
+          { key: "contact", header: "Contact", sortable: true },
+          { key: "kind", header: "Kind", hidden: true },
+          { key: "source", header: "Source", sortable: true },
+          { key: "consent", header: "Consent", sortable: true },
+          { key: "recorded", header: "Consent recorded", format: "date", hidden: true },
+          { key: "eligibility", header: "Marketing eligibility", sortable: true },
+          { key: "added", header: "Added", format: "date", hidden: true },
+          ...(canManage ? [{ key: "actions", header: "Actions", align: "right" as const, srOnlyHeader: true }] : []),
+        ]}
+        facets={[
+          ...(kinds.length > 1 ? [{ key: "kind", label: "Kind", allLabel: "Email and phone", options: kinds.map((k) => ({ value: k, label: humanise(k) })) }] : []),
+          ...(sources.length > 1 ? [{ key: "source", label: "Source", allLabel: "Any source", options: sources.map((v) => ({ value: v, label: humanise(v) })) }] : []),
+          ...(bases.length > 1
+            ? [{ key: "consent", label: "Consent", allLabel: "Any consent", options: bases.map((v) => ({ value: v, label: BASIS_LABEL[v] ?? humanise(v) })) }]
+            : []),
+          ...(eligibilities.length > 1
+            ? [
+                {
+                  key: "eligibility",
+                  label: "Marketing eligibility",
+                  allLabel: "Any eligibility",
+                  options: eligibilities.map((v) => ({ value: v, label: eligibilityText(v) })),
+                },
+              ]
+            : []),
+        ]}
+        rows={rows}
+        pageSize={10}
+        empty={<p className="px-4 py-10 text-center text-sm text-foreground-light">No contacts recorded.</p>}
+      />
     </div>
   );
 }

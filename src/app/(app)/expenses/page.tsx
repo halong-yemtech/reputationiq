@@ -1,20 +1,42 @@
+import { CalendarDaysIcon, CreditCardIcon, FlaskConicalIcon, PlugZapIcon, ReceiptIcon, TagsIcon } from "lucide-react";
 import type { Metadata } from "next";
-import Link from "next/link";
 import { AccessDenied } from "@/components/common/access-denied";
+import { ChartCard } from "@/components/common/charts";
+import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader } from "@/components/common/page-header";
-import { StatusBadge } from "@/components/common/status-badge";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { SegmentedLinks } from "@/components/common/segmented-links";
+import { StatCard, StatCardGrid } from "@/components/common/stat-card";
+import { MoneyBarList } from "@/components/finance/breakdown";
+import { MoneyColumnsChart } from "@/components/finance/charts";
+import { formatIsoDate } from "@/components/finance/format";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { fetchExpenses } from "@/lib/data/queries";
+import { fetchExpenses, type Expenses } from "@/lib/data/queries";
 import { formatAudMicros } from "@/lib/money";
 import { createClient } from "@/lib/supabase/server";
-import { cn } from "@/lib/utils";
 import { can, requireOrganisation } from "@/server/auth/session";
 
 export const metadata: Metadata = { title: "Expenses" };
 
 const PERIODS = [7, 30, 90] as const;
 const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
+const n = (v: number) => v.toLocaleString("en-AU");
+const DAY_MS = 86_400_000;
+
+/** Every day from the first to the last recorded day, so quiet days show as zero rather than vanishing from the chart. */
+function dailySeries(byDay: Expenses["by_day"]): { period: string; amount: number }[] {
+  if (byDay.length === 0) return [];
+  const amounts = new Map(byDay.map((d) => [d.day.slice(0, 10), d.amount_micros]));
+  const days = [...amounts.keys()].sort();
+  const start = Date.parse(`${days[0]}T00:00:00Z`);
+  const end = Date.parse(`${days[days.length - 1]}T00:00:00Z`);
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return byDay.map((d) => ({ period: d.day, amount: d.amount_micros }));
+  const out: { period: string; amount: number }[] = [];
+  for (let t = start; t <= end && out.length <= 366; t += DAY_MS) {
+    const day = new Date(t).toISOString().slice(0, 10);
+    out.push({ period: day, amount: amounts.get(day) ?? 0 });
+  }
+  return out;
+}
 
 export default async function ExpensesPage(props: PageProps<"/expenses">) {
   const session = await requireOrganisation();
@@ -23,49 +45,89 @@ export default async function ExpensesPage(props: PageProps<"/expenses">) {
   const requested = Number(first((await props.searchParams).days));
   const days = (PERIODS as readonly number[]).includes(requested) ? requested : 30;
   const e = await fetchExpenses(await createClient(), org.organisation_id, days);
-  const peak = Math.max(1, ...e.by_day.map((d) => d.amount_micros));
+
+  // Integer micro-dollars throughout.
+  const real = e.total_micros - e.synthetic_micros;
+  const events = e.by_category.reduce((s, c) => s + c.events, 0);
+  const dailyAverage = Math.round(e.total_micros / Math.max(1, e.days));
+  const series = dailySeries(e.by_day);
+  const topCategory = [...e.by_category].sort((a, b) => b.amount_micros - a.amount_micros)[0];
 
   return (
     <>
       <PageHeader
         title="Expenses"
         description="Operational costs recorded by the system (provider calls, AI usage, email). Costs are measured from each call, in AUD micro-dollars; simulated calls are recorded and labelled, not charged."
-      />
-      <nav aria-label="Period" className="flex flex-wrap gap-1">
-        {PERIODS.map((p) => (
-          <Link
-            key={p}
-            href={p === 30 ? "/expenses" : `/expenses?days=${p}`}
-            aria-current={p === days ? "page" : undefined}
-            className={cn("rounded-md px-3 py-1.5 text-sm", p === days ? "bg-surface-200 text-foreground" : "text-foreground-light hover:bg-surface-100")}
-          >
-            Last {p} days
-          </Link>
-        ))}
-      </nav>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardDescription>Total, last {e.days} days</CardDescription>
-            <CardTitle className="text-2xl tabular-nums">{formatAudMicros(e.total_micros)}</CardTitle>
-          </CardHeader>
-        </Card>
-        <Card>
-          <CardHeader>
-            <CardDescription>Of which simulated</CardDescription>
-            <CardTitle className="text-2xl tabular-nums">{formatAudMicros(e.synthetic_micros)}</CardTitle>
-          </CardHeader>
-        </Card>
-      </div>
+        actions={
+          <SegmentedLinks
+            label="Period"
+            value={String(days)}
+            options={PERIODS.map((p) => ({ value: String(p), label: `${p} days`, href: p === 30 ? "/expenses" : `/expenses?days=${p}` }))}
+          />
+        }
+      >
+        <StatCardGrid>
+          <StatCard
+            label={`Total, last ${e.days} days`}
+            value={formatAudMicros(e.total_micros)}
+            icon={CreditCardIcon}
+            tone="brand"
+            hint={`${n(events)} recorded event${events === 1 ? "" : "s"}`}
+          />
+          <StatCard label="Real costs" value={formatAudMicros(real)} icon={ReceiptIcon} hint="Excluding simulated calls" />
+          <StatCard
+            label="Of which simulated"
+            value={formatAudMicros(e.synthetic_micros)}
+            icon={FlaskConicalIcon}
+            tone="info"
+            hint="Recorded and labelled, not charged"
+          />
+          <StatCard
+            label="Daily average"
+            value={formatAudMicros(dailyAverage)}
+            icon={CalendarDaysIcon}
+            hint={topCategory ? `Largest: ${topCategory.name}` : "No costs in this period"}
+          />
+        </StatCardGrid>
+      </PageHeader>
+
+      <ChartCard
+        title="By day"
+        description={`Each bar is one day's recorded cost, last ${e.days} days`}
+        table={
+          series.length > 0 ? (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Day</TableHead>
+                  <TableHead className="text-right">Amount</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {[...series].reverse().map((d) => (
+                  <TableRow key={d.period}>
+                    <TableCell className="tabular-nums">{formatIsoDate(d.period)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{formatAudMicros(d.amount)}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          ) : undefined
+        }
+      >
+        {series.length === 0 ? (
+          <EmptyState icon={CalendarDaysIcon} title="No costs recorded in this period" className="py-10" />
+        ) : (
+          <MoneyColumnsChart data={series} series={[{ key: "amount", label: "Recorded cost", slot: 0 }]} unit="aud_micros" period="day" />
+        )}
+      </ChartCard>
+
       <div className="grid gap-4 lg:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle>By category</CardTitle>
-          </CardHeader>
-          <CardContent>
-            {e.by_category.length === 0 ? (
-              <p className="p-4 text-sm text-foreground-light">No costs recorded in this period.</p>
-            ) : (
+        <ChartCard
+          title="By category"
+          description="What the money was spent on"
+          table={
+            e.by_category.length > 0 ? (
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -78,28 +140,50 @@ export default async function ExpensesPage(props: PageProps<"/expenses">) {
                   {e.by_category.map((c) => (
                     <TableRow key={`${c.category_key}-${c.synthetic}`}>
                       <TableCell>
-                        {c.name} {c.synthetic ? <StatusBadge tone="info">Simulated</StatusBadge> : null}
+                        <span className="inline-flex flex-wrap items-center gap-2">
+                          {c.name}
+                        </span>
                         {c.estimated_micros !== null && c.estimated_micros !== c.amount_micros ? (
                           <div className="text-xs text-foreground-lighter">Estimated {formatAudMicros(c.estimated_micros)}</div>
                         ) : null}
                       </TableCell>
-                      <TableCell className="text-right tabular-nums">{c.events}</TableCell>
+                      <TableCell className="text-right tabular-nums">{n(c.events)}</TableCell>
                       <TableCell className="text-right tabular-nums">{formatAudMicros(c.amount_micros)}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
               </Table>
-            )}
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader>
-            <CardTitle>By provider</CardTitle>
-          </CardHeader>
-          <CardContent>
-            {e.by_provider.length === 0 ? (
-              <p className="p-4 text-sm text-foreground-light">No provider costs in this period.</p>
-            ) : (
+            ) : undefined
+          }
+        >
+          {e.by_category.length === 0 ? (
+            <EmptyState icon={TagsIcon} title="No costs recorded in this period" className="py-10" />
+          ) : (
+            <MoneyBarList
+              unit="aud_micros"
+              slot={0}
+              items={e.by_category.map((c) => ({
+                key: `${c.category_key}-${c.synthetic}`,
+                label: (
+                  <>
+                    <span className="truncate">{c.name}</span>
+                  </>
+                ),
+                value: c.amount_micros,
+                hint:
+                  c.estimated_micros !== null && c.estimated_micros !== c.amount_micros
+                    ? `${n(c.events)} events · estimated ${formatAudMicros(c.estimated_micros)}`
+                    : `${n(c.events)} event${c.events === 1 ? "" : "s"}`,
+              }))}
+            />
+          )}
+        </ChartCard>
+
+        <ChartCard
+          title="By provider"
+          description="Licensed data providers called in this period"
+          table={
+            e.by_provider.length > 0 ? (
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -112,39 +196,31 @@ export default async function ExpensesPage(props: PageProps<"/expenses">) {
                   {e.by_provider.map((p) => (
                     <TableRow key={p.provider_key}>
                       <TableCell>{p.provider_key}</TableCell>
-                      <TableCell className="text-right tabular-nums">{p.events}</TableCell>
+                      <TableCell className="text-right tabular-nums">{n(p.events)}</TableCell>
                       <TableCell className="text-right tabular-nums">{formatAudMicros(p.amount_micros)}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
               </Table>
-            )}
-          </CardContent>
-        </Card>
-      </div>
-      <Card>
-        <CardHeader>
-          <CardTitle>By day</CardTitle>
-          <CardDescription>Each bar is one day&apos;s recorded cost.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          {e.by_day.length === 0 ? (
-            <p className="p-4 text-sm text-foreground-light">No costs recorded in this period.</p>
+            ) : undefined
+          }
+        >
+          {e.by_provider.length === 0 ? (
+            <EmptyState icon={PlugZapIcon} title="No provider costs in this period" className="py-10" />
           ) : (
-            <ul className="space-y-1">
-              {e.by_day.map((d) => (
-                <li key={d.day} className="grid grid-cols-[6rem_1fr_7rem] items-center gap-3 text-xs">
-                  <span className="tabular-nums text-foreground-light">{d.day}</span>
-                  <span className="h-2 rounded-sm bg-surface-200" aria-hidden>
-                    <span className="block h-2 rounded-sm bg-brand-button" style={{ width: `${Math.max(1, (d.amount_micros / peak) * 100)}%` }} />
-                  </span>
-                  <span className="text-right tabular-nums">{formatAudMicros(d.amount_micros)}</span>
-                </li>
-              ))}
-            </ul>
+            <MoneyBarList
+              unit="aud_micros"
+              slot={1}
+              items={e.by_provider.map((p) => ({
+                key: p.provider_key,
+                label: <span className="truncate font-mono text-xs">{p.provider_key}</span>,
+                value: p.amount_micros,
+                hint: `${n(p.events)} call${p.events === 1 ? "" : "s"}`,
+              }))}
+            />
           )}
-        </CardContent>
-      </Card>
+        </ChartCard>
+      </div>
     </>
   );
 }

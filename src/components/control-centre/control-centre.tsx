@@ -1,7 +1,9 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { CircleAlertIcon, ClockIcon, FlaskConicalIcon, ZapIcon } from "lucide-react";
 import { useCallback, useMemo } from "react";
+import { RealtimeBadge } from "@/components/activity/realtime-badge";
 import { DateTime } from "@/components/common/date-time";
 import { StatusBadge } from "@/components/common/status-badge";
 import { computeHealthSignals } from "@/lib/control-centre/health";
@@ -79,14 +81,32 @@ export function ControlCentre({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-        <StatusBadge tone={realtime === "live" ? "ok" : realtime === "connecting" ? "neutral" : "warning"}>
-          {realtime === "live" ? "Live updates" : realtime === "connecting" ? "Connecting…" : `Polling every ${POLL_MS / 1000}s`}
-        </StatusBadge>
-        <span>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border bg-card px-4 py-2.5 text-xs text-foreground-lighter shadow-card">
+        <RealtimeBadge
+          status={realtime}
+          labels={{ live: "Live updates", connecting: "Connecting…", offline: `Polling every ${POLL_MS / 1000}s` }}
+        />
+        {data.execution_mode === "live" ? (
+          <StatusBadge tone="critical">
+            <ZapIcon aria-hidden />
+            Live mode
+          </StatusBadge>
+        ) : (
+          <StatusBadge tone="info">
+            <FlaskConicalIcon aria-hidden />
+            Simulation mode
+          </StatusBadge>
+        )}
+        <span className="inline-flex items-center gap-1.5">
+          <ClockIcon className="size-3.5" aria-hidden />
           Snapshot <DateTime value={data.generated_at} />
         </span>
-        {snapshot.isError ? <span className="text-destructive">Refresh failed; showing last data.</span> : null}
+        {snapshot.isError ? (
+          <span className="inline-flex items-center gap-1.5 text-destructive" role="status">
+            <CircleAlertIcon className="size-3.5" aria-hidden />
+            Refresh failed; showing last data.
+          </span>
+        ) : null}
       </div>
 
       <HealthTiles signals={signals} />

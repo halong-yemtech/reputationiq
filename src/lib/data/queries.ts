@@ -36,7 +36,7 @@ export const queryKeys = {
   snapshot: (orgId: string) => ["control-centre", orgId, "snapshot"] as const,
   recentJobs: (orgId: string) => ["control-centre", orgId, "jobs"] as const,
   deadLetters: (orgId: string) => ["control-centre", orgId, "dead-letters"] as const,
-  activity: (orgId: string) => ["activity", orgId] as const,
+  activity: (orgId: string, filters: object = {}) => ["activity", orgId, filters] as const,
   exceptions: (orgId: string, status: string) => ["exceptions", orgId, status] as const,
   health: (orgId: string) => ["system-health", orgId] as const,
 };
@@ -108,18 +108,34 @@ export async function fetchOpenDeadLetters(client: SupabaseClient, orgId: string
 export const ACTIVITY_PAGE_SIZE = 50;
 export type ActivityRow = z.infer<typeof activityEventSchema>;
 
+/** Activity filters; each one maps to an indexed column or the event type's leading domain. */
+export interface ActivityFilters {
+  domain?: string;
+  entity_type?: string;
+  actor_type?: string;
+  dir?: "asc" | "desc";
+}
+
+/** LIKE pattern text with its wildcards escaped, so a filter value only ever matches itself. */
+const likeLiteral = (value: string) => value.replace(/[\\%_]/g, "\\$&");
+
 export async function fetchActivity(
   client: SupabaseClient,
   orgId: string,
-  beforeSeq?: number,
+  cursorSeq?: number,
+  filters: ActivityFilters = {},
 ): Promise<ActivityRow[]> {
+  const ascending = filters.dir === "asc";
   let query = client
     .from("domain_events")
     .select(ACTIVITY_COLUMNS)
     .eq("organisation_id", orgId)
-    .order("seq", { ascending: false })
+    .order("seq", { ascending })
     .limit(ACTIVITY_PAGE_SIZE);
-  if (beforeSeq !== undefined) query = query.lt("seq", beforeSeq);
+  if (filters.domain) query = query.like("event_type", `${likeLiteral(filters.domain)}.%`);
+  if (filters.entity_type) query = query.eq("entity_type", filters.entity_type);
+  if (filters.actor_type) query = query.eq("actor_type", filters.actor_type);
+  if (cursorSeq !== undefined) query = ascending ? query.gt("seq", cursorSeq) : query.lt("seq", cursorSeq);
   return z.array(activityEventSchema).parse(check("domain_events", await query));
 }
 
@@ -174,14 +190,30 @@ export const auditRowSchema = z.object({
 export type AuditRow = z.infer<typeof auditRowSchema>;
 export const AUDIT_PAGE_SIZE = 50;
 
-export async function fetchAuditLogs(client: SupabaseClient, orgId: string, beforeId?: number): Promise<AuditRow[]> {
+export interface AuditFilters {
+  action?: string;
+  entity_type?: string;
+  actor_type?: string;
+  dir?: "asc" | "desc";
+}
+
+export async function fetchAuditLogs(
+  client: SupabaseClient,
+  orgId: string,
+  cursorId?: number,
+  filters: AuditFilters = {},
+): Promise<AuditRow[]> {
+  const ascending = filters.dir === "asc";
   let query = client
     .from("audit_logs")
     .select(AUDIT_COLUMNS)
     .eq("organisation_id", orgId)
-    .order("id", { ascending: false })
+    .order("id", { ascending })
     .limit(AUDIT_PAGE_SIZE);
-  if (beforeId !== undefined) query = query.lt("id", beforeId);
+  if (filters.action) query = query.eq("action", filters.action);
+  if (filters.entity_type) query = query.eq("entity_type", filters.entity_type);
+  if (filters.actor_type) query = query.eq("actor_type", filters.actor_type);
+  if (cursorId !== undefined) query = ascending ? query.gt("id", cursorId) : query.lt("id", cursorId);
   return z.array(auditRowSchema).parse(check("audit_logs", await query));
 }
 
@@ -211,6 +243,17 @@ export async function fetchProfileNames(client: SupabaseClient, ids: readonly st
   const unique = [...new Set(ids)].filter((id) => z.uuid().safeParse(id).success);
   if (unique.length === 0) return new Map();
   const data = check("profiles", await client.from("profiles").select("id, email, full_name").in("id", unique));
+  const rows = z.array(z.object({ id: z.string(), email: z.string().nullable(), full_name: z.string().nullable() })).parse(data);
+  return new Map(rows.map((r) => [r.id, r.full_name || r.email || r.id]));
+}
+
+/**
+ * Names of everyone the user may see (themselves and their colleagues): a
+ * small set, so pages read it beside their list instead of waiting for the
+ * list to learn whose names to ask for.
+ */
+export async function fetchStaffNames(client: SupabaseClient): Promise<Map<string, string>> {
+  const data = check("profiles", await client.from("profiles").select("id, email, full_name").limit(2000));
   const rows = z.array(z.object({ id: z.string(), email: z.string().nullable(), full_name: z.string().nullable() })).parse(data);
   return new Map(rows.map((r) => [r.id, r.full_name || r.email || r.id]));
 }
@@ -631,24 +674,42 @@ export const businessListRowSchema = z.object({
 });
 export type BusinessListRow = z.infer<typeof businessListRowSchema>;
 
-export const businessCursorSchema = z.object({ created_at: z.string(), id: z.uuid() });
+/** Keyset position for the active sort: `k` is the sort key as text (a time or a normalised name). */
+export const businessCursorSchema = z.object({ k: z.string().min(1), id: z.uuid() });
+/** Databases without migration 20261212000100 still answer with {created_at, id}. */
+const businessNextCursorSchema = z.union([
+  businessCursorSchema,
+  z.object({ created_at: z.string().min(1), id: z.uuid() }).transform((c) => ({ k: c.created_at, id: c.id })),
+]);
 export type BusinessCursor = z.infer<typeof businessCursorSchema>;
+/** Lists report an exact total up to a cap (`total_capped` beyond it), never a full count. */
+const listTotal = {
+  total: z.number().int().nonnegative().nullable().optional(),
+  total_capped: z.boolean().optional(),
+};
+
 export const businessListSchema = z.object({
   rows: z.array(businessListRowSchema),
-  next_cursor: businessCursorSchema.nullable(),
+  next_cursor: businessNextCursorSchema.nullable(),
+  ...listTotal,
 });
 
-/** Keyset cursors travel in the URL as "<created_at>|<id>". */
+/** Keyset cursors travel in the URL as "<sort key>|<id>"; the id never contains "|". */
 export function encodeBusinessCursor(cursor: BusinessCursor): string {
-  return `${cursor.created_at}|${cursor.id}`;
+  return `${cursor.k}|${cursor.id}`;
 }
 
 export function decodeBusinessCursor(value: string | undefined): BusinessCursor | undefined {
   if (!value) return undefined;
   const at = value.lastIndexOf("|");
-  const parsed = businessCursorSchema.safeParse({ created_at: value.slice(0, at), id: value.slice(at + 1) });
-  return at > 0 && parsed.success && !Number.isNaN(Date.parse(parsed.data.created_at)) ? parsed.data : undefined;
+  if (at <= 0) return undefined;
+  const parsed = businessCursorSchema.safeParse({ k: value.slice(0, at), id: value.slice(at + 1) });
+  return parsed.success ? parsed.data : undefined;
 }
+
+export type SortDir = "asc" | "desc";
+export const BUSINESS_SORTS = ["created", "name", "first_seen", "rating"] as const;
+export type BusinessSort = (typeof BUSINESS_SORTS)[number];
 
 export const BUSINESS_PAGE_SIZE = 50;
 export interface BusinessFilters {
@@ -657,7 +718,26 @@ export interface BusinessFilters {
   synthetic?: "all" | "synthetic" | "real";
   state?: string;
   industry_key?: string;
+  sort?: BusinessSort;
+  dir?: SortDir;
   cursor?: BusinessCursor;
+  /** The rest need list_businesses_page version 2 (migration 20261212000400). */
+  rating?: "none" | "low" | "mid" | "good" | "top";
+  negative?: "yes" | "no";
+  email?: "yes" | "no";
+  website?: "yes" | "no";
+  site?: "active" | "inactive" | "not_found" | "unknown" | "none";
+  stage?: BusinessStage;
+}
+
+/** Below this the list marks a business as low rated (private.business_extra_match's "low"). */
+export const LOW_RATING = 3.5;
+
+/** Filters and sorts that only list_businesses_page version 2 understands. */
+export function usesBusinessListV2(filters: Omit<BusinessFilters, "cursor">): boolean {
+  return Boolean(
+    filters.rating || filters.negative || filters.email || filters.website || filters.site || filters.stage || filters.sort === "rating",
+  );
 }
 
 export async function fetchBusinesses(
@@ -667,9 +747,198 @@ export async function fetchBusinesses(
 ): Promise<z.infer<typeof businessListSchema>> {
   const data = check(
     "list_businesses",
-    await client.rpc("list_businesses", { p_organisation_id: orgId, p_filters: filters, p_limit: BUSINESS_PAGE_SIZE }),
+    await client.rpc("list_businesses", {
+      p_organisation_id: orgId,
+      // The default order's cursor also travels as created_at, which databases without the sortable list still read.
+      p_filters:
+        filters.cursor && (!filters.sort || filters.sort === "created")
+          ? { ...filters, cursor: { ...filters.cursor, created_at: filters.cursor.k } }
+          : filters,
+      p_limit: BUSINESS_PAGE_SIZE,
+    }),
   );
   return businessListSchema.parse(data);
+}
+
+/**
+ * How far the business relationship has come, furthest step first wins
+ * (private.business_stage in migration 20261212000200).
+ */
+export const BUSINESS_STAGES = [
+  "none",
+  "contacted",
+  "replied",
+  "agreed",
+  "documents",
+  "submitted",
+  "processing",
+  "invoiced",
+  "paid",
+  "client",
+] as const;
+export type BusinessStage = (typeof BUSINESS_STAGES)[number];
+
+export const BUSINESS_PAGE_SIZES = [25, 50, 100, 200] as const;
+/** Lists stop counting at this many rows; pages end there too. */
+export const BUSINESS_LIST_CAP = 10_000;
+
+const reviewIndicatorSchema = z.object({
+  dataset: z.enum(["complete", "sample", "none"]),
+  retrieved: numeric,
+  /** 1–2 star reviews retrieved (version 2). */
+  negative: numeric.optional(),
+  /** Potential policy violations awaiting a person (version 2). */
+  flagged: numeric.optional(),
+});
+
+export const websiteCheckSchema = z.object({
+  domain_status: z.enum(["exists", "not_found", "unknown"]),
+  site_status: z.enum(["active", "inactive", "unknown"]),
+  http_status: z.number().int().nullable(),
+  detail: z.string().nullable(),
+  /** A stand-in result for a synthetic record; real sites are only checked once live checks are approved. */
+  simulated: z.boolean(),
+  checked_at: z.string().nullable(),
+});
+export type WebsiteCheck = z.infer<typeof websiteCheckSchema>;
+
+export const businessPageRowSchema = businessListRowSchema.extend({
+  street: z.string().nullable(),
+  source: z.string().nullable(),
+  abn: z.string().nullable(),
+  emails: z.array(z.string()).nullable(),
+  phones: z.array(z.string()).nullable(),
+  /** Absent without review access; null when none were retrieved. */
+  reviews: reviewIndicatorSchema.nullable().optional(),
+  stage: z.enum(BUSINESS_STAGES),
+  /** Whether the domain resolves and the site responds; null without a website (version 2). */
+  website_check: websiteCheckSchema.nullable().optional(),
+});
+export type BusinessPageRow = z.infer<typeof businessPageRowSchema>;
+
+export const businessPageSchema = z.object({
+  /** 2 from migration 20261212000400 (rating sort and the presence filters); absent before. */
+  version: z.number().int().optional(),
+  rows: z.array(businessPageRowSchema),
+  page: z.number().int().positive(),
+  page_size: z.number().int().positive(),
+  ...listTotal,
+});
+export type BusinessPage = z.infer<typeof businessPageSchema>;
+
+/**
+ * One numbered page of businesses with every column the list shows, in one
+ * call. Returns null when the database predates `list_businesses_page`
+ * (migration 20261212000200), so callers can fall back to `fetchBusinesses`.
+ */
+export async function fetchBusinessPage(
+  client: SupabaseClient,
+  orgId: string,
+  filters: Omit<BusinessFilters, "cursor">,
+  page: number,
+  pageSize: number,
+): Promise<BusinessPage | null> {
+  const result = await client.rpc("list_businesses_page", {
+    p_organisation_id: orgId,
+    p_filters: filters,
+    p_page: page,
+    p_page_size: pageSize,
+  });
+  if (result.error?.code === "PGRST202") return null;
+  return businessPageSchema.parse(check("list_businesses_page", result));
+}
+
+/** Columns the businesses table shows beyond `list_businesses`, read for one page of ids. */
+export const BUSINESS_LIST_EXTRA_COLUMNS = "id, street, source, legal_entities(abn)";
+export const BUSINESS_LIST_CONTACT_COLUMNS = "business_id, kind, value";
+export const BUSINESS_LIST_INDICATOR_COLUMNS = "business_id, dataset, retrieved_count, negative_count, flagged_count";
+
+const businessListExtraRowSchema = z.object({
+  id: z.uuid(),
+  street: z.string().nullable(),
+  source: z.string(),
+  legal_entities: z.object({ abn: z.string() }).nullable(),
+});
+const businessListContactSchema = z.object({ business_id: z.uuid(), kind: z.enum(["email", "phone"]), value: z.string() });
+const businessListIndicatorSchema = z.object({
+  business_id: z.uuid(),
+  dataset: z.enum(["complete", "sample", "none"]),
+  retrieved_count: numeric,
+  negative_count: numeric,
+  flagged_count: numeric,
+});
+
+export interface BusinessListExtra {
+  street: string | null;
+  /** How the record was created: discovery, manual or import. */
+  source: string | null;
+  abn: string | null;
+  /** Active email addresses; null when the person may not read contacts. */
+  emails: string[] | null;
+  /** Active phone contacts other than the business's main number; null without contacts access. */
+  phones: string[] | null;
+  /** Reviews retrieved for the business; null when none were, undefined without review access. */
+  reviews?: { dataset: "complete" | "sample" | "none"; retrieved: number; negative?: number; flagged?: number } | null;
+}
+
+/**
+ * The rest of a businesses page: street, ABN, contacts and retrieved reviews,
+ * for the ids `list_businesses` returned. Each read runs under the person's own
+ * row-level security, so contacts and reviews come back only with that access.
+ */
+export async function fetchBusinessListExtras(
+  client: SupabaseClient,
+  orgId: string,
+  rows: { id: string; phone_e164: string | null }[],
+  access: { contacts: boolean; reviews: boolean },
+): Promise<Map<string, BusinessListExtra>> {
+  const ids = rows.map((r) => r.id);
+  const extras = new Map<string, BusinessListExtra>();
+  if (ids.length === 0) return extras;
+
+  const [base, contacts, indicators] = await Promise.all([
+    client.from("businesses").select(BUSINESS_LIST_EXTRA_COLUMNS).eq("organisation_id", orgId).in("id", ids),
+    access.contacts
+      ? client
+          .from("business_contacts")
+          .select(BUSINESS_LIST_CONTACT_COLUMNS)
+          .eq("organisation_id", orgId)
+          .eq("status", "active")
+          .in("business_id", ids)
+          .order("created_at", { ascending: true })
+          .limit(1000)
+      : null,
+    access.reviews
+      ? client.from("business_review_indicators").select(BUSINESS_LIST_INDICATOR_COLUMNS).eq("organisation_id", orgId).in("business_id", ids)
+      : null,
+  ]);
+
+  const mainPhone = new Map(rows.map((r) => [r.id, r.phone_e164]));
+  for (const row of z.array(businessListExtraRowSchema).parse(check("businesses", base))) {
+    extras.set(row.id, {
+      street: row.street,
+      source: row.source,
+      abn: row.legal_entities?.abn ?? null,
+      emails: access.contacts ? [] : null,
+      phones: access.contacts ? [] : null,
+      reviews: access.reviews ? null : undefined,
+    });
+  }
+  if (contacts) {
+    for (const c of z.array(businessListContactSchema).parse(check("business_contacts", contacts))) {
+      const extra = extras.get(c.business_id);
+      if (!extra) continue;
+      if (c.kind === "email") extra.emails?.push(c.value);
+      else if (c.value !== mainPhone.get(c.business_id)) extra.phones?.push(c.value);
+    }
+  }
+  if (indicators) {
+    for (const i of z.array(businessListIndicatorSchema).parse(check("business_review_indicators", indicators))) {
+      const extra = extras.get(i.business_id);
+      if (extra) extra.reviews = { dataset: i.dataset, retrieved: i.retrieved_count, negative: i.negative_count, flagged: i.flagged_count };
+    }
+  }
+  return extras;
 }
 
 const signalsSchema = z
@@ -879,6 +1148,70 @@ export const reviewIndicatorsSchema = z
   .loose();
 export type ReviewIndicators = z.infer<typeof reviewIndicatorsSchema>;
 
+export const REVIEW_INDICATOR_COLUMNS =
+  "business_id, reported_rating, reported_review_count, reported_provider_key, retrieved_count, dataset, star_1, star_2, star_3, star_4, star_5, negative_count, negative_share, recent_negative_count, latest_review_at, median_review_age_days, assessed_count, flagged_count, confirmed_count, needs_review_count, last_retrieved_at, last_assessed_at, is_synthetic, computed_at";
+
+/** One business's review indicators (star counts, listed rating), or null before any retrieval. */
+export async function fetchReviewIndicators(client: SupabaseClient, businessId: string): Promise<ReviewIndicators | null> {
+  const data = check(
+    "business_review_indicators",
+    await client.from("business_review_indicators").select(REVIEW_INDICATOR_COLUMNS).eq("business_id", businessId).maybeSingle(),
+  );
+  return data ? reviewIndicatorsSchema.parse(data) : null;
+}
+
+/** Reviews a popover or panel lists at most; the newest first. */
+export const BUSINESS_REVIEWS_LIMIT = 1000;
+
+export const businessReviewSchema = z.object({
+  id: z.uuid(),
+  provider_key: z.string(),
+  rating: z.number().int().min(1).max(5),
+  review_text: z.string().nullable(),
+  author_label: z.string().nullable(),
+  published_at: z.string(),
+  /** The latest retrieval's observation; "not_returned" never means removed. */
+  last_observation: z.enum(["returned", "not_returned"]),
+  is_synthetic: z.boolean(),
+  /** The current assessment, if any; the person's decision wins over the assessor's. */
+  assessment: z
+    .object({
+      classification: z.string(),
+      eligibility: z.string(),
+      verified_classification: z.string().nullable(),
+      verified_eligibility: z.string().nullable(),
+      verification_status: z.string(),
+    })
+    .nullable(),
+});
+export type BusinessReview = z.infer<typeof businessReviewSchema>;
+
+/**
+ * A business's stored reviews that are still within their retention period,
+ * newest first, with the current assessment. Row-level security limits them
+ * to people with reviews.read in the business's company.
+ */
+export async function fetchBusinessReviews(
+  client: SupabaseClient,
+  businessId: string,
+  limit = BUSINESS_REVIEWS_LIMIT,
+): Promise<BusinessReview[]> {
+  const data = check(
+    "review_cache",
+    await client
+      .from("review_cache")
+      .select(
+        "id, provider_key, rating, review_text, author_label, published_at, last_observation, is_synthetic, assessment:review_assessments!review_cache_current_assessment_fk(classification, eligibility, verified_classification, verified_eligibility, verification_status)",
+      )
+      .eq("business_id", businessId)
+      .gt("retain_until", new Date().toISOString())
+      .order("published_at", { ascending: false })
+      .order("id", { ascending: true })
+      .limit(limit),
+  );
+  return z.array(businessReviewSchema).parse(data ?? []);
+}
+
 export const retrievalRowSchema = z.object({
   id: z.uuid(),
   provider_key: z.string(),
@@ -947,6 +1280,7 @@ export type AssessmentCursor = z.infer<typeof assessmentCursorSchema>;
 export const assessmentListSchema = z.object({
   rows: z.array(assessmentListRowSchema),
   next_cursor: assessmentCursorSchema.nullable(),
+  ...listTotal,
 });
 
 export function encodeAssessmentCursor(cursor: AssessmentCursor): string {
@@ -968,6 +1302,7 @@ export interface AssessmentFilters {
   verification?: "all" | "unverified" | "confirmed" | "corrected";
   synthetic?: "all" | "synthetic" | "real";
   business_id?: string;
+  dir?: SortDir;
   cursor?: AssessmentCursor;
 }
 
@@ -1613,7 +1948,7 @@ export function decodeTimeCursor(value: string | undefined): { at: string; id: s
 export async function fetchEmailMessages(
   client: SupabaseClient,
   orgId: string,
-  filters: { status?: string; campaign_id?: string; cursor?: { at: string; id: string } },
+  filters: { status?: string; campaign_id?: string; dir?: SortDir; cursor?: { at: string; id: string } },
 ) {
   const data = check(
     "list_email_messages",
@@ -1622,12 +1957,13 @@ export async function fetchEmailMessages(
       p_filters: {
         status: filters.status,
         campaign_id: filters.campaign_id,
+        dir: filters.dir,
         cursor: filters.cursor ? { created_at: filters.cursor.at, id: filters.cursor.id } : undefined,
       },
       p_limit: 50,
     }),
   );
-  return z.object({ rows: z.array(emailMessageRowSchema), next_cursor: timeCursorSchema.nullable() }).parse(data);
+  return z.object({ rows: z.array(emailMessageRowSchema), next_cursor: timeCursorSchema.nullable(), ...listTotal }).parse(data);
 }
 
 const deliveryCounts = {
@@ -1689,14 +2025,18 @@ export type ConversationListRow = z.infer<typeof conversationListRowSchema>;
 export async function fetchConversations(
   client: SupabaseClient,
   orgId: string,
-  filters: { view?: InboxView; q?: string; cursor?: { at: string; id: string } },
+  filters: { view?: InboxView; q?: string; dir?: SortDir; cursor?: { at: string; id: string } },
 ) {
   const data = check(
     "list_conversations",
     await client.rpc("list_conversations", { p_organisation_id: orgId, p_filters: filters, p_limit: 50 }),
   );
   return z
-    .object({ rows: z.array(conversationListRowSchema), next_cursor: z.object({ at: z.string(), id: z.uuid() }).nullable() })
+    .object({
+      rows: z.array(conversationListRowSchema),
+      next_cursor: z.object({ at: z.string(), id: z.uuid() }).nullable(),
+      ...listTotal,
+    })
     .parse(data);
 }
 
@@ -1968,19 +2308,34 @@ export const quotationRowSchema = z.object({
 });
 export type QuotationRow = z.infer<typeof quotationRowSchema>;
 
-async function businessNames(client: SupabaseClient, ids: readonly string[]): Promise<Map<string, string>> {
-  const unique = [...new Set(ids)];
-  if (unique.length === 0) return new Map();
-  const data = check("businesses", await client.from("businesses").select("id, display_name").in("id", unique));
-  return new Map(z.array(z.object({ id: z.string(), display_name: z.string() })).parse(data).map((b) => [b.id, b.display_name]));
-}
+/** Embedded business name (many-to-one), fetched in the same request as the row. */
+const BUSINESS_EMBED = "business:businesses(display_name)";
+const businessEmbedSchema = z.object({ business: z.object({ display_name: z.string() }).nullable() });
+const withBusinessName = <T extends z.infer<typeof businessEmbedSchema>>({ business, ...rest }: T) => ({
+  ...rest,
+  business_name: business?.display_name ?? "Unknown business",
+});
+
+/** Embedded case number and business name, fetched in the same request as the row. */
+const CASE_EMBED = "case:review_cases(case_number, business:businesses(display_name))";
+const caseEmbedSchema = z.object({
+  case: z.object({ case_number: z.number().int(), business: z.object({ display_name: z.string() }).nullable() }).nullable(),
+});
+const withCaseLabel = <T extends z.infer<typeof caseEmbedSchema>>({ case: c, ...rest }: T) => ({
+  ...rest,
+  case_number: c?.case_number ?? null,
+  business_name: c?.business?.display_name ?? "Unknown business",
+});
 
 export async function fetchQuotations(client: SupabaseClient, orgId: string, status?: string) {
-  let q = client.from("quotations").select(QUOTATION_COLUMNS).eq("organisation_id", orgId).order("created_at", { ascending: false }).limit(200);
+  let q = client
+    .from("quotations")
+    .select(`${QUOTATION_COLUMNS}, ${BUSINESS_EMBED}`)
+    .eq("organisation_id", orgId)
+    .order("created_at", { ascending: false })
+    .limit(200);
   if (status) q = q.eq("status", status);
-  const rows = z.array(quotationRowSchema).parse(check("quotations", await q));
-  const names = await businessNames(client, rows.map((r) => r.business_id));
-  return rows.map((r) => ({ ...r, business_name: names.get(r.business_id) ?? "Unknown business" }));
+  return z.array(quotationRowSchema.extend(businessEmbedSchema.shape)).parse(check("quotations", await q)).map(withBusinessName);
 }
 
 export const AGREEMENT_LIST_COLUMNS =
@@ -2002,11 +2357,14 @@ export const agreementListRowSchema = z.object({
 });
 
 export async function fetchAgreements(client: SupabaseClient, orgId: string, status?: string) {
-  let q = client.from("agreements").select(AGREEMENT_LIST_COLUMNS).eq("organisation_id", orgId).order("created_at", { ascending: false }).limit(200);
+  let q = client
+    .from("agreements")
+    .select(`${AGREEMENT_LIST_COLUMNS}, ${BUSINESS_EMBED}`)
+    .eq("organisation_id", orgId)
+    .order("created_at", { ascending: false })
+    .limit(200);
   if (status) q = q.eq("status", status);
-  const rows = z.array(agreementListRowSchema).parse(check("agreements", await q));
-  const names = await businessNames(client, rows.map((r) => r.business_id));
-  return rows.map((r) => ({ ...r, business_name: names.get(r.business_id) ?? "Unknown business" }));
+  return z.array(agreementListRowSchema.extend(businessEmbedSchema.shape)).parse(check("agreements", await q)).map(withBusinessName);
 }
 
 export const CLIENT_COLUMNS = "id, business_id, first_agreement_id, status, is_synthetic, created_at";
@@ -2020,11 +2378,16 @@ export const clientRowSchema = z.object({
 });
 
 export async function fetchClients(client: SupabaseClient, orgId: string) {
-  const rows = z
-    .array(clientRowSchema)
-    .parse(check("clients", await client.from("clients").select(CLIENT_COLUMNS).eq("organisation_id", orgId).order("created_at", { ascending: false })));
-  const names = await businessNames(client, rows.map((r) => r.business_id));
-  return rows.map((r) => ({ ...r, business_name: names.get(r.business_id) ?? "Unknown business" }));
+  const data = check(
+    "clients",
+    await client
+      .from("clients")
+      .select(`${CLIENT_COLUMNS}, ${BUSINESS_EMBED}`)
+      .eq("organisation_id", orgId)
+      .order("created_at", { ascending: false })
+      .limit(500),
+  );
+  return z.array(clientRowSchema.extend(businessEmbedSchema.shape)).parse(data).map(withBusinessName);
 }
 
 export const NEGOTIATION_VIEWS = ["open", "escalated", "closed", "all"] as const;
@@ -2402,30 +2765,17 @@ export const CASE_EVIDENCE_COLUMNS =
 
 /** Evidence across cases (Evidence Management), newest first, with each case's number and business. */
 export async function fetchCaseEvidence(client: SupabaseClient, orgId: string, status: "pending" | "verified" | "rejected" = "pending") {
-  const rows = z.array(caseEvidenceSchema).parse(
-    check(
-      "case_evidence",
-      await client
-        .from("case_evidence")
-        .select(CASE_EVIDENCE_COLUMNS)
-        .eq("organisation_id", orgId)
-        .eq("status", status)
-        .order("created_at", { ascending: false })
-        .limit(200),
-    ),
+  const data = check(
+    "case_evidence",
+    await client
+      .from("case_evidence")
+      .select(`${CASE_EVIDENCE_COLUMNS}, ${CASE_EMBED}`)
+      .eq("organisation_id", orgId)
+      .eq("status", status)
+      .order("created_at", { ascending: false })
+      .limit(200),
   );
-  const cases = await caseLabels(client, rows.map((r) => r.case_id));
-  return rows.map((r) => ({ ...r, case_number: cases.get(r.case_id)?.case_number ?? null, business_name: cases.get(r.case_id)?.business_name ?? "Unknown business" }));
-}
-
-async function caseLabels(client: SupabaseClient, ids: readonly string[]) {
-  const unique = [...new Set(ids)];
-  if (unique.length === 0) return new Map<string, { case_number: number; business_name: string }>();
-  const rows = z
-    .array(z.object({ id: z.string(), case_number: z.number().int(), business_id: z.string() }))
-    .parse(check("review_cases", await client.from("review_cases").select("id, case_number, business_id").in("id", unique)));
-  const names = await businessNames(client, rows.map((r) => r.business_id));
-  return new Map(rows.map((r) => [r.id, { case_number: r.case_number, business_name: names.get(r.business_id) ?? "Unknown business" }]));
+  return z.array(caseEvidenceSchema.extend(caseEmbedSchema.shape)).parse(data).map(withCaseLabel);
 }
 
 export const CASE_OUTCOME_COLUMNS =
@@ -2451,14 +2801,16 @@ export const caseOutcomeRowSchema = z.object({
 
 /** Successful (chargeable) outcomes, newest first. */
 export async function fetchCaseOutcomes(client: SupabaseClient, orgId: string) {
-  const rows = z.array(caseOutcomeRowSchema).parse(
-    check(
-      "case_outcomes",
-      await client.from("case_outcomes").select(CASE_OUTCOME_COLUMNS).eq("organisation_id", orgId).order("verified_at", { ascending: false }).limit(200),
-    ),
+  const data = check(
+    "case_outcomes",
+    await client
+      .from("case_outcomes")
+      .select(`${CASE_OUTCOME_COLUMNS}, ${CASE_EMBED}`)
+      .eq("organisation_id", orgId)
+      .order("verified_at", { ascending: false })
+      .limit(200),
   );
-  const cases = await caseLabels(client, rows.map((r) => r.case_id));
-  return rows.map((r) => ({ ...r, case_number: cases.get(r.case_id)?.case_number ?? null, business_name: cases.get(r.case_id)?.business_name ?? "Unknown business" }));
+  return z.array(caseOutcomeRowSchema.extend(caseEmbedSchema.shape)).parse(data).map(withCaseLabel);
 }
 
 // ---------------------------------------------------------------------------
@@ -2496,11 +2848,14 @@ export const invoiceListRowSchema = z.object({
 export type InvoiceListRow = z.infer<typeof invoiceListRowSchema>;
 
 export async function fetchInvoices(client: SupabaseClient, orgId: string, statuses?: readonly string[]) {
-  let q = client.from("invoices").select(INVOICE_LIST_COLUMNS).eq("organisation_id", orgId).order("created_at", { ascending: false }).limit(300);
+  let q = client
+    .from("invoices")
+    .select(`${INVOICE_LIST_COLUMNS}, ${BUSINESS_EMBED}`)
+    .eq("organisation_id", orgId)
+    .order("created_at", { ascending: false })
+    .limit(300);
   if (statuses && statuses.length > 0) q = q.in("status", [...statuses]);
-  const rows = z.array(invoiceListRowSchema).parse(check("invoices", await q));
-  const names = await businessNames(client, rows.map((r) => r.business_id));
-  return rows.map((r) => ({ ...r, business_name: names.get(r.business_id) ?? "Unknown business" }));
+  return z.array(invoiceListRowSchema.extend(businessEmbedSchema.shape)).parse(check("invoices", await q)).map(withBusinessName);
 }
 
 export async function fetchAgreementInvoices(client: SupabaseClient, agreementId: string) {
@@ -3090,4 +3445,130 @@ export type ReadinessCheck = Readiness["checks"][number];
 
 export async function fetchReadiness(client: SupabaseClient, orgId: string): Promise<Readiness> {
   return readinessSchema.parse(check("get_readiness_checks", await client.rpc("get_readiness_checks", { p_organisation_id: orgId })));
+}
+
+// ---------------------------------------------------------------------------
+// Dashboard trends and global search
+// ---------------------------------------------------------------------------
+const trendCount = z.coerce.number().int().nonnegative();
+const trendMoney = z.coerce.number().int();
+
+export const dashboardTrendsSchema = z.object({
+  from: z.string(),
+  to: z.string(),
+  series: z.array(
+    z.object({
+      date: z.string(),
+      businesses: trendCount,
+      assessments: trendCount,
+      flagged: trendCount,
+      emails_sent: trendCount,
+      replies: trendCount,
+      cases_submitted: trendCount,
+      removals: trendCount,
+      invoiced_cents: trendMoney,
+      collected_cents: trendMoney,
+      cost_micros: trendMoney,
+    }),
+  ),
+  cases_by_status: z.array(z.object({ status: z.string(), count: trendCount })),
+  opportunities_by_status: z.array(z.object({ status: z.string(), count: trendCount })),
+  invoices_by_status: z.array(z.object({ status: z.string(), count: trendCount, cents: trendMoney })),
+  assessments_by_eligibility: z.array(z.object({ eligibility: z.string(), count: trendCount })),
+});
+export type DashboardTrends = z.infer<typeof dashboardTrendsSchema>;
+
+export const TREND_WINDOWS = [7, 30, 90] as const;
+
+export async function fetchDashboardTrends(client: SupabaseClient, orgId: string, days = 30): Promise<DashboardTrends> {
+  const data = check("get_dashboard_trends", await client.rpc("get_dashboard_trends", { p_organisation_id: orgId, p_days: days }));
+  return dashboardTrendsSchema.parse(data);
+}
+
+export const searchResultsSchema = z.object({
+  businesses: z.array(
+    z.object({
+      id: z.uuid(),
+      display_name: z.string(),
+      suburb: z.string().nullable(),
+      state: z.string().nullable(),
+      industry_key: z.string().nullable(),
+      status: z.string(),
+    }),
+  ),
+  cases: z.array(z.object({ id: z.uuid(), case_number: z.number().int(), status: z.string(), business_name: z.string() })),
+  invoices: z.array(
+    z.object({
+      id: z.uuid(),
+      number_label: z.string(),
+      status: z.string(),
+      total_cents: z.coerce.number().int(),
+      business_name: z.string().nullable(),
+    }),
+  ),
+});
+export type SearchResults = z.infer<typeof searchResultsSchema>;
+
+/* -------------------------------------------------------------------------- */
+/* List statistics (one round trip per list page, streamed beside the table)   */
+/* -------------------------------------------------------------------------- */
+
+export const STAT_LISTS = ["businesses", "assessments", "opportunities", "email_messages", "conversations", "activity", "audit"] as const;
+export type StatList = (typeof STAT_LISTS)[number];
+
+export const statBucketSchema = z.object({ key: z.string(), count: numeric });
+export type StatBucket = z.infer<typeof statBucketSchema>;
+export const statDaySchema = z.object({ day: z.string(), count: numeric });
+export type StatDay = z.infer<typeof statDaySchema>;
+
+/**
+ * Statistics for the rows a list's filters select: an exact count up to a cap
+ * (`sampled` beyond it, when breakdowns describe the newest rows only), plus
+ * named breakdowns ([{key, count}]), daily series ([{day, count}]) and
+ * figures. Read the named parts with statBuckets / statDays / statFigure.
+ */
+export const listStatisticsSchema = z
+  .object({
+    count: numeric,
+    sampled: z.boolean(),
+    rating: z
+      .object({
+        rated: numeric,
+        rating_sampled: z.boolean(),
+        mean: nullableNumeric,
+        median: nullableNumeric,
+        review_count_total: numeric,
+        bands: z.array(statBucketSchema),
+      })
+      .optional(),
+  })
+  .catchall(z.unknown());
+export type ListStatistics = z.infer<typeof listStatisticsSchema>;
+
+export function statBuckets(stats: ListStatistics, key: string): StatBucket[] {
+  const parsed = z.array(statBucketSchema).safeParse(stats[key]);
+  return parsed.success ? parsed.data : [];
+}
+
+export function statDays(stats: ListStatistics, key: string): StatDay[] {
+  const parsed = z.array(statDaySchema).safeParse(stats[key]);
+  return parsed.success ? parsed.data : [];
+}
+
+export function statFigure(stats: ListStatistics, key: string): number | null {
+  const parsed = nullableNumeric.safeParse(stats[key] ?? null);
+  return parsed.success ? parsed.data : null;
+}
+
+export async function fetchListStatistics(
+  client: SupabaseClient,
+  orgId: string,
+  list: StatList,
+  filters: Record<string, unknown>,
+): Promise<ListStatistics> {
+  const data = check(
+    "get_list_statistics",
+    await client.rpc("get_list_statistics", { p_organisation_id: orgId, p_list: list, p_filters: filters }),
+  );
+  return listStatisticsSchema.parse(data);
 }

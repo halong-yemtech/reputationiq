@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { StarRating as YellowStars } from "@/components/common/star-rating";
 import { StatusBadge, toneForStatus } from "@/components/common/status-badge";
 import type { Assessment } from "@/lib/data/queries";
 import { classificationLabel } from "@/lib/intelligence/classification";
@@ -32,16 +33,9 @@ export function ReviewText({ text, evidence = [] }: { text: string | null; evide
   return <span className="whitespace-pre-line break-words">{parts}</span>;
 }
 
-/** 1–5 stars as text, so the rating reads without colour or glyph support. */
+/** A single review's 1–5 stars: yellow, with the number beside them and a spoken label. */
 export function StarRating({ rating }: { rating: number }) {
-  return (
-    <span className="whitespace-nowrap tabular-nums" aria-label={`${rating} out of 5 stars`}>
-      <span aria-hidden>{"★".repeat(rating)}</span>
-      <span aria-hidden className="text-foreground-lighter">
-        {"★".repeat(5 - rating)}
-      </span>
-    </span>
-  );
+  return <YellowStars value={rating} precision={0} size="xs" label={`${rating} out of 5 stars`} />;
 }
 
 const ELIGIBILITY_LABELS: Record<string, string> = {

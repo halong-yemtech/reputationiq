@@ -1,5 +1,7 @@
+import { PlusIcon } from "lucide-react";
 import type { Metadata } from "next";
 import { AccessDenied } from "@/components/common/access-denied";
+import { BackLink } from "@/components/common/detail";
 import { PageHeader } from "@/components/common/page-header";
 import { CampaignForm } from "@/components/discovery/campaign-form";
 import { createClient } from "@/lib/supabase/server";
@@ -15,7 +17,9 @@ export default async function NewCampaignPage() {
   const { providers, searchCostMicros } = await campaignFormData(await createClient(), org.organisation_id);
   return (
     <>
+      <BackLink href="/discovery">Business Discovery</BackLink>
       <PageHeader
+        icon={PlusIcon}
         title="New discovery campaign"
         description="Define where and what to sweep, and the most it may spend. Campaigns start as drafts."
       />

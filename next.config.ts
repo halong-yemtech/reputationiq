@@ -15,6 +15,14 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  experimental: {
+    // Keep pages the member just saw in the client cache for 30 s, so going
+    // back or switching between recent pages is instant. Every mutation calls
+    // refresh(), which clears it; live views poll on their own.
+    staleTimes: { dynamic: 30 },
+    // Tree-shake large icon and chart libraries per page.
+    optimizePackageImports: ["lucide-react", "recharts"],
+  },
   turbopack: {
     rules: {
       "*.css": {

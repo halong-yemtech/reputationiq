@@ -1,5 +1,6 @@
 "use client";
 
+import { ShieldCheckIcon, ShieldXIcon, XCircleIcon } from "lucide-react";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { ReasonDialog } from "@/components/common/reason-dialog";
@@ -18,7 +19,11 @@ export function AuthorityActions({ agreementId }: { agreementId: string }) {
   return (
     <>
       <ReasonDialog
-        trigger={<Button>Verify authority</Button>}
+        trigger={
+          <Button>
+            <ShieldCheckIcon /> Verify authority
+          </Button>
+        }
         title="Verify authority to act"
         description="Record how you confirmed this person may act for the business (e.g. phoned the listed number and spoke to the owner). Work starts only after this."
         confirmLabel="Verified"
@@ -29,7 +34,11 @@ export function AuthorityActions({ agreementId }: { agreementId: string }) {
         onConfirm={verify("verified")}
       />
       <ReasonDialog
-        trigger={<Button variant="outline">Reject authority</Button>}
+        trigger={
+          <Button variant="outline">
+            <ShieldXIcon /> Reject authority
+          </Button>
+        }
         title="Reject authority"
         description="The agreement is terminated and no work starts."
         confirmLabel="Reject"
@@ -47,7 +56,11 @@ export function AuthorityActions({ agreementId }: { agreementId: string }) {
 export function TerminateAgreementButton({ agreementId }: { agreementId: string }) {
   return (
     <ReasonDialog
-      trigger={<Button variant="outline">Terminate</Button>}
+      trigger={
+        <Button variant="outline">
+          <XCircleIcon /> Terminate
+        </Button>
+      }
       title="Terminate the agreement"
       description="Any acceptance link stops working. Accepted snapshots are kept unchanged."
       confirmLabel="Terminate"

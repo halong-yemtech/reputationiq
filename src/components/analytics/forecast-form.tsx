@@ -1,12 +1,15 @@
 "use client";
 
+import { CircleAlertIcon, PlayIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Spinner } from "@/components/ui/spinner";
 import { SCENARIO_LABELS } from "@/lib/analytics/labels";
 import { requestForecast } from "@/server/actions/analytics";
 
@@ -41,7 +44,7 @@ export function ForecastForm({ maxIterations }: { maxIterations: number }) {
 
   return (
     <form
-      className="space-y-4"
+      className="space-y-5"
       onSubmit={(e) => {
         e.preventDefault();
         start(async () => {
@@ -58,7 +61,7 @@ export function ForecastForm({ maxIterations }: { maxIterations: number }) {
         });
       }}
     >
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {input("name", "Name")}
         {input("discovered", "Businesses to discover", "The size of the discovery effort being forecast.", "numeric")}
         <Field>
@@ -81,13 +84,17 @@ export function ForecastForm({ maxIterations }: { maxIterations: number }) {
         {input("target", "Target contribution in AUD (optional)", "Adds the probability of reaching it.", "decimal")}
       </div>
       {error ? (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
+        <Alert variant="destructive">
+          <CircleAlertIcon />
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       ) : null}
-      <Button type="submit" disabled={pending}>
-        {pending ? "Queuing…" : "Run forecast"}
-      </Button>
+      <div className="flex items-center justify-end border-t pt-4">
+        <Button type="submit" disabled={pending}>
+          {pending ? <Spinner className="text-current" /> : <PlayIcon />}
+          {pending ? "Queuing…" : "Run forecast"}
+        </Button>
+      </div>
     </form>
   );
 }

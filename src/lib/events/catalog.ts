@@ -790,6 +790,19 @@ export function parseEventMetadata<T extends EventType>(type: T, metadata: unkno
 /** Human-readable label for activity feeds: "system.self_test_requested" -> "System · self test requested". */
 export function describeEventType(type: string): string {
   const [domain = type, action = ""] = type.split(".");
-  const cap = domain.charAt(0).toUpperCase() + domain.slice(1).replace(/_/g, " ");
+  // Single-company wording: the internal "organisation" domain reads as "Company".
+  const cap = domain === "organisation" ? "Company" : domain.charAt(0).toUpperCase() + domain.slice(1).replace(/_/g, " ");
   return action ? `${cap} · ${action.replace(/_/g, " ")}` : cap;
+}
+
+/** Leading domains of the catalogue's event types ("email", "payment", ...), for filters. */
+export const EVENT_DOMAINS: string[] = [...new Set(EVENT_TYPES.map((t) => t.split(".")[0]!))].sort();
+
+/** Entity types the catalogue's events are about, for filters. */
+export const EVENT_ENTITY_TYPES: string[] = [...new Set(Object.values(EVENT_CATALOG).map((e) => e.entityType as string))].sort();
+
+/** "organisation" reads as "Company" in the single-company app; other domains are humanised. */
+export function describeDomain(domain: string): string {
+  if (domain === "organisation") return "Company";
+  return domain.charAt(0).toUpperCase() + domain.slice(1).replace(/_/g, " ");
 }

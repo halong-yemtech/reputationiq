@@ -1,63 +1,70 @@
-import Link from "next/link";
-import { AppNavigation } from "@/components/app-shell/app-navigation";
-import { BrandMark } from "@/components/app-shell/brand-mark";
+import { cookies } from "next/headers";
+import { Suspense } from "react";
+import { AppSidebar, SIDEBAR_COOKIE } from "@/components/app-shell/app-sidebar";
+import { CommandPalette } from "@/components/app-shell/command-palette";
 import { ExecutionModeIndicator, LiveModeBar } from "@/components/app-shell/execution-mode";
 import { MobileNavigation } from "@/components/app-shell/mobile-navigation";
-import { OrganisationSwitcher } from "@/components/app-shell/organisation-switcher";
+import { NavigationProgress } from "@/components/app-shell/navigation-progress";
+import { Breadcrumbs, SearchTrigger, ThemeToggle } from "@/components/app-shell/top-bar";
 import { UserMenu } from "@/components/app-shell/user-menu";
 import { liveSideEffectsFlag } from "@/lib/env/server";
 import { resolveExecutionMode } from "@/lib/safety/live-mode";
 import { requireOrganisation } from "@/server/auth/session";
 
 /**
- * App shell: a full-width top bar (product mark, organisation, execution mode,
- * account), then the section rail, the section menu and the page.
+ * App shell: the sidebar (sections and pages), then a top bar
+ * (breadcrumbs, search, execution mode, theme, account) above the page.
+ * Layouts persist across navigations, so this renders once per visit. The
+ * `@drawer` slot shows record pages over the current page when they are
+ * reached by a link (intercepting routes; see src/lib/navigation/drawer-routes.ts).
  */
-export default async function AppLayout({ children }: LayoutProps<"/">) {
+export default async function AppLayout({ children, drawer }: LayoutProps<"/">) {
   const session = await requireOrganisation();
   const org = session.active;
   const decision = resolveExecutionMode(org.execution_mode, liveSideEffectsFlag());
+  const collapsed = (await cookies()).get(SIDEBAR_COOKIE)?.value === "collapsed";
 
   return (
-    <div className="flex h-svh flex-col overflow-hidden">
-      <LiveModeBar decision={decision} />
-      <header className="flex h-12 shrink-0 items-center gap-2 border-b bg-sidebar px-3">
-        <MobileNavigation permissions={org.permissions} />
-        <Link
-          href="/automation"
-          aria-label="ReputationIQ home"
-          className="hidden shrink-0 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring/50 sm:block"
-        >
-          <BrandMark />
-        </Link>
-        <span aria-hidden className="hidden text-lg font-light text-foreground-muted select-none sm:inline">
-          /
-        </span>
-        <div className="flex min-w-0 items-center">
-          <OrganisationSwitcher
-            organisations={session.memberships.map((m) => ({ id: m.organisation_id, name: m.organisation_name }))}
-            activeId={org.organisation_id}
-          />
-        </div>
-        <div className="shrink-0">
-          <ExecutionModeIndicator decision={decision} />
-        </div>
-        <div className="ml-auto flex shrink-0 items-center gap-3">
-          <span className="hidden text-xs text-foreground-lighter sm:inline">{org.role_name}</span>
-          <UserMenu
-            name={session.fullName || session.email}
-            email={session.email}
-            roleName={org.role_name}
-            aal={session.aal}
-          />
-        </div>
-      </header>
-      <div className="flex min-h-0 flex-1">
-        <AppNavigation permissions={org.permissions} />
-        <main id="main" className="min-w-0 flex-1 overflow-y-auto">
-          <div className="mx-auto w-full max-w-[1400px] space-y-6 px-4 py-6 md:px-8 md:py-8">{children}</div>
+    <div className="flex h-svh overflow-hidden bg-background">
+      <Suspense>
+        <AppSidebar permissions={org.permissions} defaultCollapsed={collapsed} />
+      </Suspense>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <LiveModeBar decision={decision} />
+        <header className="flex h-14 shrink-0 items-center gap-3 border-b bg-background/85 px-4 backdrop-blur md:px-6">
+          <MobileNavigation permissions={org.permissions} />
+          <div className="min-w-0 flex-1">
+            <Suspense>
+              <Breadcrumbs permissions={org.permissions} />
+            </Suspense>
+          </div>
+          <div className="hidden w-full max-w-sm lg:block">
+            <SearchTrigger />
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <ExecutionModeIndicator decision={decision} />
+            <ThemeToggle />
+            <UserMenu
+              name={session.fullName || session.email}
+              email={session.email}
+              roleName={org.role_name}
+              aal={session.aal}
+            />
+          </div>
+        </header>
+        {/* A page marked data-page-fill fits the window on large screens (page-fit) and scrolls inside itself (e.g. its table). */}
+        <main id="main" className="scrollbar-thin min-w-0 flex-1 overflow-y-auto page-fit:has-[[data-page-fill]]:overflow-hidden">
+          <div className="mx-auto w-full max-w-[1600px] space-y-4 px-4 py-4 md:px-5 page-fit:has-[[data-page-fill]]:h-full page-fit:has-[[data-page-fill]]:py-3">
+            {children}
+          </div>
         </main>
       </div>
+      {/* Record pages reached by a link open here, over the current page (RouteDrawer). */}
+      {drawer}
+      <CommandPalette permissions={org.permissions} />
+      <Suspense>
+        <NavigationProgress />
+      </Suspense>
     </div>
   );
 }

@@ -19,12 +19,12 @@ export function resolveExecutionMode(
   deploymentLiveEnabled: boolean | null | undefined,
 ): ExecutionDecision {
   if (organisationMode !== "live") {
-    return { mode: "simulation", reason: "The organisation is in simulation mode." };
+    return { mode: "simulation", reason: "The system is in simulation mode." };
   }
   if (deploymentLiveEnabled !== true) {
     return { mode: "simulation", reason: "Live side effects are disabled for this deployment." };
   }
-  return { mode: "live", reason: "Organisation and deployment are both live." };
+  return { mode: "live", reason: "Execution mode and deployment are both live." };
 }
 
 /**

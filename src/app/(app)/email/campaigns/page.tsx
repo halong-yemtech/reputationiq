@@ -1,14 +1,14 @@
-import { PlusIcon } from "lucide-react";
+import { ClockIcon, MegaphoneIcon, PauseCircleIcon, PlusIcon, SendIcon, SendHorizontalIcon } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { AccessDenied } from "@/components/common/access-denied";
+import { DataTable, type DataRow } from "@/components/common/data-table";
 import { DateTime } from "@/components/common/date-time";
+import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader } from "@/components/common/page-header";
+import { StatCard, StatCardGrid } from "@/components/common/stat-card";
 import { StatusBadge, humanise, toneForStatus } from "@/components/common/status-badge";
-import { SyntheticBadge } from "@/components/common/synthetic-badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { fetchEmailCampaigns } from "@/lib/data/queries";
 import { formatAudMicros } from "@/lib/money";
 import { createClient } from "@/lib/supabase/server";
@@ -16,11 +16,55 @@ import { can, requireOrganisation } from "@/server/auth/session";
 
 export const metadata: Metadata = { title: "Campaigns" };
 
+const n = (v: number) => v.toLocaleString("en-AU");
+
 export default async function CampaignsPage() {
   const session = await requireOrganisation();
   const org = session.active;
   if (!can(org, "campaigns.read")) return <AccessDenied permission="campaigns.read" />;
   const campaigns = await fetchEmailCampaigns(await createClient(), org.organisation_id);
+  const canManage = can(org, "campaigns.manage");
+
+  const count = (status: string) => campaigns.filter((c) => c.status === status).length;
+  const active = count("active");
+  const pending = count("pending_approval");
+  const paused = count("paused");
+  const dailyCapacity = campaigns.filter((c) => c.status === "active").reduce((s, c) => s + c.daily_send_limit, 0);
+  const statuses = [...new Set(campaigns.map((c) => c.status))].sort();
+  const pauseReasons = [...new Set(campaigns.map((c) => c.pause_reason).filter((r): r is string => Boolean(r)))].sort();
+
+  const rows: DataRow[] = campaigns.map((c) => ({
+    id: c.id,
+    search: `${c.name} ${c.description ?? ""} ${humanise(c.status)} ${c.pause_reason ? humanise(c.pause_reason) : ""}`,
+    facets: { status: c.status, pause: c.pause_reason },
+    sort: { name: c.name, status: c.status, limit: c.daily_send_limit, budget: c.budget_micros, created: c.created_at },
+    export: { status: humanise(c.status) },
+    cells: {
+      name: (
+        <div className="max-w-80 whitespace-normal">
+          <div className="flex flex-wrap items-center gap-2">
+            <Link href={`/email/campaigns/${c.id}`} className="font-medium text-foreground hover:text-brand-link hover:underline">
+              {c.name}
+            </Link>
+          </div>
+          {c.description ? <div className="line-clamp-1 text-xs text-foreground-lighter">{c.description}</div> : null}
+        </div>
+      ),
+      status: (
+        <div>
+          <StatusBadge tone={toneForStatus(c.status)}>{humanise(c.status)}</StatusBadge>
+          {c.pause_reason ? <div className="mt-1 text-xs text-foreground-lighter">{humanise(c.pause_reason)}</div> : null}
+        </div>
+      ),
+      limit: <span className="tabular-nums">{n(c.daily_send_limit)}</span>,
+      budget: <span className="tabular-nums">{formatAudMicros(c.budget_micros)}</span>,
+      created: (
+        <span className="text-xs">
+          <DateTime value={c.created_at} />
+        </span>
+      ),
+    },
+  }));
 
   return (
     <>
@@ -28,7 +72,7 @@ export default async function CampaignsPage() {
         title="Campaigns"
         description="Outreach sequences to qualified, compliance-eligible leads with recorded consent. The first activation needs an administrator's approval; any material change needs it again."
         actions={
-          can(org, "campaigns.manage") ? (
+          canManage ? (
             <Button asChild>
               <Link href="/email/campaigns/new">
                 <PlusIcon /> New campaign
@@ -36,49 +80,68 @@ export default async function CampaignsPage() {
             </Button>
           ) : null
         }
+      >
+        <StatCardGrid>
+          <StatCard label="Campaigns" value={n(campaigns.length)} icon={MegaphoneIcon} tone="brand" hint={`${n(count("draft"))} in draft`} />
+          <StatCard
+            label="Active"
+            value={n(active)}
+            icon={SendIcon}
+            tone="info"
+            hint={`Up to ${n(dailyCapacity)} emails a day`}
+            href="/email/queue"
+          />
+          <StatCard
+            label="Awaiting approval"
+            value={n(pending)}
+            icon={ClockIcon}
+            tone={pending > 0 ? "warning" : "default"}
+            hint="Needs an administrator"
+          />
+          <StatCard
+            label="Paused"
+            value={n(paused)}
+            icon={PauseCircleIcon}
+            tone={paused > 0 ? "warning" : "default"}
+            hint="Resuming needs the approval to still match"
+          />
+        </StatCardGrid>
+      </PageHeader>
+      <DataTable
+        noun="campaigns"
+        searchPlaceholder="Campaign name or description"
+        columns={[
+          { key: "name", header: "Campaign", sortable: true },
+          { key: "status", header: "Status", sortable: true },
+          { key: "limit", header: "Daily limit", align: "right", sortable: true, hideBelow: "md", format: "count", summary: "sum" },
+          { key: "budget", header: "Budget", align: "right", sortable: true, format: "aud_micros", summary: "sum" },
+          { key: "created", header: "Created", sortable: true, hideBelow: "md", format: "date" },
+        ]}
+        facets={[
+          { key: "status", label: "Status", allLabel: "Any status", options: statuses.map((s) => ({ value: s, label: humanise(s) })) },
+          ...(pauseReasons.length > 0
+            ? [{ key: "pause", label: "Pause reason", allLabel: "Any pause reason", options: pauseReasons.map((r) => ({ value: r, label: humanise(r) })) }]
+            : []),
+        ]}
+        rows={rows}
+        defaultSort={{ key: "created", dir: "desc" }}
+        empty={
+          <EmptyState
+            icon={SendHorizontalIcon}
+            title="No campaigns yet"
+            description="Create a campaign from approved templates. Nothing is sent until it is approved and activated."
+            action={
+              canManage ? (
+                <Button variant="outline" asChild>
+                  <Link href="/email/campaigns/new">
+                    <PlusIcon /> New campaign
+                  </Link>
+                </Button>
+              ) : null
+            }
+          />
+        }
       />
-      <Card>
-        <CardContent>
-          {campaigns.length === 0 ? (
-            <p className="p-4 text-sm text-foreground-light">No campaigns yet.</p>
-          ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Campaign</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className="text-right">Daily limit</TableHead>
-                  <TableHead className="text-right">Budget</TableHead>
-                  <TableHead>Created</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {campaigns.map((c) => (
-                  <TableRow key={c.id}>
-                    <TableCell>
-                      <div className="flex items-center gap-2">
-                        <Link href={`/email/campaigns/${c.id}`} className="font-medium text-brand-link hover:underline">
-                          {c.name}
-                        </Link>
-                        <SyntheticBadge synthetic={c.is_synthetic} />
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      <StatusBadge tone={toneForStatus(c.status)}>{humanise(c.status)}</StatusBadge>
-                      {c.pause_reason ? <div className="text-xs text-foreground-lighter">{humanise(c.pause_reason)}</div> : null}
-                    </TableCell>
-                    <TableCell className="text-right tabular-nums">{c.daily_send_limit}</TableCell>
-                    <TableCell className="text-right tabular-nums">{formatAudMicros(c.budget_micros)}</TableCell>
-                    <TableCell>
-                      <DateTime value={c.created_at} />
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
-        </CardContent>
-      </Card>
     </>
   );
 }
