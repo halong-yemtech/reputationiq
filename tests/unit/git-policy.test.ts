@@ -54,6 +54,12 @@ describe("branch names", () => {
     }
   });
 
+  it("says what to do instead of a pull request it rejects", () => {
+    expect(checkPullRequestTarget("develop", "main")[0]?.message).toContain("Promote develop into staging first, then staging into main.");
+    expect(checkPullRequestTarget("feat/review-retrieval", "main")[0]?.message).toContain("Open it into develop instead");
+    expect(checkPullRequestTarget("feat/review-retrieval", "staging")[0]?.message).toContain("Open it into develop instead");
+  });
+
   it("accepts only release tags", () => {
     expect(checkTagName("v1.2.0")).toEqual([]);
     expect(checkTagName("release-1")).not.toEqual([]);
