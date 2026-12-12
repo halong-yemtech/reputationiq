@@ -142,10 +142,15 @@ export function checkBranchName(branch: string): Violation[] {
 export function checkPullRequestTarget(head: string, base: string): Violation[] {
   const sources = PULL_REQUEST_SOURCES[base];
   if (!sources || sources.includes(head) || head.startsWith("fix/")) return [];
+  // develop is one step short of main; anything else starts its way in develop.
+  const next =
+    head === "develop"
+      ? "Promote develop into staging first, then staging into main."
+      : "Open it into develop instead; it reaches staging and main by promotion.";
   return [
     {
       rule: "pull-request-target",
-      message: `Pull requests into ${base} come from ${sources.join(" or ")}, or from a fix/ branch for a hotfix; "${head}" cannot. Open it into develop instead.`,
+      message: `Pull requests into ${base} come from ${sources.join(" or ")}, or from a fix/ branch for a hotfix; "${head}" cannot. ${next}`,
     },
   ];
 }
