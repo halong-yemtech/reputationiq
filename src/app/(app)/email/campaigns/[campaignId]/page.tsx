@@ -1,16 +1,34 @@
+import {
+  CalendarDaysIcon,
+  ClockIcon,
+  GaugeIcon,
+  InfoIcon,
+  ListOrderedIcon,
+  MailCheckIcon,
+  MailIcon,
+  PauseCircleIcon,
+  PencilIcon,
+  RepeatIcon,
+  UserCheckIcon,
+  UsersIcon,
+  WalletIcon,
+} from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AccessDenied } from "@/components/common/access-denied";
+import { DataTable, type DataRow } from "@/components/common/data-table";
 import { DateTime } from "@/components/common/date-time";
-import { PageHeader } from "@/components/common/page-header";
+import { BackLink, DetailGrid, DetailItem, DetailLayout, SectionCard, Timeline } from "@/components/common/detail";
+import { EmptyState } from "@/components/common/empty-state";
+import { PageHeader, SectionHeading } from "@/components/common/page-header";
+import { StatCard, StatCardGrid } from "@/components/common/stat-card";
 import { StatusBadge, humanise, toneForStatus } from "@/components/common/status-badge";
 import { SyntheticBadge } from "@/components/common/synthetic-badge";
 import { CampaignActions } from "@/components/outreach/campaign-actions";
 import { CampaignForm } from "@/components/outreach/campaign-form";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Button } from "@/components/ui/button";
 import { fetchAudiencePreview, fetchEmailCampaign, fetchProfileNames } from "@/lib/data/queries";
 import { formatAudMicros, microsToAudInput } from "@/lib/money";
 import { createClient } from "@/lib/supabase/server";
@@ -19,6 +37,11 @@ import { can, requireOrganisation } from "@/server/auth/session";
 import { loadCampaignFormOptions } from "../load";
 
 export const metadata: Metadata = { title: "Campaign" };
+
+/** ISO weekdays, as stored in send_days. */
+const WEEKDAYS: Record<number, string> = { 1: "Mon", 2: "Tue", 3: "Wed", 4: "Thu", 5: "Fri", 6: "Sat", 7: "Sun" };
+const hour = (h: number) => `${String(h).padStart(2, "0")}:00`;
+const n = (v: number) => v.toLocaleString("en-AU");
 
 export default async function CampaignPage(props: PageProps<"/email/campaigns/[campaignId]">) {
   const { campaignId } = await props.params;
@@ -38,164 +61,252 @@ export default async function CampaignPage(props: PageProps<"/email/campaigns/[c
     fetchProfileNames(client, [c.submitted_by, c.approved_by].filter((x): x is string => Boolean(x))),
   ]);
 
+  const activeEnrolments = enrolments.filter((e) => e.status === "active").length;
+  const outcome = (e: (typeof enrolments)[number]) => (e.status === "active" ? "active" : (e.stop_reason ?? e.status));
+  const outcomes = [...new Set(enrolments.map(outcome))].sort();
+  const stepNumbers = [...new Set(enrolments.map((e) => e.current_step))].sort((a, b) => a - b);
+  const outcomeLabel = (e: (typeof enrolments)[number]) => (e.status === "active" ? "Active" : humanise(e.stop_reason ?? e.status));
+  const recipientRows: DataRow[] = enrolments.map((e) => ({
+    id: e.id,
+    search: `${e.business?.display_name ?? ""} ${outcomeLabel(e)}`,
+    facets: { outcome: outcome(e), step: String(e.current_step) },
+    sort: {
+      business: e.business?.display_name ?? "",
+      status: outcome(e),
+      step: e.current_step,
+      enrolled: e.enrolled_at,
+      waiting: e.paused_until,
+      finished: e.finished_at,
+    },
+    export: { status: outcomeLabel(e) },
+    cells: {
+      business: (
+        <Link href={`/inbox/${e.conversation_id}`} className="font-medium text-foreground hover:text-brand-link hover:underline">
+          {e.business?.display_name ?? "Business"}
+        </Link>
+      ),
+      status: (
+        <div>
+          <StatusBadge
+            tone={toneForStatus(e.status === "active" ? "running" : e.stop_reason === "sequence_complete" ? "completed" : "cancelled")}
+          >
+            {outcomeLabel(e)}
+          </StatusBadge>
+          {e.paused_until ? (
+            <div className="mt-1 text-xs text-foreground-lighter">
+              Waiting until <DateTime value={e.paused_until} relative={false} />
+            </div>
+          ) : null}
+        </div>
+      ),
+      step: <span className="tabular-nums">{e.current_step}</span>,
+      enrolled: (
+        <span className="text-xs">
+          <DateTime value={e.enrolled_at} />
+        </span>
+      ),
+      waiting: e.paused_until ? (
+        <span className="text-xs">
+          <DateTime value={e.paused_until} relative={false} />
+        </span>
+      ) : (
+        "—"
+      ),
+      finished: e.finished_at ? (
+        <span className="text-xs">
+          <DateTime value={e.finished_at} />
+        </span>
+      ) : (
+        "—"
+      ),
+    },
+  }));
+
   return (
     <>
-      <PageHeader
-        title={c.name}
-        description={c.description ?? undefined}
-        actions={<CampaignActions campaign={c} canManage={canManage} canApprove={can(org, "campaigns.approve")} />}
-      />
-      <div className="flex flex-wrap items-center gap-2 text-sm">
-        <StatusBadge tone={toneForStatus(c.status)}>{humanise(c.status)}</StatusBadge>
-        <SyntheticBadge synthetic={c.is_synthetic} />
-        {c.approved_at ? (
-          <span className="text-foreground-light">
-            Approved <DateTime value={c.approved_at} />
-            {c.approved_by ? ` by ${names.get(c.approved_by) ?? "a member"}` : ""}
-          </span>
-        ) : null}
-        <Link href={`/email/queue?campaign_id=${c.id}`} className="text-brand-link hover:underline">
-          Emails
-        </Link>
-        <Link href="/email/campaigns" className="text-brand-link hover:underline">
-          All campaigns
-        </Link>
+      <div className="space-y-3">
+        <BackLink href="/email/campaigns">Campaigns</BackLink>
+        <PageHeader
+          title={c.name}
+          description={c.description ?? undefined}
+          meta={
+            <>
+              <StatusBadge tone={toneForStatus(c.status)}>{humanise(c.status)}</StatusBadge>
+              <SyntheticBadge synthetic={c.is_synthetic} />
+              {c.approved_at ? (
+                <span className="text-xs text-foreground-lighter">
+                  Approved <DateTime value={c.approved_at} />
+                  {c.approved_by ? ` by ${names.get(c.approved_by) ?? "a member"}` : ""}
+                </span>
+              ) : null}
+            </>
+          }
+          actions={
+            <>
+              <Button variant="outline" asChild>
+                <Link href={`/email/queue?campaign_id=${c.id}`}>
+                  <MailIcon /> Emails
+                </Link>
+              </Button>
+              <CampaignActions campaign={c} canManage={canManage} canApprove={can(org, "campaigns.approve")} />
+            </>
+          }
+        />
       </div>
       {c.status_note ? (
         <Alert>
+          {c.pause_reason ? <PauseCircleIcon /> : <InfoIcon />}
           <AlertTitle>{c.pause_reason ? `Paused: ${humanise(c.pause_reason)}` : "Note"}</AlertTitle>
           <AlertDescription>{c.status_note}</AlertDescription>
         </Alert>
       ) : null}
 
-      <div className="grid gap-6 lg:grid-cols-3">
-        <Card>
-          <CardHeader>
-            <CardTitle>Audience now</CardTitle>
-            <CardDescription>Qualified, compliance-eligible leads matching the audience.</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-1 text-sm tabular-nums">
-            <div>{preview.matching_leads} matching leads</div>
-            <div>{preview.with_eligible_contact} with an eligible contact (recorded consent)</div>
-            <div className="text-foreground-light">{preview.already_in_a_sequence} already in a sequence</div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader>
-            <CardTitle>Sequence</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <ol className="space-y-1 text-sm">
-              {steps.map((s) => (
-                <li key={s.id}>
-                  {s.step_number}. {s.version.template.name} v{s.version.version}
-                  <span className="text-foreground-lighter">
-                    {s.step_number === 1 ? " · first" : ` · ${s.delay_days} days later`}
-                    {s.version.status !== "approved" ? ` · ${s.version.status}` : ""}
+      <StatCardGrid>
+        <StatCard label="Matching leads" value={n(preview.matching_leads)} icon={UsersIcon} tone="brand" hint="Qualified, compliance-eligible leads in the audience now" />
+        <StatCard
+          label="With an eligible contact"
+          value={n(preview.with_eligible_contact)}
+          icon={MailCheckIcon}
+          tone="info"
+          hint="Recorded consent"
+        />
+        <StatCard label="Already in a sequence" value={n(preview.already_in_a_sequence)} icon={RepeatIcon} hint="Not enrolled twice" />
+        <StatCard
+          label="Enrolled"
+          value={n(enrolments.length)}
+          icon={UserCheckIcon}
+          hint={`${n(activeEnrolments)} active${enrolments.length >= 200 ? " · latest 200 shown" : ""}`}
+        />
+      </StatCardGrid>
+
+      <DetailLayout
+        main={
+          <>
+            {editable && options ? (
+              <SectionCard
+                title="Edit"
+                icon={PencilIcon}
+                description={
+                  c.status === "approved" || c.status === "paused"
+                    ? "Changing the audience, identity, steps, limits, budget or window sends the campaign back for approval."
+                    : "Changes to a campaign awaiting approval return it to draft."
+                }
+              >
+                <CampaignForm
+                  organisationId={org.organisation_id}
+                  campaignId={c.id}
+                  options={options}
+                  initial={{
+                    name: c.name,
+                    description: c.description ?? "",
+                    sendingIdentityId: c.sending_identity_id ?? "",
+                    states: (c.audience.states ?? []) as never,
+                    industryKeys: (c.audience.industry_keys ?? []) as never,
+                    minScore: c.audience.min_score == null ? "" : String(c.audience.min_score),
+                    dailySendLimit: c.daily_send_limit,
+                    maxRecipients: c.max_recipients,
+                    budgetAud: microsToAudInput(c.budget_micros),
+                    windowStart: c.send_window_start,
+                    windowEnd: c.send_window_end,
+                    sendDays: c.send_days,
+                    steps: steps.map((s) => ({ templateVersionId: s.template_version_id, delayDays: s.delay_days })),
+                  }}
+                />
+              </SectionCard>
+            ) : null}
+
+            <section className="space-y-3">
+              <SectionHeading title="Recipients" description="One sequence per business. Stops are recorded with their reason." />
+              <DataTable
+                noun="businesses"
+                searchPlaceholder="Business name"
+                columns={[
+                  { key: "business", header: "Business", sortable: true },
+                  { key: "status", header: "Status" },
+                  { key: "step", header: "Step", align: "right", sortable: true },
+                  { key: "enrolled", header: "Enrolled", sortable: true, hideBelow: "md", format: "date" },
+                  { key: "waiting", header: "Waiting until", format: "date", hidden: true },
+                  { key: "finished", header: "Finished", format: "date", hidden: true },
+                ]}
+                facets={[
+                  ...(outcomes.length > 1
+                    ? [{ key: "outcome", label: "Status", allLabel: "Any status", options: outcomes.map((o) => ({ value: o, label: humanise(o) })) }]
+                    : []),
+                  ...(stepNumbers.length > 1
+                    ? [{ key: "step", label: "Step", allLabel: "Any step", options: stepNumbers.map((v) => ({ value: String(v), label: `Step ${v}` })) }]
+                    : []),
+                ]}
+                rows={recipientRows}
+                defaultSort={{ key: "enrolled", dir: "desc" }}
+                empty={
+                  <EmptyState
+                    icon={UsersIcon}
+                    title="No businesses enrolled yet"
+                    description="Eligible leads are enrolled once the campaign is approved and active."
+                  />
+                }
+              />
+            </section>
+          </>
+        }
+        side={
+          <>
+            <SectionCard title="Sequence" icon={ListOrderedIcon} description={`${steps.length} step${steps.length === 1 ? "" : "s"}`}>
+              {steps.length === 0 ? (
+                <p className="text-sm text-foreground-lighter">No steps.</p>
+              ) : (
+                <Timeline
+                  items={steps.map((s) => ({
+                    id: s.id,
+                    icon: MailIcon,
+                    tone: s.version.status !== "approved" ? ("warning" as const) : ("default" as const),
+                    title: (
+                      <>
+                        <span className="font-medium">
+                          {s.step_number}. {s.version.template.name}
+                        </span>{" "}
+                        <span className="text-foreground-lighter">v{s.version.version}</span>
+                      </>
+                    ),
+                    meta: (
+                      <>
+                        {s.step_number === 1 ? "First email" : `${s.delay_days} days later`}
+                        {s.version.status !== "approved" ? ` · ${s.version.status}` : ""}
+                      </>
+                    ),
+                  }))}
+                />
+              )}
+            </SectionCard>
+            <SectionCard title="Limits" icon={GaugeIcon}>
+              <DetailGrid columns={2}>
+                <DetailItem label="Emails a day" icon={MailIcon}>
+                  <span className="tabular-nums">{n(c.daily_send_limit)}</span>
+                </DetailItem>
+                <DetailItem label="Businesses, at most" icon={UsersIcon}>
+                  <span className="tabular-nums">{n(c.max_recipients)}</span>
+                </DetailItem>
+                <DetailItem label="Budget" icon={WalletIcon}>
+                  <span className="tabular-nums">{formatAudMicros(c.budget_micros)}</span>
+                </DetailItem>
+                <DetailItem label="Sending window" icon={ClockIcon}>
+                  {hour(c.send_window_start)}–{hour(c.send_window_end)}
+                  <span className="block text-xs text-foreground-lighter">Recipient&apos;s time</span>
+                </DetailItem>
+                <DetailItem label="Days" icon={CalendarDaysIcon} className="sm:col-span-2">
+                  <span className="flex flex-wrap gap-1">
+                    {c.send_days.map((d) => (
+                      <span key={d} className="rounded-md border bg-surface-100 px-1.5 py-0.5 text-xs text-foreground-light">
+                        {WEEKDAYS[d] ?? d}
+                      </span>
+                    ))}
                   </span>
-                </li>
-              ))}
-              {steps.length === 0 ? <li className="text-foreground-light">No steps.</li> : null}
-            </ol>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader>
-            <CardTitle>Limits</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-1 text-sm">
-            <div>{c.daily_send_limit} emails a day, up to {c.max_recipients} businesses</div>
-            <div>Budget {formatAudMicros(c.budget_micros)}</div>
-            <div>
-              {String(c.send_window_start).padStart(2, "0")}:00–{String(c.send_window_end).padStart(2, "0")}:00 recipient&apos;s time,
-              days {c.send_days.join(", ")}
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      {editable && options ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Edit</CardTitle>
-            <CardDescription>
-              {c.status === "approved" || c.status === "paused"
-                ? "Changing the audience, identity, steps, limits, budget or window sends the campaign back for approval."
-                : "Changes to a campaign awaiting approval return it to draft."}
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <CampaignForm
-              organisationId={org.organisation_id}
-              campaignId={c.id}
-              options={options}
-              initial={{
-                name: c.name,
-                description: c.description ?? "",
-                sendingIdentityId: c.sending_identity_id ?? "",
-                states: (c.audience.states ?? []) as never,
-                industryKeys: (c.audience.industry_keys ?? []) as never,
-                minScore: c.audience.min_score == null ? "" : String(c.audience.min_score),
-                dailySendLimit: c.daily_send_limit,
-                maxRecipients: c.max_recipients,
-                budgetAud: microsToAudInput(c.budget_micros),
-                windowStart: c.send_window_start,
-                windowEnd: c.send_window_end,
-                sendDays: c.send_days,
-                steps: steps.map((s) => ({ templateVersionId: s.template_version_id, delayDays: s.delay_days })),
-              }}
-            />
-          </CardContent>
-        </Card>
-      ) : null}
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Recipients</CardTitle>
-          <CardDescription>One sequence per business. Stops are recorded with their reason.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          {enrolments.length === 0 ? (
-            <p className="p-4 text-sm text-foreground-light">No businesses enrolled yet.</p>
-          ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Business</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className="text-right">Step</TableHead>
-                  <TableHead>Enrolled</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {enrolments.map((e) => (
-                  <TableRow key={e.id}>
-                    <TableCell>
-                      <Link href={`/inbox/${e.conversation_id}`} className="text-brand-link hover:underline">
-                        {e.business?.display_name ?? "Business"}
-                      </Link>
-                    </TableCell>
-                    <TableCell>
-                      <StatusBadge tone={toneForStatus(e.status === "active" ? "running" : e.stop_reason === "sequence_complete" ? "completed" : "cancelled")}>
-                        {e.status === "active" ? "Active" : humanise(e.stop_reason ?? e.status)}
-                      </StatusBadge>
-                      {e.paused_until ? (
-                        <div className="text-xs text-foreground-lighter">
-                          Waiting until <DateTime value={e.paused_until} relative={false} />
-                        </div>
-                      ) : null}
-                    </TableCell>
-                    <TableCell className="text-right tabular-nums">{e.current_step}</TableCell>
-                    <TableCell>
-                      <DateTime value={e.enrolled_at} />
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
-        </CardContent>
-      </Card>
+                </DetailItem>
+              </DetailGrid>
+            </SectionCard>
+          </>
+        }
+      />
     </>
   );
 }

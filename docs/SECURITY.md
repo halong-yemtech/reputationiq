@@ -33,7 +33,7 @@
 - Post-login redirect restricted to same-origin relative paths (`safeNextPath`, tested against `//host`, `/\host`, absolute and `javascript:` URLs).
 - Headers on every route: `X-Frame-Options: DENY`, `Content-Security-Policy: frame-ancestors 'none'; base-uri 'self'; form-action 'self'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, a restrictive `Permissions-Policy`, and `X-Powered-By` removed (verified by Playwright).
 - `robots: noindex`.
-- The active organisation cookie is httpOnly and SameSite=Lax, and is checked against memberships on every request. It is never trusted on its own.
+- There is no active-organisation cookie: the app runs one company, and the session takes the organisation from the signed-in person's own membership, re-read on every request. Tenant isolation is still enforced by RLS on `organisation_id`.
 
 ### Operations
 - Health probe reveals only whether configuration is complete, never which values are set.

@@ -1,5 +1,16 @@
 "use client";
 
+import {
+  BadgeCheckIcon,
+  BanIcon,
+  PauseIcon,
+  PlayIcon,
+  RotateCcwIcon,
+  SendIcon,
+  Undo2Icon,
+  XIcon,
+  type LucideIcon,
+} from "lucide-react";
 import { useTransition } from "react";
 import { toast } from "sonner";
 import { ReasonDialog } from "@/components/common/reason-dialog";
@@ -34,7 +45,7 @@ export function CampaignActions({
       if (r.ok) toast.success(MESSAGES[action]);
       return r;
     });
-  const quick = (action: Action, label: string, variant: "default" | "outline" = "default") => (
+  const quick = (action: Action, label: string, Icon: LucideIcon, variant: "default" | "outline" = "default") => (
     <Button
       variant={variant}
       disabled={pending}
@@ -45,18 +56,22 @@ export function CampaignActions({
         })
       }
     >
-      {label}
+      <Icon /> {label}
     </Button>
   );
   const s = campaign.status;
   return (
     <div className="flex flex-wrap gap-2">
-      {canManage && s === "draft" ? quick("submit", "Submit for approval") : null}
+      {canManage && s === "draft" ? quick("submit", "Submit for approval", SendIcon) : null}
       {canApprove && s === "pending_approval" ? (
         <>
-          {quick("approve", "Approve")}
+          {quick("approve", "Approve", BadgeCheckIcon)}
           <ReasonDialog
-            trigger={<Button variant="outline">Send back</Button>}
+            trigger={
+              <Button variant="outline">
+                <Undo2Icon /> Send back
+              </Button>
+            }
             title="Send the campaign back to draft"
             description="Explain what needs to change."
             confirmLabel="Send back"
@@ -65,10 +80,14 @@ export function CampaignActions({
           />
         </>
       ) : null}
-      {canManage && s === "approved" ? quick("activate", "Activate") : null}
+      {canManage && s === "approved" ? quick("activate", "Activate", PlayIcon) : null}
       {canManage && s === "active" ? (
         <ReasonDialog
-          trigger={<Button variant="outline">Pause</Button>}
+          trigger={
+            <Button variant="outline">
+              <PauseIcon /> Pause
+            </Button>
+          }
           title="Pause the campaign"
           description="Queued messages wait. Resuming needs the approval to still match the campaign."
           confirmLabel="Pause"
@@ -76,10 +95,14 @@ export function CampaignActions({
           onConfirm={(reason) => run("pause", reason)}
         />
       ) : null}
-      {canManage && s === "paused" ? quick("resume", "Resume") : null}
+      {canManage && s === "paused" ? quick("resume", "Resume", PlayIcon) : null}
       {canManage && !["completed", "cancelled"].includes(s) ? (
         <ReasonDialog
-          trigger={<Button variant="ghost">Cancel campaign</Button>}
+          trigger={
+            <Button variant="ghost">
+              <BanIcon /> Cancel campaign
+            </Button>
+          }
           title="Cancel the campaign"
           description="Every active sequence stops and queued messages are cancelled. This cannot be undone."
           confirmLabel="Cancel campaign"
@@ -100,7 +123,7 @@ export function MessageActions({ messageId, status }: { messageId: string; statu
         <ReasonDialog
           trigger={
             <Button size="sm" variant="outline">
-              Retry
+              <RotateCcwIcon /> Retry
             </Button>
           }
           title="Retry this email"
@@ -117,7 +140,7 @@ export function MessageActions({ messageId, status }: { messageId: string; statu
       <ReasonDialog
         trigger={
           <Button size="sm" variant="ghost">
-            Cancel
+            <XIcon /> Cancel
           </Button>
         }
         title="Cancel this email"

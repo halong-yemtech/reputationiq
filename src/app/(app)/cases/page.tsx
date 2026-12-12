@@ -1,16 +1,27 @@
+import {
+  BadgeCheckIcon,
+  BriefcaseIcon,
+  CircleDollarSignIcon,
+  ClockAlertIcon,
+  FileSearchIcon,
+  FolderOpenIcon,
+  type LucideIcon,
+} from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { AccessDenied } from "@/components/common/access-denied";
+import { DataTable, type DataRow } from "@/components/common/data-table";
 import { DateTime } from "@/components/common/date-time";
+import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader } from "@/components/common/page-header";
+import { StatCard, StatCardGrid } from "@/components/common/stat-card";
 import { StatusBadge, humanise, toneForStatus } from "@/components/common/status-badge";
 import { SyntheticBadge } from "@/components/common/synthetic-badge";
-import { Card, CardContent } from "@/components/ui/card";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { ViewTabs } from "@/components/common/view-tabs";
+import { Button } from "@/components/ui/button";
 import { formatAud } from "@/lib/commercial/pricing";
 import { CASE_VIEWS, fetchReviewCases, type CaseView } from "@/lib/data/queries";
 import { createClient } from "@/lib/supabase/server";
-import { cn } from "@/lib/utils";
 import { can, requireOrganisation } from "@/server/auth/session";
 
 export const metadata: Metadata = { title: "Review Cases" };
@@ -55,6 +66,11 @@ const VIEW_COPY: Record<CaseView, { label: string; title: string; description: s
 
 const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 
+/** How many of these times have already passed (as of this request). */
+function countDue(times: readonly (string | null)[], now = Date.now()): number {
+  return times.filter((t) => t !== null && Date.parse(t) <= now).length;
+}
+
 export default async function CasesPage(props: PageProps<"/cases">) {
   const session = await requireOrganisation();
   const org = session.active;
@@ -65,83 +81,175 @@ export default async function CasesPage(props: PageProps<"/cases">) {
   const rows = await fetchReviewCases(await createClient(), org.organisation_id, view);
   const copy = VIEW_COPY[view];
 
+  const pendingEvidence = rows.reduce((n, c) => n + c.pending_evidence, 0);
+  const feeTotal = rows.reduce((n, c) => n + c.unit_price_cents, 0);
+  const checksDue = countDue(rows.map((c) => c.next_check_at));
+  const billable = rows.filter((c) => c.billing_eligible).length;
+
+  const statuses = [...new Set(rows.map((c) => c.status))].sort();
+  const policies = [...new Set(rows.map((c) => c.policy_key).filter((p): p is string => Boolean(p)))].sort();
+  const appeals = [...new Set(rows.map((c) => c.appeal_status))].sort();
+  const states = [...new Set(rows.map((c) => c.business.state).filter((s): s is string => Boolean(s)))].sort();
+
+  const tableRows: DataRow[] = rows.map((c) => ({
+    id: c.id,
+    search: `C-${c.case_number} ${c.case_number} ${c.business.display_name} ${c.business.suburb ?? ""} ${c.business.state ?? ""} ${c.policy_key ?? ""} ${c.policy_key ? humanise(c.policy_key) : ""} ${humanise(c.status)}`,
+    facets: {
+      status: c.status,
+      policy: c.policy_key,
+      appeal: c.appeal_status,
+      state: c.business.state,
+      billing: c.billing_eligible ? "eligible" : "not_eligible",
+    },
+    sort: {
+      case: c.case_number,
+      business: c.business.display_name,
+      status: c.status,
+      policy: c.policy_key,
+      fee: c.unit_price_cents,
+      evidence: c.pending_evidence,
+      submitted: c.submitted_at,
+      last_check: c.last_check_at,
+      next_check: c.next_check_at,
+      opened: c.created_at,
+    },
+    export: {
+      case: `C-${c.case_number}`,
+      status: humanise(c.status),
+      policy: c.policy_key ? humanise(c.policy_key) : null,
+    },
+    cells: {
+      case: (
+        <span className="inline-flex items-center gap-2">
+          <Link href={`/cases/${c.id}`} className="font-medium text-brand-link tabular-nums hover:underline">
+            C-{c.case_number}
+          </Link>
+          <SyntheticBadge synthetic={c.is_synthetic} />
+        </span>
+      ),
+      business: (
+        <div className="max-w-64 whitespace-normal">
+          <Link href={`/businesses/${c.business.id}`} className="text-foreground hover:text-brand-link hover:underline">
+            {c.business.display_name}
+          </Link>
+          <div className="text-xs text-foreground-lighter">
+            {[c.business.suburb, c.business.state].filter(Boolean).join(" ") || "—"}
+          </div>
+        </div>
+      ),
+      status: (
+        <div className="flex flex-wrap items-center gap-1">
+          <StatusBadge tone={toneForStatus(c.status)}>{humanise(c.status)}</StatusBadge>
+          {c.pending_evidence > 0 ? <StatusBadge tone="warning">{c.pending_evidence} evidence to verify</StatusBadge> : null}
+          {c.appeal_status !== "none" ? <StatusBadge tone="info">Appeal {humanise(c.appeal_status).toLowerCase()}</StatusBadge> : null}
+        </div>
+      ),
+      policy: <span className="text-xs">{c.policy_key ? humanise(c.policy_key) : "—"}</span>,
+      fee: <span className="tabular-nums">{formatAud(c.unit_price_cents)}</span>,
+      evidence: <span className="tabular-nums">{c.pending_evidence.toLocaleString("en-AU")}</span>,
+      submitted: c.submitted_at ? (
+        <span className="text-xs">
+          <DateTime value={c.submitted_at} />
+        </span>
+      ) : (
+        "—"
+      ),
+      opened: (
+        <span className="text-xs">
+          <DateTime value={c.created_at} />
+        </span>
+      ),
+      last_check: c.last_check_at ? (
+        <span className="text-xs">
+          {humanise(c.last_check_status ?? "unknown")} · <DateTime value={c.last_check_at} />
+        </span>
+      ) : (
+        "—"
+      ),
+      next_check: c.next_check_at ? (
+        <span className="text-xs">
+          <DateTime value={c.next_check_at} />
+        </span>
+      ) : (
+        "—"
+      ),
+    },
+  }));
+
+  const stats: { label: string; value: string; icon: LucideIcon; tone: "default" | "brand" | "warning" | "info"; hint: string }[] = [
+    { label: `${copy.label} cases`, value: rows.length.toLocaleString("en-AU"), icon: FolderOpenIcon, tone: "brand", hint: rows.length >= 200 ? "Showing the latest 200" : "In this view" },
+    { label: "Evidence to verify", value: pendingEvidence.toLocaleString("en-AU"), icon: FileSearchIcon, tone: pendingEvidence > 0 ? "warning" : "default", hint: "Needs a second person" },
+    { label: "Checks due", value: checksDue.toLocaleString("en-AU"), icon: ClockAlertIcon, tone: checksDue > 0 ? "warning" : "default", hint: "Next check time has passed" },
+    { label: "Fees in view", value: formatAud(feeTotal), icon: CircleDollarSignIcon, tone: "info", hint: `${billable.toLocaleString("en-AU")} billable on success` },
+  ];
+
   return (
     <>
-      <PageHeader title={copy.title} description={copy.description} />
-      <nav aria-label="Case views" className="flex flex-wrap gap-1">
-        {CASE_VIEWS.map((v) => (
-          <Link
-            key={v}
-            href={v === "open" ? "/cases" : `/cases?view=${v}`}
-            aria-current={v === view ? "page" : undefined}
-            className={cn(
-              "rounded-md px-3 py-1.5 text-sm",
-              v === view ? "bg-surface-200 text-foreground" : "text-foreground-light hover:bg-surface-100",
-            )}
-          >
-            {VIEW_COPY[v].label}
-          </Link>
+      <PageHeader
+        title={copy.title}
+        description={copy.description}
+        actions={
+          <Button variant="outline" asChild>
+            <Link href="/cases/evidence">
+              <BadgeCheckIcon /> Evidence review
+            </Link>
+          </Button>
+        }
+      />
+      <ViewTabs
+        label="Case views"
+        value={view}
+        tabs={CASE_VIEWS.map((v) => ({ value: v, label: VIEW_COPY[v].label, href: v === "open" ? "/cases" : `/cases?view=${v}` }))}
+      />
+      <StatCardGrid>
+        {stats.map((s) => (
+          <StatCard key={s.label} label={s.label} value={s.value} icon={s.icon} tone={s.tone} hint={s.hint} />
         ))}
-        <Link href="/cases/evidence" className="rounded-md px-3 py-1.5 text-sm text-foreground-light hover:bg-surface-100">
-          Evidence
-        </Link>
-      </nav>
-      <Card>
-        <CardContent>
-          {rows.length === 0 ? (
-            <p className="p-4 text-sm text-foreground-light">
-              No cases here. Cases open automatically when a customer accepts an agreement.
-            </p>
-          ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Case</TableHead>
-                  <TableHead>Business</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Policy</TableHead>
-                  <TableHead className="text-right">Fee (ex GST)</TableHead>
-                  <TableHead>Last check</TableHead>
-                  <TableHead>Next check</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {rows.map((c) => (
-                  <TableRow key={c.id}>
-                    <TableCell>
-                      <Link href={`/cases/${c.id}`} className="text-brand-link hover:underline">
-                        C-{c.case_number}
-                      </Link>{" "}
-                      <SyntheticBadge synthetic={c.is_synthetic} />
-                    </TableCell>
-                    <TableCell className="max-w-64 whitespace-normal">{c.business.display_name}</TableCell>
-                    <TableCell>
-                      <div className="flex flex-wrap items-center gap-1">
-                        <StatusBadge tone={toneForStatus(c.status)}>{humanise(c.status)}</StatusBadge>
-                        {c.pending_evidence > 0 ? (
-                          <StatusBadge tone="warning">{c.pending_evidence} evidence to verify</StatusBadge>
-                        ) : null}
-                      </div>
-                    </TableCell>
-                    <TableCell className="text-xs">{c.policy_key ? humanise(c.policy_key) : "—"}</TableCell>
-                    <TableCell className="text-right tabular-nums">{formatAud(c.unit_price_cents)}</TableCell>
-                    <TableCell className="text-xs">
-                      {c.last_check_at ? (
-                        <>
-                          {humanise(c.last_check_status ?? "unknown")} · <DateTime value={c.last_check_at} />
-                        </>
-                      ) : (
-                        "—"
-                      )}
-                    </TableCell>
-                    <TableCell className="text-xs">{c.next_check_at ? <DateTime value={c.next_check_at} /> : "—"}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
-        </CardContent>
-      </Card>
+      </StatCardGrid>
+      <DataTable
+        noun="cases"
+        searchPlaceholder="Case number, business or policy"
+        columns={[
+          { key: "case", header: "Case", sortable: true },
+          { key: "business", header: "Business", sortable: true },
+          { key: "status", header: "Status", sortable: true },
+          { key: "policy", header: "Policy", hideBelow: "lg" },
+          { key: "fee", header: "Fee (ex GST)", align: "right", sortable: true, format: "aud_cents", summary: "sum" },
+          { key: "evidence", header: "Evidence to verify", align: "right", format: "count", summary: "sum", hidden: true },
+          { key: "submitted", header: "Submitted", format: "date", hidden: true },
+          { key: "last_check", header: "Last check", sortable: true, hideBelow: "md", format: "date" },
+          { key: "next_check", header: "Next check", sortable: true, hideBelow: "md", format: "date" },
+          { key: "opened", header: "Opened", format: "date", hidden: true },
+        ]}
+        facets={[
+          { key: "status", label: "Status", allLabel: "Any status", options: statuses.map((s) => ({ value: s, label: humanise(s) })) },
+          ...(policies.length > 1
+            ? [{ key: "policy", label: "Policy", allLabel: "Any policy", options: policies.map((p) => ({ value: p, label: humanise(p) })) }]
+            : []),
+          ...(appeals.length > 1
+            ? [{ key: "appeal", label: "Appeal", allLabel: "Any appeal", options: appeals.map((a) => ({ value: a, label: humanise(a) })) }]
+            : []),
+          ...(states.length > 1 ? [{ key: "state", label: "State", allLabel: "Any state", options: states.map((s) => ({ value: s, label: s })) }] : []),
+          {
+            key: "billing",
+            label: "Billing",
+            allLabel: "Any billing",
+            options: [
+              { value: "eligible", label: "Billable on success" },
+              { value: "not_eligible", label: "Not billable" },
+            ],
+          },
+        ]}
+        rows={tableRows}
+        defaultSort={{ key: "case", dir: "desc" }}
+        empty={
+          <EmptyState
+            icon={BriefcaseIcon}
+            title="No cases here"
+            description="Cases open automatically when a customer accepts an agreement."
+          />
+        }
+      />
     </>
   );
 }

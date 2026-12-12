@@ -1,6 +1,6 @@
 # Progress
 
-_Last updated: 2026-12-11._
+_Last updated: 2026-12-12._
 
 ## Phase 1: Foundation ✅ (code complete; see "Not yet verified")
 
@@ -563,6 +563,49 @@ Specification §38–41. Work is on branch `feat/p9-readiness`.
   - The synthetic provider's daily spending limit is lifted, because the accelerated clock cannot reach tomorrow.
   - Staff merge true duplicates (the mock's ground truth), add notes to qualified leads, and record the outreach policy.
   - A `seed` scenario was added: 4 states × 5 industries × 100 businesses.
+
+## UI overhaul and list performance (2026-12-12, branch `feat/ui-overhaul`)
+
+### Delivered
+- **Theme and shell.** New neutral palette and radius, card shadows, a validated chart palette (`--viz-1..8`) and a yellow rating colour. Collapsible sidebar with grouped navigation and a distinct icon for every page (reviews use a yellow star), breadcrumbs, a ⌘K command palette that searches businesses, cases and invoices (`search_records`), a navigation progress bar, theme toggle. (The workspace switcher was later removed with the organisation concept; see below.)
+- **Components** (`src/components/common/`): `PageHeader` with the page's icon, `StatCard` (change and sparkline), `ChartCard` with `TrendChart`, `DonutChart`, `BarList` and a table view for every chart, `DataTable` (search, facets, sort, page sizes), `ListToolbar` (URL-driven search and filters with a spinner), `Pager`, `ViewTabs`, `SegmentedLinks`, `EmptyState`, `StarRating`, `Spinner`, skeletons, and record-page building blocks (`BackLink`, `SectionCard`, `DetailGrid`, `Timeline`).
+- **Dashboard** rebuilt: 7/30/90-day KPIs with change against the previous period and sparklines; charts for discovery and analysis, outreach, revenue, cases by status, opportunity pipeline and review eligibility (`get_dashboard_trends`).
+- **Pages** restyled onto these components, with server paging kept where the list is large (businesses, assessments, opportunities, leads, email queue, inbox) and `DataTable` for bounded work queues.
+- **Loading:** a `loading.tsx` skeleton beside every page; client router cache for 30 s; package import optimisation for icons and charts.
+- **Performance** (`20261211002100`, `20261211002200`, applied to the development project with the owner's approval):
+  - assessments list: index-first page selection and a capped count, 2.6–3.9 s → 43 ms in the database;
+  - business search: trigram index plus exact phone, domain, postcode and ABN matches, 31 ms; capped total;
+  - created-order and status indexes for the other large lists;
+  - quotations, agreements, clients, invoices, case evidence and outcomes read the business or case name in the same request instead of a second (and for cases, third) round trip.
+
+- **One company, no "organisation" in the app.** The session uses the signed-in person's membership; the workspace switcher, the create-organisation form and action, and the active-organisation cookie are gone. People without access see an "access isn't set up yet" page with Sign out. The company is created once by `scripts/create-staff-user.mts --company`. Permission names, event areas and safety messages say "company". `organisation_id` stays in the schema for RLS, audit and safety gates, and all data is kept.
+- **Icons.** Navigation, page headers and stat cards use the standard icon style, the reviews star included. Yellow is kept only for star ratings themselves.
+- **Every table pages, sorts, filters and reports statistics.**
+  - Server-paged lists: businesses, assessments, the verification queue, opportunities, leads, email queue, inbox, activity and audit logs.
+    - `SortableHead` column headers sort through the URL: businesses by name, first seen or created, either direction; the others by direction, or by score, value or due date.
+    - New filters on activity (area, record type, actor, order) and audit logs (action, record type, actor, order).
+    - `ListStatistics`: headline cards plus breakdown charts and a 30-day series over every matching row (`get_list_statistics`).
+    - Email and inbox now show totals.
+  - `DataTable` lists:
+    - A totals row, multi-select facets with counts, a column picker and CSV export.
+    - An Analyse panel: descriptive statistics, date ranges and group-by.
+    - Value formats: AUD cents and micro-dollars, percent, basis points, durations, dates.
+    - Sits flush inside cards.
+  - Two parallel passes annotated every bounded table in the app with these, and converted about 18 plain record tables to `DataTable`. Chart table views, statistical result tables, invoice lines and the coverage matrix stay plain on purpose.
+- **Migration `20261212000100_list_sorting_statistics.sql`.** Its functions were run on PGlite: every sort and direction, keyset paging with no overlap, the legacy cursor, all seven statistics lists, and the `22023` error for an unknown list. Applied to the development project with the owner's approval (2026-12-12) and recorded in its migration history.
+- **Empty "Toredi" organisation removed from the development project (2026-12-12).** It held no business data, only its setup rows and the hourly statistics jobs queued for it. The owner ran the deletion in the SQL editor as one transaction: guards for the right organisation and no business data, its queue messages removed, the `riq.allow_audit_purge` opt-in for its 4 audit-log entries, then the cascade. Verified afterwards: no rows, jobs or audit entries left for it, and one organisation remains.
+- **Record drawers.** A record opened by a link appears in a wide drawer over the page it came from. This covers businesses, cases, invoices, opportunities, negotiations, agreements, conversations, discovery campaigns and runs, email campaigns and templates, experiments, Monte Carlo runs and integrations. The URL stays the record's own; refreshing, opening it directly or *Open full page* shows the full page. Links inside the drawer replace it in place, and Close, Escape and Back return to the list. Static pages beside those records (possible duplicates, evidence, new campaign and so on) still open as pages. Checked in a production build against the development project: the drawer frame appears in about 0.26 s, content follows as the page's data arrives, and there were no console errors.
+- **Rating breakdown.** Clicking a business's rating (businesses list, business, opportunity, conversation) opens how it is made up: reviews by star rating with counts and shares, the sum and division that give the average, and a plain note on how that average relates to the listed figure. The note covers a sample of reviews, a provider that returned fewer reviews than the listing counts, and an average that rounds to the listed rating. The business page's review card shows the same breakdown.
+
+### Not yet verified
+- `pnpm test`, `pnpm test:db` and `pnpm test:e2e` were not run for this work (the owner deferred testing). Component tests next to restyled components may need their queries updated. `tests/db/security-posture.test.ts` passes with the new migration.
+- Load testing at millions of rows on Supabase. The indexes and capped counts are designed for it; only the seed data volume has been measured.
+
+### Known limitations and decisions
+- `DataTable` lists are bounded work queues (200–500 rows); their "All" views show the most recent rows only. Move a list to server paging (`ListToolbar` + `Pager`) if it must browse beyond that.
+- Totals beyond the cap read "10,000+" rather than an exact figure, by design. List statistics are exact up to 100,000 rows (50,000 for assessments, activity and audit), and above that they describe the newest rows and say so.
+- Activity and audit filters on a rare record type or actor can scan many rows to fill a page. Add a composite index if that proves slow at volume.
+- The breadcrumbs follow the URL, so while a drawer is open they name the record rather than the list underneath.
 
 ## Next
 

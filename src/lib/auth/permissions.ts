@@ -145,3 +145,20 @@ export function hasPermission(granted: Iterable<string>, permission: Permission)
   for (const p of granted) if (p === permission) return true;
   return false;
 }
+
+const AREA_LABELS: Record<string, string> = { organisation: "Company", ai: "AI" };
+
+/**
+ * A permission as people read it: "Reviews: verify", "Company: manage". The
+ * key itself (e.g. `organisation.manage`) is what the database checks.
+ */
+export function permissionLabel(permission: string): string {
+  const [area = permission, action] = permission.split(".");
+  const name = AREA_LABELS[area] ?? area.charAt(0).toUpperCase() + area.slice(1).replaceAll("_", " ");
+  return action ? `${name}: ${action.replaceAll("_", " ")}` : name;
+}
+
+/** Permission descriptions as stored in the database, in the app's single-company wording. */
+export function permissionDescription(description: string): string {
+  return description.replace(/\borganisation(s)?\b/gi, (_m, plural: string | undefined) => (plural ? "companies" : "company"));
+}

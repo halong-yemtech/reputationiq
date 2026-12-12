@@ -12,6 +12,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { PGlite, type PGliteInterface, type Transaction } from "@electric-sql/pglite";
+import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 const MIGRATIONS_DIR = path.join(ROOT, "supabase/migrations");
@@ -32,7 +33,7 @@ export function migrationFiles(): string[] {
 }
 
 async function buildTemplate(): Promise<PGlite> {
-  const db = await PGlite.create();
+  const db = await PGlite.create({ extensions: { pg_trgm } });
   for (const shim of readdirSync(SHIMS_DIR).filter((f) => f.endsWith(".sql")).sort()) {
     await db.exec(readFileSync(path.join(SHIMS_DIR, shim), "utf8"));
   }

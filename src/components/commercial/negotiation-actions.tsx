@@ -1,6 +1,19 @@
 "use client";
 
-import { BotIcon, CheckIcon, FileSignatureIcon, HandshakeIcon, PencilIcon, SendIcon, XIcon } from "lucide-react";
+import {
+  BotIcon,
+  CheckCheckIcon,
+  CheckIcon,
+  FileSignatureIcon,
+  HandshakeIcon,
+  PencilIcon,
+  RotateCcwIcon,
+  SendIcon,
+  SparklesIcon,
+  TagsIcon,
+  ThumbsDownIcon,
+  XIcon,
+} from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -76,7 +89,11 @@ export function NegotiationStatusActions({ negotiationId, status }: { negotiatio
     <>
       {status === "escalated" ? (
         <ReasonDialog
-          trigger={<Button variant="outline">Resolve escalation</Button>}
+          trigger={
+            <Button variant="outline">
+              <CheckCheckIcon /> Resolve escalation
+            </Button>
+          }
           title="Resolve the escalation"
           description="Say what was done. The negotiation returns to active and AI drafts may be requested again."
           confirmLabel="Resolve"
@@ -86,7 +103,11 @@ export function NegotiationStatusActions({ negotiationId, status }: { negotiatio
       ) : null}
       {status === "expired" ? (
         <ReasonDialog
-          trigger={<Button variant="outline">Reopen</Button>}
+          trigger={
+            <Button variant="outline">
+              <RotateCcwIcon /> Reopen
+            </Button>
+          }
           title="Reopen the negotiation"
           description="The quote expired. Reopen to send a new one."
           confirmLabel="Reopen"
@@ -96,7 +117,11 @@ export function NegotiationStatusActions({ negotiationId, status }: { negotiatio
       ) : null}
       {!closed ? (
         <ReasonDialog
-          trigger={<Button variant="outline">Mark declined</Button>}
+          trigger={
+            <Button variant="outline">
+              <ThumbsDownIcon /> Mark declined
+            </Button>
+          }
           title="Mark the negotiation declined"
           description="Use this when the business says no. Nothing is sent to them."
           confirmLabel="Mark declined"
@@ -206,10 +231,10 @@ export function StaffQuoteForm({
       {canSpecial ? (
         <div className="flex gap-2">
           <Button type="button" size="sm" variant={mode === "ladder" ? "default" : "outline"} onClick={() => setMode("ladder")}>
-            Price option
+            <TagsIcon /> Price option
           </Button>
           <Button type="button" size="sm" variant={mode === "special" ? "default" : "outline"} onClick={() => setMode("special")}>
-            Special price
+            <SparklesIcon /> Special price
           </Button>
         </div>
       ) : null}

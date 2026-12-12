@@ -1,11 +1,12 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { PlusIcon, TrashIcon } from "lucide-react";
+import { GlobeLockIcon, PlusIcon, TrashIcon } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import type { z } from "zod";
 import { DateTime } from "@/components/common/date-time";
+import { EmptyState } from "@/components/common/empty-state";
 import { ReasonDialog } from "@/components/common/reason-dialog";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
@@ -51,7 +52,12 @@ export function AllowedHosts({
   return (
     <div className="space-y-4">
       {hosts.length === 0 ? (
-        <p className="text-sm text-foreground-light">No approved destinations. HTTP providers cannot be saved until one is added.</p>
+        <EmptyState
+          icon={GlobeLockIcon}
+          title="No approved destinations"
+          description="HTTP providers cannot be saved until one is added."
+          className="rounded-md border py-8"
+        />
       ) : (
         <ul className="divide-y rounded-md border">
           {hosts.map((h) => (

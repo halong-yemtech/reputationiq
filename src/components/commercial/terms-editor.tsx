@@ -1,6 +1,6 @@
 "use client";
 
-import { SaveIcon } from "lucide-react";
+import { ArchiveIcon, BadgeCheckIcon, FilePlusIcon, PencilIcon, SaveIcon } from "lucide-react";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { ReasonDialog } from "@/components/common/reason-dialog";
@@ -19,7 +19,7 @@ export function TermsEditor({ termsId, title, body }: { termsId: string | null; 
   if (!open) {
     return (
       <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
-        {termsId ? "Edit draft" : "New terms version"}
+        {termsId ? <PencilIcon /> : <FilePlusIcon />} {termsId ? "Edit draft" : "New terms version"}
       </Button>
     );
   }
@@ -67,7 +67,11 @@ export function TermsStatusActions({ termsId, status }: { termsId: string; statu
     <div className="flex flex-wrap gap-2">
       {status === "draft" ? (
         <ReasonDialog
-          trigger={<Button size="sm">Approve</Button>}
+          trigger={
+            <Button size="sm">
+              <BadgeCheckIcon /> Approve
+            </Button>
+          }
           title="Approve these terms"
           description="Only approve terms a lawyer has reviewed. New agreements use the latest approved version; accepted agreements keep theirs."
           confirmLabel="Approve"
@@ -85,7 +89,7 @@ export function TermsStatusActions({ termsId, status }: { termsId: string; statu
         <ReasonDialog
           trigger={
             <Button size="sm" variant="outline">
-              Retire
+              <ArchiveIcon /> Retire
             </Button>
           }
           title="Retire these terms"

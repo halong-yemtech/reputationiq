@@ -1,7 +1,20 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
+import {
+  CalculatorIcon,
+  CalendarClockIcon,
+  CircleAlertIcon,
+  FilterIcon,
+  MapPinnedIcon,
+  PlusIcon,
+  RadarIcon,
+  SaveIcon,
+  StarIcon,
+  type LucideIcon,
+} from "lucide-react";
 import { useRouter } from "next/navigation";
+import type { ReactNode } from "react";
 import { Controller, useForm, useWatch, type FieldPath } from "react-hook-form";
 import { toast } from "sonner";
 import type { z } from "zod";
@@ -94,6 +107,15 @@ function defaults(organisationId: string, campaign: CampaignRow | null, provider
     runBudgetAud: microsToAudInput(campaign.run_budget_micros),
     incremental: campaign.incremental,
   };
+}
+
+function SectionTitle({ icon: Icon, children }: { icon: LucideIcon; children: ReactNode }) {
+  return (
+    <CardTitle className="flex items-center gap-2">
+      <Icon className="size-4 text-foreground-lighter" aria-hidden />
+      {children}
+    </CardTitle>
+  );
 }
 
 function CheckboxGrid({
@@ -189,6 +211,7 @@ export function CampaignForm({
     <form onSubmit={submit} className="space-y-6">
       {errors.root ? (
         <Alert variant="destructive">
+          <CircleAlertIcon />
           <AlertTitle>Not saved</AlertTitle>
           <AlertDescription>{errors.root.message}</AlertDescription>
         </Alert>
@@ -196,7 +219,7 @@ export function CampaignForm({
 
       <Card>
         <CardHeader>
-          <CardTitle>Campaign</CardTitle>
+          <SectionTitle icon={RadarIcon}>Campaign</SectionTitle>
           <CardDescription>New campaigns start as drafts and run only after they are activated.</CardDescription>
         </CardHeader>
         <CardContent>
@@ -267,7 +290,7 @@ export function CampaignForm({
 
       <Card>
         <CardHeader>
-          <CardTitle>Where and what</CardTitle>
+          <SectionTitle icon={MapPinnedIcon}>Where and what</SectionTitle>
           <CardDescription>
             Each state and industry pair is one segment, swept separately with its own page checkpoint (at most{" "}
             {MAX_SEGMENTS} segments).
@@ -339,7 +362,7 @@ export function CampaignForm({
 
       <Card>
         <CardHeader>
-          <CardTitle>Filters</CardTitle>
+          <SectionTitle icon={FilterIcon}>Filters</SectionTitle>
           <CardDescription>
             Businesses outside these ranges are counted as filtered and not stored. Leave blank for no limit.
           </CardDescription>
@@ -347,12 +370,18 @@ export function CampaignForm({
         <CardContent>
           <div className="grid gap-5 md:grid-cols-4">
             <Field data-invalid={Boolean(errors.minRating)}>
-              <FieldLabel htmlFor="minRating">Minimum rating</FieldLabel>
+              <FieldLabel htmlFor="minRating">
+                <StarIcon className="size-3.5 text-foreground-lighter" aria-hidden />
+                Minimum rating
+              </FieldLabel>
               <Input id="minRating" inputMode="decimal" placeholder="1" {...reg("minRating")} />
               <FieldError errors={[errors.minRating]} />
             </Field>
             <Field data-invalid={Boolean(errors.maxRating)}>
-              <FieldLabel htmlFor="maxRating">Maximum rating</FieldLabel>
+              <FieldLabel htmlFor="maxRating">
+                <StarIcon className="size-3.5 text-foreground-lighter" aria-hidden />
+                Maximum rating
+              </FieldLabel>
               <Input id="maxRating" inputMode="decimal" placeholder="5" {...reg("maxRating")} />
               <FieldError errors={[errors.maxRating]} />
             </Field>
@@ -372,7 +401,7 @@ export function CampaignForm({
 
       <Card>
         <CardHeader>
-          <CardTitle>Schedule and cost controls</CardTitle>
+          <SectionTitle icon={CalendarClockIcon}>Schedule and cost controls</SectionTitle>
           <CardDescription>
             A run pauses when its budget is reached. Budgets are never raised automatically; resuming with more budget
             is a recorded staff decision.
@@ -438,14 +467,20 @@ export function CampaignForm({
               />
               <FieldLabel htmlFor="incremental">Incremental: continue from where the last run stopped</FieldLabel>
             </Field>
-            <p className="rounded-md border bg-surface-200 px-3 py-2 text-sm text-foreground-light" aria-live="polite">
-              {segments === 0
-                ? "Choose states and industries to see the cost ceiling."
-                : `${segments} segment${segments === 1 ? "" : "s"}` +
-                  (pages !== null ? ` × ${maxPages} pages = up to ${pages} search requests` : "") +
-                  (ceiling !== null ? `, at most ${formatAudMicros(ceiling)} if every page is fetched` : "") +
-                  (budgetMicros !== null ? `. Spending stops at the run budget of ${formatAudMicros(budgetMicros)}.` : ".")}
-              {segments > MAX_SEGMENTS ? ` That is more than the ${MAX_SEGMENTS}-segment limit.` : ""}
+            <p
+              className="flex items-start gap-2 rounded-lg border bg-surface-100 px-3 py-2.5 text-sm text-foreground-light"
+              aria-live="polite"
+            >
+              <CalculatorIcon className="mt-0.5 size-4 shrink-0 text-foreground-lighter" aria-hidden />
+              <span>
+                {segments === 0
+                  ? "Choose states and industries to see the cost ceiling."
+                  : `${segments} segment${segments === 1 ? "" : "s"}` +
+                    (pages !== null ? ` × ${maxPages} pages = up to ${pages} search requests` : "") +
+                    (ceiling !== null ? `, at most ${formatAudMicros(ceiling)} if every page is fetched` : "") +
+                    (budgetMicros !== null ? `. Spending stops at the run budget of ${formatAudMicros(budgetMicros)}.` : ".")}
+                {segments > MAX_SEGMENTS ? ` That is more than the ${MAX_SEGMENTS}-segment limit.` : ""}
+              </span>
             </p>
           </FieldGroup>
         </CardContent>
@@ -456,6 +491,7 @@ export function CampaignForm({
           Cancel
         </Button>
         <Button type="submit" disabled={form.formState.isSubmitting}>
+          {campaign ? <SaveIcon /> : <PlusIcon />}
           {form.formState.isSubmitting ? "Saving…" : campaign ? "Save campaign" : "Create campaign"}
         </Button>
       </div>

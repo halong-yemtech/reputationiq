@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckIcon, UploadIcon } from "lucide-react";
+import { ArchiveXIcon, CheckCheckIcon, CheckIcon, CircleCheckIcon, FileSpreadsheetIcon, LinkIcon, UploadIcon } from "lucide-react";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { ReasonDialog } from "@/components/common/reason-dialog";
@@ -86,9 +86,12 @@ export function StatementImportForm() {
         </FieldDescription>
       </Field>
       {preview ? (
-        <p className="text-sm">
-          {preview.rows.length} transactions read: {credits.length} credits totalling {formatAudCents(creditTotal)}
-          {preview.skipped ? `, ${preview.skipped} rows without an amount skipped` : ""}.
+        <p className="flex items-start gap-2 rounded-md border bg-surface-100 px-3 py-2 text-sm">
+          <FileSpreadsheetIcon className="mt-0.5 size-4 shrink-0 text-foreground-lighter" aria-hidden />
+          <span>
+            {preview.rows.length} transactions read: {credits.length} credits totalling {formatAudCents(creditTotal)}
+            {preview.skipped ? `, ${preview.skipped} rows without an amount skipped` : ""}.
+          </span>
         </p>
       ) : null}
       {error ? (
@@ -132,7 +135,14 @@ export function ManualPaymentForm({ choices }: { choices: InvoiceChoice[] }) {
   const set = (key: keyof typeof values) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
     setValues((v) => ({ ...v, [key]: e.target.value }));
 
-  if (unpaid.length === 0) return <p className="text-sm text-foreground-light">No issued invoices are waiting for payment.</p>;
+  if (unpaid.length === 0) {
+    return (
+      <p className="flex items-center gap-2 text-sm text-foreground-light">
+        <CircleCheckIcon className="size-4 shrink-0 text-foreground-lighter" aria-hidden />
+        No issued invoices are waiting for payment.
+      </p>
+    );
+  }
   return (
     <form
       className="space-y-3"
@@ -188,7 +198,7 @@ export function ManualPaymentForm({ choices }: { choices: InvoiceChoice[] }) {
         </p>
       ) : null}
       <Button type="submit" disabled={pending}>
-        {pending ? "Recording…" : "Record payment"}
+        <CheckIcon /> {pending ? "Recording…" : "Record payment"}
       </Button>
     </form>
   );
@@ -231,7 +241,7 @@ export function AllocateDialog({ transactionId, remainingCents, choices }: { tra
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
         <Button size="sm" variant="outline">
-          Allocate
+          <LinkIcon /> Allocate
         </Button>
       </DialogTrigger>
       <DialogContent>
@@ -305,7 +315,7 @@ export function SettleOrDismiss({ transactionId, canSettle, canDismiss }: { tran
         <ReasonDialog
           trigger={
             <Button size="sm" variant="outline">
-              Settle
+              <CheckCheckIcon /> Settle
             </Button>
           }
           title="Settle the unallocated amount"
@@ -320,7 +330,7 @@ export function SettleOrDismiss({ transactionId, canSettle, canDismiss }: { tran
         <ReasonDialog
           trigger={
             <Button size="sm" variant="outline">
-              Dismiss
+              <ArchiveXIcon /> Dismiss
             </Button>
           }
           title="Dismiss this transaction"

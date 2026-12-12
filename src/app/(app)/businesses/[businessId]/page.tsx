@@ -1,19 +1,41 @@
+import {
+  Building2Icon,
+  CalendarPlusIcon,
+  CameraIcon,
+  DatabaseIcon,
+  EyeIcon,
+  FactoryIcon,
+  FingerprintIcon,
+  GitMergeIcon,
+  GlobeIcon,
+  LandmarkIcon,
+  MapPinIcon,
+  MapPinnedIcon,
+  NetworkIcon,
+  PhoneIcon,
+  RefreshCwIcon,
+  TagsIcon,
+} from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AccessDenied } from "@/components/common/access-denied";
+import { DataTable, type DataRow } from "@/components/common/data-table";
 import { DateTime } from "@/components/common/date-time";
-import { PageHeader } from "@/components/common/page-header";
+import { BackLink, DetailGrid, DetailItem, DetailLayout, SectionCard, Timeline } from "@/components/common/detail";
+import { EmptyState } from "@/components/common/empty-state";
+import { PageHeader, SectionHeading } from "@/components/common/page-header";
+import { StarRating } from "@/components/common/star-rating";
 import { StatusBadge, humanise, toneForStatus } from "@/components/common/status-badge";
 import { SyntheticBadge } from "@/components/common/synthetic-badge";
 import { BusinessRecordActions } from "@/components/businesses/business-record-actions";
 import { CandidateActions } from "@/components/businesses/candidate-actions";
 import { MatchSignals } from "@/components/businesses/match-signals";
 import { ContactsPanel } from "@/components/outreach/contacts-panel";
+import { RatingPopover } from "@/components/reviews/rating-popover";
 import { ReviewIntelligenceCard } from "@/components/reviews/review-intelligence-card";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Badge } from "@/components/ui/badge";
 import {
   fetchBusinessContacts,
   fetchBusinessDetail,
@@ -30,23 +52,26 @@ import { can, requireOrganisation } from "@/server/auth/session";
 
 export const metadata: Metadata = { title: "Business" };
 
-function Row({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="grid grid-cols-[9rem_1fr] gap-3 py-1.5 text-sm">
-      <dt className="text-foreground-light">{label}</dt>
-      <dd className="min-w-0 break-words">{children}</dd>
-    </div>
-  );
-}
+type Client = Awaited<ReturnType<typeof createClient>>;
 
-async function load(id: string): Promise<BusinessDetail | null> {
+async function load(client: Client, id: string): Promise<BusinessDetail | null> {
   try {
-    return await fetchBusinessDetail(await createClient(), id);
+    return await fetchBusinessDetail(client, id);
   } catch (error) {
     // Not found, or another organisation's record: both are simply "not found" here.
     if (error instanceof QueryError && (error.code === "P0002" || error.code === "42501")) return null;
     throw error;
   }
+}
+
+/**
+ * Starts a read alongside the record's. If the record turns out not to exist
+ * the result is never awaited, so its failure is marked handled here; when it
+ * is awaited, a failure still surfaces as before.
+ */
+function alongside<T>(promise: Promise<T>): Promise<T> {
+  promise.catch(() => undefined);
+  return promise;
 }
 
 export default async function BusinessPage(props: PageProps<"/businesses/[businessId]">) {
@@ -55,329 +80,407 @@ export default async function BusinessPage(props: PageProps<"/businesses/[busine
   const org = session.active;
   if (!can(org, "businesses.read")) return <AccessDenied permission="businesses.read" />;
   if (!isUuid(businessId)) notFound();
-  const detail = await load(businessId);
+
+  // The record and the panels around it are read in parallel; the database
+  // checks access on every one of them.
+  const client = await createClient();
+  const detailPromise = load(client, businessId);
+  const reviewsPromise = can(org, "reviews.read") ? alongside(fetchBusinessReviewIntelligence(client, businessId)) : null;
+  const opportunityPromise = can(org, "opportunities.read") ? alongside(fetchOpportunityIdForBusiness(client, businessId)) : null;
+  const contactsPromise = can(org, "contacts.read") ? alongside(fetchBusinessContacts(client, businessId)) : null;
+  const namesPromise = contactsPromise
+    ? alongside(
+        contactsPromise.then((contacts) =>
+          fetchProfileNames(
+            client,
+            contacts.flatMap((c) => c.consents.flatMap((m) => [m.recorded_by, m.verified_by].filter((x): x is string => Boolean(x)))),
+          ),
+        ),
+      )
+    : null;
+
+  const detail = await detailPromise;
   if (!detail) notFound();
+  const [reviews, opportunityId, contacts, names] = await Promise.all([reviewsPromise, opportunityPromise, contactsPromise, namesPromise]);
+  const contactNames = names ? Object.fromEntries(names) : {};
 
   const b = detail.business;
   const canManage = can(org, "businesses.manage");
-  const client = await createClient();
-  const [reviews, opportunityId, contacts] = await Promise.all([
-    can(org, "reviews.read") ? fetchBusinessReviewIntelligence(client, b.id) : null,
-    can(org, "opportunities.read") ? fetchOpportunityIdForBusiness(client, b.id) : null,
-    can(org, "contacts.read") ? fetchBusinessContacts(client, b.id) : null,
-  ]);
-  const contactNames = contacts
-    ? Object.fromEntries(
-        await fetchProfileNames(
-          client,
-          contacts.flatMap((c) => c.consents.flatMap((m) => [m.recorded_by, m.verified_by].filter((x): x is string => Boolean(x)))),
-        ),
-      )
-    : {};
-  const providerKeys = [
-    ...new Set(detail.identifiers.filter((i) => i.kind === "provider_id").map((i) => i.namespace)),
-  ].sort();
+  const providerKeys = [...new Set(detail.identifiers.filter((i) => i.kind === "provider_id").map((i) => i.namespace))].sort();
+  const rated = detail.snapshots
+    .filter((s) => s.rating !== null)
+    .reduce<BusinessDetail["snapshots"][number] | null>((best, s) => (!best || s.fetched_at > best.fetched_at ? s : best), null);
+  const pendingCandidates = detail.candidates.filter((c) => c.status === "pending").length;
+  const location = [b.suburb, b.state, b.postcode].filter(Boolean).join(" ");
+
+  const candidateStatuses = [...new Set(detail.candidates.map((c) => c.status))].sort();
+  const candidateRows: DataRow[] = detail.candidates.map((c) => ({
+    id: c.id,
+    search: [c.other.display_name, c.other.street, c.other.suburb, c.other.state, c.other.postcode, c.other.phone_e164, c.other.website_domain, c.other.abn]
+      .filter(Boolean)
+      .join(" "),
+    facets: { status: c.status },
+    sort: { other: c.other.display_name, why: c.score, status: c.status, suggested: c.created_at },
+    export: { status: humanise(c.status) },
+    cells: {
+      other: (
+        <div className="max-w-72 whitespace-normal">
+          <div className="flex items-center gap-2">
+            <Link href={`/businesses/${c.other.id}`} className="font-medium text-foreground hover:text-brand-link hover:underline">
+              {c.other.display_name}
+            </Link>
+            <SyntheticBadge synthetic={c.other.is_synthetic} />
+          </div>
+          <div className="mt-0.5 flex items-center gap-1 text-xs text-foreground-lighter">
+            <MapPinIcon className="size-3 shrink-0" aria-hidden />
+            {[c.other.suburb, c.other.state, c.other.postcode].filter(Boolean).join(" ") || "No address"}
+          </div>
+        </div>
+      ),
+      why: <MatchSignals score={c.score} signals={c.signals} />,
+      status: <StatusBadge tone={toneForStatus(c.status)}>{humanise(c.status)}</StatusBadge>,
+      suggested: <DateTime value={c.created_at} />,
+      decide:
+        c.status === "pending" ? (
+          <CandidateActions
+            candidateId={c.id}
+            keepName={c.keeps_other ? c.other.display_name : b.display_name}
+            mergeName={c.keeps_other ? b.display_name : c.other.display_name}
+          />
+        ) : null,
+    },
+  }));
+
+  const snapshotProviders = [...new Set(detail.snapshots.map((s) => s.provider_key))].sort();
+  const snapshotCapabilities = [...new Set(detail.snapshots.map((s) => s.capability))].sort();
+  const snapshotCompleteness = [...new Set(detail.snapshots.map((s) => s.completeness))].sort();
+  const snapshotRows: DataRow[] = detail.snapshots.map((s) => ({
+    id: `${s.provider_key}:${s.capability}:${s.fetched_at}`,
+    search: `${s.provider_key} ${humanise(s.capability)} ${humanise(s.completeness)} ${s.permitted_uses.map(humanise).join(" ")}`,
+    facets: { provider: s.provider_key, capability: s.capability, completeness: s.completeness },
+    sort: {
+      provider: s.provider_key,
+      rating: s.rating,
+      reviews: s.review_count,
+      completeness: s.completeness,
+      uses: s.permitted_uses.length,
+      fetched: s.fetched_at,
+      kept: s.retain_until,
+    },
+    export: {
+      provider: `${s.provider_key} (${humanise(s.capability)})`,
+      completeness: humanise(s.completeness),
+      uses: s.permitted_uses.map(humanise).join("; ") || "None",
+    },
+    cells: {
+      provider: (
+        <div>
+          <div className="flex items-center gap-2">
+            <span className="font-mono text-xs">{s.provider_key}</span>
+            <SyntheticBadge synthetic={s.is_synthetic} />
+          </div>
+          <div className="text-xs text-foreground-lighter">{humanise(s.capability)}</div>
+        </div>
+      ),
+      rating: s.rating === null ? <span className="text-foreground-lighter">—</span> : <StarRating value={s.rating} count={s.review_count ?? 0} />,
+      reviews: <span className="tabular-nums">{s.review_count === null ? "—" : s.review_count.toLocaleString("en-AU")}</span>,
+      completeness: humanise(s.completeness),
+      uses: s.permitted_uses.length ? (
+        <span className="flex max-w-56 flex-wrap gap-1 whitespace-normal">
+          {s.permitted_uses.map((u) => (
+            <Badge key={u} variant="outline" className="font-normal">
+              {humanise(u)}
+            </Badge>
+          ))}
+        </span>
+      ) : (
+        <span className="text-xs">None</span>
+      ),
+      fetched: <DateTime value={s.fetched_at} />,
+      kept: <DateTime value={s.retain_until} relative={false} />,
+    },
+  }));
 
   return (
     <>
+      <BackLink href="/businesses">All Businesses</BackLink>
       <PageHeader
         title={b.display_name}
-        description={[industryName(b.industry_key), [b.suburb, b.state, b.postcode].filter(Boolean).join(" ")]
-          .filter(Boolean)
-          .join(" · ")}
+        description={[industryName(b.industry_key), location].filter(Boolean).join(" · ")}
+        meta={
+          <>
+            <StatusBadge tone={toneForStatus(b.status)}>{humanise(b.status)}</StatusBadge>
+            <SyntheticBadge synthetic={b.is_synthetic} />
+            <Badge variant="outline">{humanise(b.structure)}</Badge>
+            {rated ? (
+              <span className="inline-flex items-center gap-1.5">
+                <RatingPopover businessId={b.id} rating={rated.rating} count={rated.review_count} provider={rated.provider_key} />
+                <span className="text-xs text-foreground-lighter">via {rated.provider_key}</span>
+              </span>
+            ) : null}
+            {pendingCandidates > 0 ? <StatusBadge tone="warning">{pendingCandidates} possible duplicate(s)</StatusBadge> : null}
+          </>
+        }
         actions={
           canManage && b.status === "active" ? (
             <BusinessRecordActions businessId={b.id} businessName={b.display_name} providerKeys={providerKeys} />
           ) : null
         }
       />
-      <div className="flex flex-wrap items-center gap-2 text-sm">
-        <StatusBadge tone={toneForStatus(b.status)}>{humanise(b.status)}</StatusBadge>
-        <SyntheticBadge synthetic={b.is_synthetic} />
-        <span className="text-foreground-light">{humanise(b.structure)}</span>
-        <Link href="/businesses" className="text-brand-link hover:underline">
-          All businesses
-        </Link>
-      </div>
 
       {detail.merged_into ? (
         <Alert>
+          <GitMergeIcon />
           <AlertTitle>Merged</AlertTitle>
           <AlertDescription>
-            This record was merged into{" "}
-            <Link href={`/businesses/${detail.merged_into.id}`} className="text-brand-link hover:underline">
-              {detail.merged_into.display_name}
-            </Link>
-            . It is kept for history only.
+            <span>
+              This record was merged into{" "}
+              <Link href={`/businesses/${detail.merged_into.id}`} className="text-brand-link hover:underline">
+                {detail.merged_into.display_name}
+              </Link>
+              . It is kept for history only.
+            </span>
           </AlertDescription>
         </Alert>
       ) : null}
 
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle>Record</CardTitle>
-            <CardDescription>
-              Contact details are business listing data, not consent to contact. Consent is recorded separately before
-              any outreach.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <dl className="divide-y">
-              <Row label="Street">{b.street ?? "—"}</Row>
-              <Row label="Phone">
-                <span className="font-mono">{b.phone_e164 ?? "—"}</span>
-              </Row>
-              <Row label="Website">{b.website_domain ?? "—"}</Row>
-              <Row label="Categories">{b.categories.length ? b.categories.join(", ") : "—"}</Row>
-              <Row label="ABN">
-                {detail.legal_entity ? (
-                  <>
-                    <span className="font-mono">{detail.legal_entity.abn}</span>
-                    {detail.legal_entity.legal_name ? ` · ${detail.legal_entity.legal_name}` : ""}
-                    {detail.legal_entity.is_synthetic ? (
-                      <span className="text-foreground-lighter"> (synthetic, not a registered ABN)</span>
-                    ) : null}
-                  </>
-                ) : (
-                  "—"
-                )}
-              </Row>
-              {detail.parent ? (
-                <Row label="Part of">
-                  <Link href={`/businesses/${detail.parent.id}`} className="text-brand-link hover:underline">
-                    {detail.parent.display_name}
-                  </Link>
-                </Row>
-              ) : null}
-              <Row label="Source">{humanise(b.source)}</Row>
-              <Row label="First seen">
-                <DateTime value={b.first_seen_at} />
-              </Row>
-              <Row label="Last seen">
-                <DateTime value={b.last_seen_at} />
-              </Row>
-              <Row label="Last refreshed">
-                <DateTime value={b.last_refreshed_at} />
-              </Row>
-            </dl>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>Identifiers</CardTitle>
-            <CardDescription>How this record is recognised across providers. Matching uses these first.</CardDescription>
-          </CardHeader>
-          <CardContent>
-            {detail.identifiers.length === 0 ? (
-              <p className="p-4 text-sm text-foreground-light">No identifiers.</p>
-            ) : (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Kind</TableHead>
-                    <TableHead>Value</TableHead>
-                    <TableHead>Linked by</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {detail.identifiers.map((i) => (
-                    <TableRow key={`${i.kind}:${i.namespace}:${i.value}`}>
-                      <TableCell>
-                        {humanise(i.kind)}
-                        {i.namespace ? <div className="text-xs text-foreground-lighter">{i.namespace}</div> : null}
-                      </TableCell>
-                      <TableCell className="max-w-64 truncate font-mono text-xs" title={i.value}>
-                        {i.value}
-                      </TableCell>
-                      <TableCell className="text-xs">
-                        {i.match_rule ? humanise(i.match_rule) : humanise(i.source)}
-                        {i.match_confidence !== null && i.match_confidence < 1 ? (
-                          <span className="text-foreground-light"> ({i.match_confidence.toFixed(2)})</span>
-                        ) : null}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            )}
-          </CardContent>
-        </Card>
-      </div>
-
-      {detail.candidates.length > 0 ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Possible duplicates</CardTitle>
-            <CardDescription>Pairs scored between the review and automatic-link thresholds wait for a person.</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Other record</TableHead>
-                  <TableHead>Why</TableHead>
-                  {canManage ? <TableHead className="text-right">Decide</TableHead> : null}
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {detail.candidates.map((c) => (
-                  <TableRow key={c.id}>
-                    <TableCell className="max-w-72 whitespace-normal">
-                      <div className="flex items-center gap-2">
-                        <Link href={`/businesses/${c.other.id}`} className="text-brand-link hover:underline">
-                          {c.other.display_name}
-                        </Link>
-                        <SyntheticBadge synthetic={c.other.is_synthetic} />
-                      </div>
-                      <div className="text-xs text-foreground-light">
-                        {[c.other.suburb, c.other.state, c.other.postcode].filter(Boolean).join(" ")}
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      <MatchSignals score={c.score} signals={c.signals} />
-                    </TableCell>
-                    {canManage ? (
-                      <TableCell>
-                        {c.status === "pending" ? (
-                          <CandidateActions
-                            candidateId={c.id}
-                            keepName={c.keeps_other ? c.other.display_name : b.display_name}
-                            mergeName={c.keeps_other ? b.display_name : c.other.display_name}
-                          />
-                        ) : null}
-                      </TableCell>
-                    ) : null}
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </CardContent>
-        </Card>
-      ) : null}
-
-      {contacts ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Contacts and marketing eligibility</CardTitle>
-            <CardDescription>
-              Eligibility is checked again immediately before every commercial email. Missing or uncertain consent blocks sending.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <ContactsPanel
-              businessId={b.id}
-              contacts={contacts}
-              canManage={can(org, "contacts.manage") && b.status === "active"}
-              canVerify={can(org, "compliance.manage")}
-              names={contactNames}
-            />
-          </CardContent>
-        </Card>
-      ) : null}
-
-      {reviews ? (
-        <ReviewIntelligenceCard
-          businessId={b.id}
-          data={reviews}
-          opportunityId={opportunityId}
-          canAnalyse={can(org, "reviews.analyse") && b.status === "active"}
-          canVerify={can(org, "reviews.verify") && b.status === "active"}
-        />
-      ) : null}
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Provider snapshots</CardTitle>
-          <CardDescription>
-            What each provider returned, kept only for the provider&apos;s permitted retention period and used only for
-            its permitted purposes.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          {detail.snapshots.length === 0 ? (
-            <p className="p-4 text-sm text-foreground-light">No snapshots inside their retention period.</p>
-          ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Provider</TableHead>
-                  <TableHead className="text-right">Rating</TableHead>
-                  <TableHead>Completeness</TableHead>
-                  <TableHead>Permitted uses</TableHead>
-                  <TableHead>Fetched</TableHead>
-                  <TableHead>Kept until</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {detail.snapshots.map((s) => (
-                  <TableRow key={`${s.provider_key}:${s.capability}:${s.fetched_at}`}>
-                    <TableCell>
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono text-xs">{s.provider_key}</span>
-                        <SyntheticBadge synthetic={s.is_synthetic} />
-                      </div>
-                      <div className="text-xs text-foreground-lighter">{humanise(s.capability)}</div>
-                    </TableCell>
-                    <TableCell className="text-right tabular-nums">
-                      {s.rating === null ? "—" : `${s.rating.toFixed(1)} (${s.review_count ?? 0})`}
-                    </TableCell>
-                    <TableCell>{humanise(s.completeness)}</TableCell>
-                    <TableCell className="max-w-56 text-xs whitespace-normal">
-                      {s.permitted_uses.map(humanise).join(", ") || "None"}
-                    </TableCell>
-                    <TableCell>
-                      <DateTime value={s.fetched_at} />
-                    </TableCell>
-                    <TableCell>
-                      <DateTime value={s.retain_until} relative={false} />
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
-        </CardContent>
-      </Card>
-
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle>Locations</CardTitle>
-          </CardHeader>
-          <CardContent>
-            {detail.locations.length === 0 ? (
-              <p className="p-4 text-sm text-foreground-light">No locations recorded.</p>
-            ) : (
-              <ul className="divide-y text-sm">
-                {detail.locations.map((l) => (
-                  <li key={l.id} className="flex items-start justify-between gap-3 px-4 py-2">
-                    <span>
-                      {[l.street, l.suburb, l.state, l.postcode].filter(Boolean).join(", ") || "Address withheld"}
-                      {l.provider_key ? <span className="text-xs text-foreground-lighter"> · {l.provider_key}</span> : null}
+      <DetailLayout
+        main={
+          <>
+            <SectionCard
+              title="Record"
+              icon={Building2Icon}
+              description="Contact details are business listing data, not consent to contact. Consent is recorded separately before any outreach."
+            >
+              <DetailGrid>
+                <DetailItem label="Street" icon={MapPinIcon}>
+                  {b.street ?? "—"}
+                </DetailItem>
+                <DetailItem label="Phone" icon={PhoneIcon}>
+                  <span className="font-mono">{b.phone_e164 ?? "—"}</span>
+                </DetailItem>
+                <DetailItem label="Website" icon={GlobeIcon}>
+                  {b.website_domain ?? "—"}
+                </DetailItem>
+                <DetailItem label="ABN" icon={LandmarkIcon}>
+                  {detail.legal_entity ? (
+                    <>
+                      <span className="font-mono">{detail.legal_entity.abn}</span>
+                      {detail.legal_entity.legal_name ? ` · ${detail.legal_entity.legal_name}` : ""}
+                      {detail.legal_entity.is_synthetic ? (
+                        <span className="text-foreground-lighter"> (synthetic, not a registered ABN)</span>
+                      ) : null}
+                    </>
+                  ) : (
+                    "—"
+                  )}
+                </DetailItem>
+                <DetailItem label="Industry" icon={FactoryIcon}>
+                  {industryName(b.industry_key)}
+                </DetailItem>
+                <DetailItem label="Source" icon={DatabaseIcon}>
+                  {humanise(b.source)}
+                </DetailItem>
+                {detail.parent ? (
+                  <DetailItem label="Part of" icon={NetworkIcon}>
+                    <Link href={`/businesses/${detail.parent.id}`} className="text-brand-link hover:underline">
+                      {detail.parent.display_name}
+                    </Link>
+                  </DetailItem>
+                ) : null}
+                <DetailItem label="Categories" icon={TagsIcon} className="sm:col-span-2 lg:col-span-3">
+                  {b.categories.length ? (
+                    <span className="flex flex-wrap gap-1.5">
+                      {b.categories.map((c) => (
+                        <Badge key={c} variant="outline" className="font-normal">
+                          {c}
+                        </Badge>
+                      ))}
                     </span>
-                    {l.is_primary ? <StatusBadge tone="neutral">Primary</StatusBadge> : null}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader>
-            <CardTitle>Merge history</CardTitle>
-            <CardDescription>Append-only: merges cannot be edited or deleted.</CardDescription>
-          </CardHeader>
-          <CardContent>
-            {detail.merge_history.length === 0 ? (
-              <p className="p-4 text-sm text-foreground-light">No merges.</p>
-            ) : (
-              <ul className="divide-y text-sm">
-                {detail.merge_history.map((m) => (
-                  <li key={m.id} className="space-y-0.5 px-4 py-2">
-                    <div>
-                      {m.kept_business_id === b.id ? (
+                  ) : (
+                    "—"
+                  )}
+                </DetailItem>
+                <DetailItem label="First seen" icon={CalendarPlusIcon}>
+                  <DateTime value={b.first_seen_at} />
+                </DetailItem>
+                <DetailItem label="Last seen" icon={EyeIcon}>
+                  <DateTime value={b.last_seen_at} />
+                </DetailItem>
+                <DetailItem label="Last refreshed" icon={RefreshCwIcon}>
+                  <DateTime value={b.last_refreshed_at} />
+                </DetailItem>
+              </DetailGrid>
+            </SectionCard>
+
+            {detail.candidates.length > 0 ? (
+              <section className="space-y-3">
+                <SectionHeading title="Possible duplicates" description="Pairs scored between the review and automatic-link thresholds wait for a person." />
+                <DataTable
+                  noun="pairs"
+                  searchPlaceholder="Name, suburb, phone, website or ABN"
+                  columns={[
+                    { key: "other", header: "Other record", sortable: true },
+                    { key: "why", header: "Why", format: "number", summary: "avg" },
+                    { key: "status", header: "Decision", hidden: true },
+                    { key: "suggested", header: "Suggested", format: "date", hidden: true },
+                    ...(canManage ? [{ key: "decide", header: "Decide", align: "right" as const, srOnlyHeader: true }] : []),
+                  ]}
+                  facets={
+                    candidateStatuses.length > 1
+                      ? [
+                          {
+                            key: "status",
+                            label: "Decision",
+                            allLabel: "Any decision",
+                            options: candidateStatuses.map((v) => ({ value: v, label: v === "pending" ? "Waiting for a decision" : humanise(v) })),
+                          },
+                        ]
+                      : []
+                  }
+                  rows={candidateRows}
+                  defaultSort={{ key: "why", dir: "desc" }}
+                  pageSize={10}
+                />
+              </section>
+            ) : null}
+
+            {contacts ? (
+              <section className="space-y-3">
+                <SectionHeading
+                  title="Contacts and marketing eligibility"
+                  description="Eligibility is checked again immediately before every commercial email. Missing or uncertain consent blocks sending."
+                />
+                <ContactsPanel
+                  businessId={b.id}
+                  contacts={contacts}
+                  canManage={can(org, "contacts.manage") && b.status === "active"}
+                  canVerify={can(org, "compliance.manage")}
+                  names={contactNames}
+                />
+              </section>
+            ) : null}
+
+            {reviews ? (
+              <ReviewIntelligenceCard
+                businessId={b.id}
+                data={reviews}
+                opportunityId={opportunityId}
+                canAnalyse={can(org, "reviews.analyse") && b.status === "active"}
+                canVerify={can(org, "reviews.verify") && b.status === "active"}
+              />
+            ) : null}
+
+            <section className="space-y-3">
+              <SectionHeading
+                title="Provider snapshots"
+                description="What each provider returned, kept only for the provider's permitted retention period and used only for its permitted purposes."
+              />
+              <DataTable
+                noun="snapshots"
+                searchPlaceholder="Provider, capability or use"
+                columns={[
+                  { key: "provider", header: "Provider", sortable: true },
+                  { key: "rating", header: "Rating", format: "number", summary: "avg" },
+                  { key: "reviews", header: "Reviews", align: "right", format: "count", hidden: true },
+                  { key: "completeness", header: "Completeness", hideBelow: "md" },
+                  { key: "uses", header: "Permitted uses", hideBelow: "lg" },
+                  { key: "fetched", header: "Fetched", format: "date" },
+                  { key: "kept", header: "Kept until", hideBelow: "md", format: "date" },
+                ]}
+                facets={[
+                  ...(snapshotProviders.length > 1
+                    ? [{ key: "provider", label: "Provider", allLabel: "Any provider", options: snapshotProviders.map((v) => ({ value: v, label: v })) }]
+                    : []),
+                  ...(snapshotCapabilities.length > 1
+                    ? [
+                        {
+                          key: "capability",
+                          label: "Capability",
+                          allLabel: "Any capability",
+                          options: snapshotCapabilities.map((v) => ({ value: v, label: humanise(v) })),
+                        },
+                      ]
+                    : []),
+                  ...(snapshotCompleteness.length > 1
+                    ? [
+                        {
+                          key: "completeness",
+                          label: "Completeness",
+                          allLabel: "Any completeness",
+                          options: snapshotCompleteness.map((v) => ({ value: v, label: humanise(v) })),
+                        },
+                      ]
+                    : []),
+                ]}
+                rows={snapshotRows}
+                defaultSort={{ key: "fetched", dir: "desc" }}
+                pageSize={10}
+                empty={<EmptyState icon={CameraIcon} className="py-8" title="No snapshots inside their retention period" />}
+              />
+            </section>
+          </>
+        }
+        side={
+          <>
+            <SectionCard title="Identifiers" icon={FingerprintIcon} description="How this record is recognised across providers. Matching uses these first.">
+              {detail.identifiers.length === 0 ? (
+                <p className="text-sm text-foreground-lighter">No identifiers.</p>
+              ) : (
+                <ul className="-my-1 divide-y">
+                  {detail.identifiers.map((i) => (
+                    <li key={`${i.kind}:${i.namespace}:${i.value}`} className="space-y-0.5 py-2.5">
+                      <div className="flex items-baseline justify-between gap-2 text-xs">
+                        <span className="font-medium text-foreground">
+                          {humanise(i.kind)}
+                          {i.namespace ? <span className="font-normal text-foreground-lighter"> · {i.namespace}</span> : null}
+                        </span>
+                        <span className="shrink-0 text-foreground-lighter">
+                          {i.match_rule ? humanise(i.match_rule) : humanise(i.source)}
+                          {i.match_confidence !== null && i.match_confidence < 1 ? ` (${i.match_confidence.toFixed(2)})` : ""}
+                        </span>
+                      </div>
+                      <div className="truncate font-mono text-xs text-foreground-light" title={i.value}>
+                        {i.value}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </SectionCard>
+
+            <SectionCard title="Locations" icon={MapPinnedIcon}>
+              {detail.locations.length === 0 ? (
+                <p className="text-sm text-foreground-lighter">No locations recorded.</p>
+              ) : (
+                <ul className="-my-1 divide-y text-sm">
+                  {detail.locations.map((l) => (
+                    <li key={l.id} className="flex items-start justify-between gap-3 py-2.5">
+                      <span className="flex min-w-0 items-start gap-2">
+                        <MapPinIcon className="mt-0.5 size-3.5 shrink-0 text-foreground-lighter" aria-hidden />
+                        <span className="min-w-0">
+                          {[l.street, l.suburb, l.state, l.postcode].filter(Boolean).join(", ") || "Address withheld"}
+                          {l.provider_key ? <span className="block font-mono text-xs text-foreground-lighter">{l.provider_key}</span> : null}
+                        </span>
+                      </span>
+                      {l.is_primary ? <StatusBadge tone="neutral">Primary</StatusBadge> : null}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </SectionCard>
+
+            <SectionCard title="Merge history" icon={GitMergeIcon} description="Append-only: merges cannot be edited or deleted.">
+              {detail.merge_history.length === 0 ? (
+                <p className="text-sm text-foreground-lighter">No merges.</p>
+              ) : (
+                <Timeline
+                  items={detail.merge_history.map((m) => ({
+                    id: m.id,
+                    icon: GitMergeIcon,
+                    tone: m.kept_business_id === b.id ? ("brand" as const) : ("default" as const),
+                    title:
+                      m.kept_business_id === b.id ? (
                         <>
                           Absorbed{" "}
                           <Link href={`/businesses/${m.merged_business_id}`} className="text-brand-link hover:underline">
@@ -391,40 +494,36 @@ export default async function BusinessPage(props: PageProps<"/businesses/[busine
                             the kept record
                           </Link>
                         </>
-                      )}{" "}
-                      <span className="text-foreground-light">
-                        · {humanise(m.method)}
+                      ),
+                    meta: (
+                      <>
+                        {humanise(m.method)}
                         {m.score !== null ? ` (${m.score.toFixed(2)})` : ""} · <DateTime value={m.created_at} />
-                      </span>
-                    </div>
-                    {m.reason ? <p className="text-xs text-foreground-light">{m.reason}</p> : null}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </CardContent>
-        </Card>
-      </div>
+                      </>
+                    ),
+                    body: m.reason ? <span className="text-xs">{m.reason}</span> : undefined,
+                  }))}
+                />
+              )}
+            </SectionCard>
 
-      {detail.children.length > 0 ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Branches and franchisees</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <ul className="divide-y text-sm">
-              {detail.children.map((c) => (
-                <li key={c.id} className="px-4 py-2">
-                  <Link href={`/businesses/${c.id}`} className="text-brand-link hover:underline">
-                    {c.display_name}
-                  </Link>{" "}
-                  <span className="text-foreground-light">{[c.suburb, c.state].filter(Boolean).join(" ")}</span>
-                </li>
-              ))}
-            </ul>
-          </CardContent>
-        </Card>
-      ) : null}
+            {detail.children.length > 0 ? (
+              <SectionCard title="Branches and franchisees" icon={NetworkIcon}>
+                <ul className="-my-1 divide-y text-sm">
+                  {detail.children.map((c) => (
+                    <li key={c.id} className="py-2.5">
+                      <Link href={`/businesses/${c.id}`} className="font-medium text-foreground hover:text-brand-link hover:underline">
+                        {c.display_name}
+                      </Link>
+                      <div className="text-xs text-foreground-lighter">{[c.suburb, c.state].filter(Boolean).join(" ") || "—"}</div>
+                    </li>
+                  ))}
+                </ul>
+              </SectionCard>
+            ) : null}
+          </>
+        }
+      />
     </>
   );
 }

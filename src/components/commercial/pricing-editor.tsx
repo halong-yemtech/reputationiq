@@ -1,6 +1,6 @@
 "use client";
 
-import { PlusIcon, SaveIcon, TrashIcon } from "lucide-react";
+import { CopyPlusIcon, FilePlusIcon, PencilIcon, PlusIcon, PowerIcon, SaveIcon, TrashIcon, XIcon } from "lucide-react";
 import { useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { ReasonDialog } from "@/components/common/reason-dialog";
@@ -310,7 +310,11 @@ export function PricingEditor({ initial, onDone }: { initial: PricingFormValues;
 export function ActivatePricingButton({ versionId }: { versionId: string }) {
   return (
     <ReasonDialog
-      trigger={<Button size="sm">Activate</Button>}
+      trigger={
+        <Button size="sm">
+          <PowerIcon /> Activate
+        </Button>
+      }
       title="Activate this pricing version"
       description="New quotes use it immediately. Existing quotes and agreements keep the version they were made with. The previous active version is retired."
       confirmLabel="Activate"
@@ -334,7 +338,7 @@ export function PricingVersionEditor({ version, canManage }: { version: PricingV
       <div className="space-y-3 border-t pt-4">
         <PricingEditor initial={toFormValues(version, mode === "copy")} onDone={() => setMode("closed")} />
         <Button variant="ghost" onClick={() => setMode("closed")}>
-          Close editor
+          <XIcon /> Close editor
         </Button>
       </div>
     );
@@ -343,11 +347,11 @@ export function PricingVersionEditor({ version, canManage }: { version: PricingV
     <div className="flex flex-wrap gap-2">
       {version?.status === "draft" ? (
         <Button size="sm" variant="outline" onClick={() => setMode("edit")}>
-          Edit draft
+          <PencilIcon /> Edit draft
         </Button>
       ) : null}
       <Button size="sm" variant="outline" onClick={() => setMode("copy")}>
-        {version ? "New draft from this" : "New pricing version"}
+        {version ? <CopyPlusIcon /> : <FilePlusIcon />} {version ? "New draft from this" : "New pricing version"}
       </Button>
     </div>
   );

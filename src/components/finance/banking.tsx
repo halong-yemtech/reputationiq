@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckIcon, ShieldCheckIcon, XIcon } from "lucide-react";
+import { CheckIcon, SendIcon, ShieldCheckIcon, SmartphoneIcon, Undo2Icon, XIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -44,7 +44,7 @@ export function MfaPanel({ sessionAal }: { sessionAal: string }) {
   if (sessionAal === "aal2") {
     return (
       <p className="flex items-center gap-2 text-sm">
-        <ShieldCheckIcon className="size-4" aria-hidden /> This session is verified with a second factor.
+        <ShieldCheckIcon className="size-4 text-brand-link" aria-hidden /> This session is verified with a second factor.
       </p>
     );
   }
@@ -84,7 +84,7 @@ export function MfaPanel({ sessionAal }: { sessionAal: string }) {
       </p>
       {!id ? (
         <Button type="button" variant="outline" disabled={pending} onClick={enrol}>
-          {pending ? "Starting…" : "Set up an authenticator app"}
+          <SmartphoneIcon /> {pending ? "Starting…" : "Set up an authenticator app"}
         </Button>
       ) : null}
       {enrolment ? (
@@ -116,7 +116,7 @@ export function MfaPanel({ sessionAal }: { sessionAal: string }) {
             />
           </Field>
           <Button type="submit" disabled={pending || code.length !== 6}>
-            {pending ? "Verifying…" : "Verify"}
+            <ShieldCheckIcon /> {pending ? "Verifying…" : "Verify"}
           </Button>
         </form>
       ) : null}
@@ -217,7 +217,7 @@ export function BankingProposalForm({ defaults, disabled }: { defaults: BankingD
         </p>
       ) : null}
       <Button type="submit" disabled={pending || disabled}>
-        {pending ? "Proposing…" : "Propose change"}
+        <SendIcon /> {pending ? "Proposing…" : "Propose change"}
       </Button>
     </form>
   );
@@ -267,7 +267,7 @@ export function BankingDecisionButtons({ id, canApprove, canCancel }: { id: stri
         <ReasonDialog
           trigger={
             <Button size="sm" variant="outline">
-              Cancel
+              <Undo2Icon /> Cancel
             </Button>
           }
           title="Cancel this change"

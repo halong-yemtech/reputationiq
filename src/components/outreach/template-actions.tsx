@@ -1,7 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { CopyPlusIcon, PlusIcon, SendIcon } from "lucide-react";
+import { ArchiveIcon, BadgeCheckIcon, CopyPlusIcon, PlusIcon, SendIcon, Undo2Icon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { Controller, useForm } from "react-hook-form";
@@ -94,7 +94,7 @@ export function NewTemplateDialog({ organisationId }: { organisationId: string }
           </Field>
           <DialogFooter>
             <Button type="submit" disabled={form.formState.isSubmitting}>
-              Create
+              <PlusIcon /> Create
             </Button>
           </DialogFooter>
         </form>
@@ -143,7 +143,7 @@ export function TemplateVersionActions({
             })
           }
         >
-          Submit for review
+          <SendIcon /> Submit for review
         </Button>
       ) : null}
       {canApprove && version.status === "in_review" ? (
@@ -158,10 +158,14 @@ export function TemplateVersionActions({
               })
             }
           >
-            Approve
+            <BadgeCheckIcon /> Approve
           </Button>
           <ReasonDialog
-            trigger={<Button variant="outline">Send back</Button>}
+            trigger={
+              <Button variant="outline">
+                <Undo2Icon /> Send back
+              </Button>
+            }
             title="Send back to draft"
             description="Explain what needs to change."
             confirmLabel="Send back"
@@ -172,7 +176,11 @@ export function TemplateVersionActions({
       ) : null}
       {canApprove && version.status !== "retired" ? (
         <ReasonDialog
-          trigger={<Button variant="ghost">Retire</Button>}
+          trigger={
+            <Button variant="ghost">
+              <ArchiveIcon /> Retire
+            </Button>
+          }
           title="Retire this version"
           description="Campaigns using it stop sending this step and the message is blocked for review."
           confirmLabel="Retire"

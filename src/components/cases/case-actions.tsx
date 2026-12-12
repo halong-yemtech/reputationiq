@@ -1,6 +1,21 @@
 "use client";
 
-import { CheckIcon, ExternalLinkIcon, RefreshCwIcon, SendIcon, XIcon } from "lucide-react";
+import {
+  ArchiveXIcon,
+  BadgeCheckIcon,
+  BanIcon,
+  CheckIcon,
+  ClipboardCheckIcon,
+  ExternalLinkIcon,
+  GavelIcon,
+  PaperclipIcon,
+  RefreshCwIcon,
+  SaveIcon,
+  SendIcon,
+  Undo2Icon,
+  XIcon,
+  type LucideIcon,
+} from "lucide-react";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { ReasonDialog } from "@/components/common/reason-dialog";
@@ -108,7 +123,7 @@ export function AddEvidenceForm({ caseId }: { caseId: string }) {
       </Field>
       {formError}
       <Button type="submit" disabled={pending}>
-        {pending ? "Adding…" : "Add evidence"}
+        <PaperclipIcon /> {pending ? "Adding…" : "Add evidence"}
       </Button>
     </form>
   );
@@ -175,13 +190,23 @@ export function JustificationForm({ caseId, initial, policyKey }: { caseId: stri
       </Field>
       {formError}
       <Button type="submit" variant="outline" disabled={pending}>
-        {pending ? "Saving…" : "Save justification"}
+        <SaveIcon /> {pending ? "Saving…" : "Save justification"}
       </Button>
     </form>
   );
 }
 
 type CaseAction = "submit_for_verification" | "approve" | "return_for_evidence" | "not_eligible" | "appeal_eligible" | "close" | "request_check";
+
+const ACTION_ICONS: Record<CaseAction, LucideIcon> = {
+  submit_for_verification: ClipboardCheckIcon,
+  approve: BadgeCheckIcon,
+  return_for_evidence: Undo2Icon,
+  not_eligible: BanIcon,
+  appeal_eligible: GavelIcon,
+  close: ArchiveXIcon,
+  request_check: RefreshCwIcon,
+};
 
 export function CaseActionButton({
   caseId,
@@ -204,11 +229,12 @@ export function CaseActionButton({
   destructive?: boolean;
   variant?: "default" | "outline";
 }) {
+  const Icon = ACTION_ICONS[action];
   return (
     <ReasonDialog
       trigger={
-        <Button variant={variant}>
-          {action === "request_check" ? <RefreshCwIcon /> : null}
+        <Button variant={destructive ? "destructive" : variant}>
+          <Icon />
           {label}
         </Button>
       }
@@ -342,7 +368,7 @@ export function DecisionForm({ caseId }: { caseId: string }) {
       </Field>
       {formError}
       <Button type="submit" disabled={pending} variant={decision === "removed" ? "default" : "outline"}>
-        {pending ? "Recording…" : "Record decision"}
+        <GavelIcon /> {pending ? "Recording…" : "Record decision"}
       </Button>
     </form>
   );
@@ -351,7 +377,11 @@ export function DecisionForm({ caseId }: { caseId: string }) {
 export function VerifyRemovalButton({ caseId, days }: { caseId: string; days: number }) {
   return (
     <ReasonDialog
-      trigger={<Button>Verify removal</Button>}
+      trigger={
+        <Button>
+          <BadgeCheckIcon /> Verify removal
+        </Button>
+      }
       title="Verify the removal (agreed method)"
       description={`The review has been missing from complete checks at least ${days} days apart. Look at the listing yourself before confirming: verifying makes the outcome chargeable and tells the client.`}
       confirmLabel="Verify removal"

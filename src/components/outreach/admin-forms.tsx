@@ -1,7 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { PlusIcon } from "lucide-react";
+import { ArchiveIcon, BanIcon, CheckIcon, PauseIcon, PencilIcon, PlusIcon, SaveIcon, Trash2Icon } from "lucide-react";
 import { useState, useTransition } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { toast } from "sonner";
@@ -86,7 +86,7 @@ export function IdentityDialog({ organisationId, identity }: { organisationId: s
       <DialogTrigger asChild>
         {identity ? (
           <Button size="sm" variant="ghost">
-            Edit
+            <PencilIcon /> Edit
           </Button>
         ) : (
           <Button>
@@ -140,7 +140,7 @@ export function IdentityDialog({ organisationId, identity }: { organisationId: s
           </Field>
           <DialogFooter>
             <Button type="submit" disabled={form.formState.isSubmitting}>
-              Save
+              <SaveIcon /> Save
             </Button>
           </DialogFooter>
         </form>
@@ -169,14 +169,14 @@ export function IdentityStatusActions({ identity }: { identity: SendingIdentityR
             })
           }
         >
-          Approve
+          <CheckIcon /> Approve
         </Button>
       ) : null}
       {identity.status === "approved" ? (
         <ReasonDialog
           trigger={
             <Button size="sm" variant="outline">
-              Suspend
+              <PauseIcon /> Suspend
             </Button>
           }
           title="Suspend this identity"
@@ -190,7 +190,7 @@ export function IdentityStatusActions({ identity }: { identity: SendingIdentityR
         <ReasonDialog
           trigger={
             <Button size="sm" variant="ghost">
-              Retire
+              <ArchiveIcon /> Retire
             </Button>
           }
           title="Retire this identity"
@@ -234,7 +234,11 @@ export function OutreachPolicyForm({
       </Field>
       {isOwner ? (
         <ReasonDialog
-          trigger={<Button disabled={next === allow && (ref || null) === reference}>Save policy</Button>}
+          trigger={
+            <Button disabled={next === allow && (ref || null) === reference}>
+              <SaveIcon /> Save policy
+            </Button>
+          }
           title={next ? "Turn on inferred consent from publication" : "Turn off inferred consent from publication"}
           description={next ? "Only with a legal review that approved this policy." : "Addresses relying on it stop being eligible at once."}
           confirmLabel="Save"
@@ -307,7 +311,7 @@ export function AddSuppressionForm({ organisationId }: { organisationId: string 
         )}
       />
       <Button type="submit" disabled={form.formState.isSubmitting}>
-        Suppress
+        <BanIcon /> Suppress
       </Button>
     </form>
   );
@@ -319,7 +323,7 @@ export function RemoveSuppressionButton({ suppressionId, needsConsent }: { suppr
     <ReasonDialog
       trigger={
         <Button size="sm" variant="ghost">
-          Remove
+          <Trash2Icon /> Remove
         </Button>
       }
       title="Remove this suppression"

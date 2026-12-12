@@ -1,6 +1,6 @@
 "use client";
 
-import { PlusIcon, SaveIcon } from "lucide-react";
+import { ArchiveIcon, PlusIcon, SaveIcon } from "lucide-react";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -183,7 +183,7 @@ export function RetireFactButton({ factId }: { factId: string }) {
         })
       }
     >
-      Retire
+      <ArchiveIcon /> Retire
     </Button>
   );
 }

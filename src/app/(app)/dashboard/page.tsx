@@ -1,14 +1,31 @@
+import {
+  ActivityIcon,
+  CircleAlertIcon,
+  CrosshairIcon,
+  HandCoinsIcon,
+  HandshakeIcon,
+  LandmarkIcon,
+  MessageSquareReplyIcon,
+  RadarIcon,
+  ReceiptTextIcon,
+  SendIcon,
+  ServerCogIcon,
+  StarIcon,
+  TrophyIcon,
+  WalletIcon,
+} from "lucide-react";
 import type { Metadata } from "next";
-import { StatGrid, StatTile } from "@/components/analytics/common";
-import { PairedColumnsChart } from "@/components/analytics/charts";
 import { AccessDenied } from "@/components/common/access-denied";
+import { BarList, ChartCard, DonutChart, Sparkline, TrendChart } from "@/components/common/charts";
 import { DateTime } from "@/components/common/date-time";
 import { LiveRefresh } from "@/components/common/live-refresh";
-import { PageHeader } from "@/components/common/page-header";
-import { StatusBadge } from "@/components/common/status-badge";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { monthLabel } from "@/lib/analytics/labels";
-import { fetchExecutiveSummary, fetchProfitability } from "@/lib/data/queries";
+import { PageHeader, SectionHeading } from "@/components/common/page-header";
+import { SegmentedLinks } from "@/components/common/segmented-links";
+import { StatCard, StatCardGrid } from "@/components/common/stat-card";
+import { humanise, StatusBadge } from "@/components/common/status-badge";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { fetchDashboardTrends, fetchExecutiveSummary, TREND_WINDOWS, type DashboardTrends } from "@/lib/data/queries";
+import { SERIES_COLORS } from "@/lib/chart-colors";
 import { formatAudCents, formatAudMicros } from "@/lib/money";
 import { createClient } from "@/lib/supabase/server";
 import { can, requireOrganisation } from "@/server/auth/session";
@@ -16,97 +33,312 @@ import { can, requireOrganisation } from "@/server/auth/session";
 export const metadata: Metadata = { title: "Executive Dashboard" };
 
 const n = (v: number) => v.toLocaleString("en-AU");
+type Day = DashboardTrends["series"][number];
+type Metric = Exclude<keyof Day, "date">;
 
-export default async function ExecutiveDashboardPage() {
+const sum = (days: Day[], key: Metric) => days.reduce((s, d) => s + d[key], 0);
+const change = (current: number, previous: number) => (previous === 0 ? null : (current - previous) / previous);
+
+export default async function ExecutiveDashboardPage(props: PageProps<"/dashboard">) {
   const session = await requireOrganisation();
   const org = session.active;
   if (!can(org, "analytics.read")) return <AccessDenied permission="analytics.read" />;
+
+  const raw = Number((await props.searchParams).days);
+  const days = (TREND_WINDOWS as readonly number[]).includes(raw) ? raw : 30;
   const client = await createClient();
-  const [s, profit] = await Promise.all([
+  // Twice the window, so each figure can be compared with the period before it.
+  const [s, trends] = await Promise.all([
     fetchExecutiveSummary(client, org.organisation_id),
-    fetchProfitability(client, org.organisation_id, 6),
+    fetchDashboardTrends(client, org.organisation_id, days * 2),
   ]);
-  const microsToCents = (m: number) => Math.round(m / 10_000);
+  const previous = trends.series.slice(0, trends.series.length - days);
+  const current = trends.series.slice(-days);
+  const period = `previous ${days} days`;
+  const spark = (key: Metric) => current.map((d) => d[key]);
+  const kpi = (key: Metric) => ({ value: sum(current, key), change: change(sum(current, key), sum(previous, key)) });
+
+  const discovered = kpi("businesses");
+  const flagged = kpi("flagged");
+  const sent = kpi("emails_sent");
+  const replies = kpi("replies");
+  const removals = kpi("removals");
+  const invoiced = kpi("invoiced_cents");
+  const collected = kpi("collected_cents");
+  const cases = kpi("cases_submitted");
+  const chartData = current.map((d) => ({ ...d }));
 
   return (
     <>
       <LiveRefresh organisationId={org.organisation_id} entityTypes={["invoice", "review_case", "agreement", "email_message"]} intervalMs={60_000} />
       <PageHeader
         title="Executive Dashboard"
-        description="Today and this month across acquisition, sales, service delivery, finance and operations. Counts are measured from records; expected revenue is a model estimate and labelled as one."
+        description="Acquisition, sales, service delivery and finance at a glance. Counts are measured from records; expected revenue is a model estimate and labelled as one."
+        meta={
+          <>
+            {s.is_live ? (
+              <StatusBadge tone="ok">Live data</StatusBadge>
+            ) : (
+              <StatusBadge tone="info">Simulation: includes synthetic records</StatusBadge>
+            )}
+            <span className="text-xs text-foreground-lighter">
+              Updated <DateTime value={s.as_of} />
+            </span>
+          </>
+        }
+        actions={
+          <SegmentedLinks
+            label="Period"
+            value={String(days)}
+            options={TREND_WINDOWS.map((d) => ({ value: String(d), label: `${d} days`, href: `/dashboard?days=${d}` }))}
+          />
+        }
       />
-      <div className="flex flex-wrap items-center gap-2 text-sm text-foreground-light">
-        {s.is_live ? (
-          <StatusBadge tone="ok">Live data</StatusBadge>
-        ) : (
-          <StatusBadge tone="info">Simulation: includes synthetic records</StatusBadge>
-        )}
-        <span>
-          As of <DateTime value={s.as_of} />
-        </span>
+
+      <StatCardGrid>
+        <StatCard
+          label="Businesses discovered"
+          value={n(discovered.value)}
+          icon={RadarIcon}
+          tone="brand"
+          change={{ value: discovered.change, label: period }}
+          chart={<Sparkline values={spark("businesses")} slot={0} />}
+          href="/businesses"
+        />
+        <StatCard
+          label="Reviews flagged for a dispute"
+          value={n(flagged.value)}
+          icon={StarIcon}
+          tone="rating"
+          change={{ value: flagged.change, label: period }}
+          hint={`${n(sum(current, "assessments"))} reviews assessed`}
+          href="/reviews/assessments?eligibility=potentially_eligible"
+        />
+        <StatCard
+          label="Emails sent"
+          value={n(sent.value)}
+          icon={SendIcon}
+          tone="info"
+          change={{ value: sent.change, label: period }}
+          hint={`${n(replies.value)} replies · ${sent.value ? Math.round((replies.value / sent.value) * 100) : 0}% reply rate`}
+          chart={<Sparkline values={spark("emails_sent")} slot={0} />}
+          href="/email/queue"
+        />
+        <StatCard
+          label="Verified removals"
+          value={n(removals.value)}
+          icon={TrophyIcon}
+          tone="brand"
+          change={{ value: removals.change, label: period }}
+          hint={`${n(cases.value)} cases submitted`}
+          chart={<Sparkline values={spark("removals")} slot={2} />}
+          href="/outcomes"
+        />
+        <StatCard
+          label="Invoiced (incl. GST)"
+          value={formatAudCents(invoiced.value)}
+          icon={ReceiptTextIcon}
+          change={{ value: invoiced.change, label: period }}
+          href="/invoices"
+        />
+        <StatCard
+          label="Collected"
+          value={formatAudCents(collected.value)}
+          icon={LandmarkIcon}
+          tone="brand"
+          change={{ value: collected.change, label: period }}
+          chart={<Sparkline values={spark("collected_cents")} slot={2} />}
+          href="/payments"
+        />
+        <StatCard
+          label="Receivables outstanding"
+          value={formatAudCents(s.receivables_cents)}
+          icon={HandCoinsIcon}
+          tone={s.receivables_cents > 0 ? "warning" : "default"}
+          hint="Issued invoices not yet paid"
+          href="/receivables"
+        />
+        <StatCard
+          label="Expected revenue (estimate)"
+          value={formatAudMicros(s.expected_revenue_micros)}
+          icon={WalletIcon}
+          hint="Open opportunities × modelled probabilities"
+          href="/opportunities"
+        />
+      </StatCardGrid>
+
+      <div className="grid gap-4 xl:grid-cols-2">
+        <ChartCard
+          title="Discovery and review analysis"
+          description={`Per day, last ${days} days`}
+          legend={[
+            { label: "Businesses discovered", color: SERIES_COLORS[0] },
+            { label: "Reviews flagged", color: SERIES_COLORS[1] },
+          ]}
+          table={<SeriesTable days={current} columns={[["businesses", "Discovered"], ["assessments", "Assessed"], ["flagged", "Flagged"]]} />}
+        >
+          <TrendChart
+            data={chartData}
+            series={[
+              { key: "businesses", label: "Businesses discovered", slot: 0 },
+              { key: "flagged", label: "Reviews flagged", slot: 1 },
+            ]}
+          />
+        </ChartCard>
+        <ChartCard
+          title="Outreach"
+          description={`Emails sent and replies received per day, last ${days} days`}
+          legend={[
+            { label: "Emails sent", color: SERIES_COLORS[0] },
+            { label: "Replies", color: SERIES_COLORS[1] },
+          ]}
+          table={<SeriesTable days={current} columns={[["emails_sent", "Sent"], ["replies", "Replies"]]} />}
+        >
+          <TrendChart
+            kind="bar"
+            data={chartData}
+            series={[
+              { key: "emails_sent", label: "Emails sent", slot: 0 },
+              { key: "replies", label: "Replies", slot: 1 },
+            ]}
+          />
+        </ChartCard>
+        <ChartCard
+          title="Revenue"
+          description={`Invoiced and collected per day, incl. GST, last ${days} days`}
+          legend={[
+            { label: "Invoiced", color: SERIES_COLORS[0] },
+            { label: "Collected", color: SERIES_COLORS[2] },
+          ]}
+          table={
+            <SeriesTable
+              days={current}
+              money
+              columns={[
+                ["invoiced_cents", "Invoiced"],
+                ["collected_cents", "Collected"],
+              ]}
+            />
+          }
+        >
+          <TrendChart
+            kind="bar"
+            format="aud_cents"
+            data={chartData}
+            series={[
+              { key: "invoiced_cents", label: "Invoiced", slot: 0 },
+              { key: "collected_cents", label: "Collected", slot: 2 },
+            ]}
+          />
+        </ChartCard>
+        <ChartCard
+          title="Review cases by status"
+          description="Every case, by where it is now"
+          table={<BreakdownTable rows={trends.cases_by_status.map((r) => ({ label: humanise(r.status), value: r.count }))} />}
+        >
+          <DonutChart centerLabel="cases" items={trends.cases_by_status.map((r) => ({ label: humanise(r.status), value: r.count }))} />
+        </ChartCard>
+        <ChartCard
+          title="Opportunity pipeline"
+          description="Opportunities by stage"
+          table={<BreakdownTable rows={trends.opportunities_by_status.map((r) => ({ label: humanise(r.status), value: r.count }))} />}
+        >
+          <BarList items={trends.opportunities_by_status.map((r) => ({ label: humanise(r.status), value: r.count }))} />
+        </ChartCard>
+        <ChartCard
+          title="Review eligibility"
+          description={`Reviews assessed in the last ${days * 2} days, by outcome`}
+          table={<BreakdownTable rows={trends.assessments_by_eligibility.map((r) => ({ label: humanise(r.eligibility), value: r.count }))} />}
+        >
+          <DonutChart
+            centerLabel="reviews"
+            items={trends.assessments_by_eligibility.map((r) => ({ label: humanise(r.eligibility), value: r.count }))}
+          />
+        </ChartCard>
       </div>
 
       <section className="space-y-3">
-        <h2 className="text-sm font-medium text-foreground">Acquisition</h2>
-        <StatGrid>
-          <StatTile label="Businesses discovered today" value={n(s.businesses_today)} detail={`${n(s.businesses_month)} this month`} href="/businesses" />
-          <StatTile label="Qualified opportunities" value={n(s.qualified_opportunities)} href="/opportunities" />
-          <StatTile label="Emails sent today" value={n(s.emails_sent_today)} detail={`${n(s.emails_delivered_today)} delivered · ${n(s.emails_queued)} queued`} href="/email/queue" />
-          <StatTile label="Replies today" value={n(s.replies_today)} detail={`${n(s.positive_replies_today)} positive`} href="/inbox" />
-        </StatGrid>
-      </section>
-
-      <section className="space-y-3">
-        <h2 className="text-sm font-medium text-foreground">Sales and service</h2>
-        <StatGrid>
-          <StatTile label="Active negotiations" value={n(s.active_negotiations)} href="/negotiations" />
-          <StatTile label="Agreements this month" value={n(s.agreements_month)} href="/agreements" />
-          <StatTile label="Expected revenue (estimate)" value={formatAudMicros(s.expected_revenue_micros)} detail="Open opportunities × modelled probabilities" href="/opportunities" />
-          <StatTile label="Active cases" value={n(s.active_cases)} detail={`${n(s.cases_awaiting_verification)} awaiting verification`} href="/cases" />
-          <StatTile label="Cases submitted this month" value={n(s.cases_submitted_month)} href="/cases?view=reporting" />
-          <StatTile
-            label="Verified removals this month"
-            value={n(s.cases_verified_month)}
-            detail={`${n(s.cases_rejected_month)} rejected by Google`}
-            href="/outcomes"
+        <SectionHeading title="Operations" description="Right now and over the last 24 hours" />
+        <StatCardGrid className="xl:grid-cols-5">
+          <StatCard label="Active negotiations" value={n(s.active_negotiations)} icon={HandshakeIcon} href="/negotiations" />
+          <StatCard
+            label="Active cases"
+            value={n(s.active_cases)}
+            icon={CrosshairIcon}
+            hint={`${n(s.cases_awaiting_verification)} awaiting verification`}
+            href="/cases"
           />
-        </StatGrid>
-      </section>
-
-      <section className="space-y-3">
-        <h2 className="text-sm font-medium text-foreground">Finance</h2>
-        <StatGrid>
-          <StatTile label="Invoiced this month (ex GST)" value={formatAudCents(s.invoiced_ex_gst_cents_month)} detail={`${n(s.invoices_issued_month)} invoices`} href="/invoices" />
-          <StatTile label="Collected this month" value={formatAudCents(s.collected_cents_month)} detail="Matched bank transfers, incl. GST" href="/payments" />
-          <StatTile label="Receivables" value={formatAudCents(s.receivables_cents)} href="/receivables" />
-          <StatTile label="Costs this month" value={formatAudMicros(s.costs_micros_month)} detail={`${formatAudMicros(s.api_cost_micros_month)} provider APIs`} href="/expenses" />
-        </StatGrid>
-      </section>
-
-      <section className="space-y-3">
-        <h2 className="text-sm font-medium text-foreground">Operations</h2>
-        <StatGrid>
-          <StatTile label="Provider requests today" value={n(s.api_requests_today)} href="/providers" />
-          <StatTile label="Jobs succeeded (24 h)" value={n(s.jobs_succeeded_24h)} href="/automation" />
-          <StatTile label="Jobs dead-lettered (24 h)" value={n(s.jobs_failed_24h)} href="/automation" />
-          <StatTile label="Open exceptions" value={n(s.open_exceptions)} href="/exceptions" />
-        </StatGrid>
-      </section>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Collected cash and costs by month</CardTitle>
-          <CardDescription>Both ex GST, in AUD. Details and the monthly table are on the Profitability page.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <PairedColumnsChart
-            caption="Collected ex GST and recorded operational costs, last six months"
-            series={["Collected ex GST", "Costs"]}
-            format="aud_cents"
-            rows={profit.months.map((m) => ({ label: monthLabel(m.month), values: [m.collected_ex_gst_cents, microsToCents(m.costs_micros)] }))}
+          <StatCard label="Provider requests today" value={n(s.api_requests_today)} icon={ServerCogIcon} href="/providers" />
+          <StatCard
+            label="Jobs (24 h)"
+            value={n(s.jobs_succeeded_24h)}
+            icon={ActivityIcon}
+            tone={s.jobs_failed_24h > 0 ? "critical" : "default"}
+            hint={`${n(s.jobs_failed_24h)} dead-lettered`}
+            href="/automation"
           />
-        </CardContent>
-      </Card>
+          <StatCard
+            label="Open exceptions"
+            value={n(s.open_exceptions)}
+            icon={s.open_exceptions > 0 ? CircleAlertIcon : MessageSquareReplyIcon}
+            tone={s.open_exceptions > 0 ? "warning" : "default"}
+            href="/exceptions"
+          />
+        </StatCardGrid>
+      </section>
     </>
+  );
+}
+
+function SeriesTable({ days, columns, money = false }: { days: Day[]; columns: [Metric, string][]; money?: boolean }) {
+  return (
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead>Date</TableHead>
+          {columns.map(([, label]) => (
+            <TableHead key={label} className="text-right">
+              {label}
+            </TableHead>
+          ))}
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {[...days].reverse().map((d) => (
+          <TableRow key={d.date}>
+            <TableCell>{new Date(`${d.date}T00:00:00`).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })}</TableCell>
+            {columns.map(([key, label]) => (
+              <TableCell key={label} className="text-right tabular-nums">
+                {money ? formatAudCents(d[key]) : n(d[key])}
+              </TableCell>
+            ))}
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
+  );
+}
+
+function BreakdownTable({ rows }: { rows: { label: string; value: number }[] }) {
+  const total = rows.reduce((s, r) => s + r.value, 0);
+  return (
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead>Status</TableHead>
+          <TableHead className="text-right">Count</TableHead>
+          <TableHead className="text-right">Share</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {rows.map((r) => (
+          <TableRow key={r.label}>
+            <TableCell>{r.label}</TableCell>
+            <TableCell className="text-right tabular-nums">{n(r.value)}</TableCell>
+            <TableCell className="text-right tabular-nums">{total ? Math.round((r.value / total) * 100) : 0}%</TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
   );
 }

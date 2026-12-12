@@ -1,16 +1,29 @@
 "use client";
 
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
+import { ActivityIcon, ChevronsDownIcon, CogIcon, LinkIcon } from "lucide-react";
 import { useMemo } from "react";
 import { DateTime } from "@/components/common/date-time";
-import { StatusBadge } from "@/components/common/status-badge";
+import { SectionCard, Timeline } from "@/components/common/detail";
+import { EmptyState } from "@/components/common/empty-state";
+import { SyntheticBadge } from "@/components/common/synthetic-badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import { ACTIVITY_PAGE_SIZE, fetchActivity, queryKeys, type ActivityRow } from "@/lib/data/queries";
+import { Spinner } from "@/components/ui/spinner";
+import { ACTIVITY_PAGE_SIZE, fetchActivity, queryKeys, type ActivityFilters, type ActivityRow } from "@/lib/data/queries";
 import { describeEventType } from "@/lib/events/catalog";
 import { createClient } from "@/lib/supabase/client";
 import { useDebouncedCallback } from "@/hooks/use-debounced-callback";
 import { useOrganisationEvents } from "@/hooks/use-organisation-events";
+import { ACTOR_ICONS, iconForDomain } from "./event-icon";
+import { RealtimeBadge } from "./realtime-badge";
+
+/** Failures and stops stand out in the timeline; the event name always says what happened. */
+function toneFor(eventType: string): "default" | "brand" | "warning" | "critical" {
+  if (/(failed|dead_letter|bounced|complained|rejected|error)/.test(eventType)) return "critical";
+  if (/(paused|opened|stopped|suspended|exception)/.test(eventType)) return "warning";
+  if (/(succeeded|completed|verified|accepted|paid|approved)/.test(eventType)) return "brand";
+  return "default";
+}
 
 function summarise(metadata: Record<string, unknown>): string {
   return Object.entries(metadata)
@@ -23,16 +36,20 @@ export function ActivityFeed({
   organisationId,
   initialRows,
   actorNames,
+  filters = {},
 }: {
   organisationId: string;
   initialRows: ActivityRow[];
   actorNames: Record<string, string>;
+  /** The URL's filters and order; the server rendered initialRows with the same ones. */
+  filters?: ActivityFilters;
 }) {
+  const oldestFirst = filters.dir === "asc";
   const supabase = useMemo(() => createClient(), []);
   const queryClient = useQueryClient();
   const query = useInfiniteQuery({
-    queryKey: queryKeys.activity(organisationId),
-    queryFn: ({ pageParam }) => fetchActivity(supabase, organisationId, pageParam),
+    queryKey: queryKeys.activity(organisationId, filters),
+    queryFn: ({ pageParam }) => fetchActivity(supabase, organisationId, pageParam, filters),
     initialPageParam: undefined as number | undefined,
     getNextPageParam: (last) => (last.length === ACTIVITY_PAGE_SIZE ? last[last.length - 1]?.seq : undefined),
     initialData: { pages: [initialRows], pageParams: [undefined] },
@@ -42,7 +59,7 @@ export function ActivityFeed({
   const refreshNewest = useDebouncedCallback(() => {
     // Refetches loaded pages from the newest; later cursors are recomputed from fresh data, so no gaps.
     void queryClient.invalidateQueries({
-      queryKey: queryKeys.activity(organisationId),
+      queryKey: queryKeys.activity(organisationId, filters),
       refetchType: "active",
     });
   }, 400);
@@ -50,46 +67,73 @@ export function ActivityFeed({
   const rows = query.data.pages.flat();
 
   return (
-    <div className="space-y-3">
-      <StatusBadge tone={realtime === "live" ? "ok" : realtime === "connecting" ? "neutral" : "warning"}>
-        {realtime === "live" ? "Live" : realtime === "connecting" ? "Connecting…" : "Realtime unavailable: polling every 30s"}
-      </StatusBadge>
-      <Card>
-        <CardContent className="p-0">
-          {rows.length === 0 ? (
-            <p className="p-4 text-sm text-muted-foreground">No events yet.</p>
-          ) : (
-            <ol className="divide-y" aria-label="Activity">
-              {rows.map((e) => (
-                <li key={e.id} className="flex flex-col gap-1 px-4 py-3 sm:flex-row sm:items-start sm:gap-4">
-                  <div className="w-36 shrink-0 text-xs text-muted-foreground">
-                    <DateTime value={e.recorded_at} />
+    <SectionCard
+      title="Event stream"
+      icon={ActivityIcon}
+      description={`${rows.length.toLocaleString("en-AU")} ${oldestFirst ? "earliest" : "most recent"} events loaded${query.hasNextPage ? `; load more to go further ${oldestFirst ? "forward" : "back"}` : ""}.`}
+      actions={
+        <RealtimeBadge status={realtime} labels={{ live: "Live", connecting: "Connecting…", offline: "Realtime unavailable: polling every 30s" }} />
+      }
+      contentClassName="space-y-5"
+    >
+      {rows.length === 0 ? (
+        filters.domain || filters.entity_type || filters.actor_type ? (
+          <EmptyState icon={ActivityIcon} title="No events match these filters" description="Remove a filter to see more." />
+        ) : (
+          <EmptyState icon={ActivityIcon} title="No events yet" description="Events appear here as soon as anything happens." />
+        )
+      ) : (
+        <div aria-label="Activity" role="region">
+          <Timeline
+            items={rows.map((e) => {
+              const ActorIcon = ACTOR_ICONS[e.actor_type] ?? CogIcon;
+              const actor = e.actor_type === "user" && e.actor_id ? (actorNames[e.actor_id] ?? "Staff member") : e.actor_type;
+              const details = Object.keys(e.metadata).length > 0 ? summarise(e.metadata) : "";
+              return {
+                id: e.id,
+                icon: iconForDomain(e.event_type),
+                tone: toneFor(e.event_type),
+                title: (
+                  <div className="flex flex-col gap-1 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+                    <span className="flex min-w-0 flex-wrap items-center gap-2">
+                      <span className="font-medium text-foreground">{describeEventType(e.event_type)}</span>
+                      <SyntheticBadge synthetic={e.is_synthetic} />
+                    </span>
+                    <span className="shrink-0 text-xs text-foreground-lighter">
+                      <DateTime value={e.recorded_at} />
+                    </span>
                   </div>
-                  <div className="min-w-0 flex-1 space-y-0.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-medium">{describeEventType(e.event_type)}</span>
-                      {e.is_synthetic ? <StatusBadge tone="info">Synthetic</StatusBadge> : null}
-                    </div>
-                    <p className="text-xs text-muted-foreground">
-                      {e.actor_type === "user" && e.actor_id ? (actorNames[e.actor_id] ?? "Staff member") : e.actor_type} via{" "}
-                      {e.source}
-                      {Object.keys(e.metadata).length > 0 ? ` · ${summarise(e.metadata)}` : ""}
-                    </p>
-                  </div>
-                  <code className="hidden shrink-0 text-[10px] text-muted-foreground lg:block" title="Correlation id">
-                    {e.correlation_id.slice(0, 8)}
-                  </code>
-                </li>
-              ))}
-            </ol>
-          )}
-        </CardContent>
-      </Card>
+                ),
+                meta: (
+                  <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <span className="inline-flex items-center gap-1">
+                      <ActorIcon className="size-3" aria-hidden />
+                      {actor} via {e.source}
+                    </span>
+                    <span className="hidden items-center gap-1 font-mono text-[11px] lg:inline-flex" title="Correlation id">
+                      <LinkIcon className="size-3" aria-hidden />
+                      {e.correlation_id.slice(0, 8)}
+                    </span>
+                  </span>
+                ),
+                body: details ? <span className="block text-xs break-words text-foreground-lighter">{details}</span> : undefined,
+              };
+            })}
+          />
+        </div>
+      )}
       {query.hasNextPage ? (
-        <Button variant="outline" onClick={() => void query.fetchNextPage()} disabled={query.isFetchingNextPage}>
-          {query.isFetchingNextPage ? "Loading…" : "Load older events"}
-        </Button>
+        <div className="flex justify-center border-t pt-4">
+          <Button variant="outline" onClick={() => void query.fetchNextPage()} disabled={query.isFetchingNextPage}>
+            {query.isFetchingNextPage ? <Spinner /> : <ChevronsDownIcon />}
+            {query.isFetchingNextPage ? "Loading…" : oldestFirst ? "Load newer events" : "Load older events"}
+          </Button>
+        </div>
+      ) : rows.length > 0 ? (
+        <p className="border-t pt-4 text-center text-xs text-foreground-lighter">
+          {oldestFirst ? "You have reached the latest event." : "You have reached the earliest event."}
+        </p>
       ) : null}
-    </div>
+    </SectionCard>
   );
 }

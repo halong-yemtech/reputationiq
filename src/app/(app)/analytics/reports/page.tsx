@@ -1,11 +1,15 @@
+import { CalendarClockIcon, ClockIcon, HourglassIcon, SigmaIcon, TargetIcon, TimerIcon, TimerOffIcon, UsersIcon } from "lucide-react";
 import type { Metadata } from "next";
-import { OptionLinks, StatGrid, StatTile } from "@/components/analytics/common";
+import { AnalyticsToolbar, OptionLinks } from "@/components/analytics/common";
 import { StepCurveChart, type StepSeries } from "@/components/analytics/charts";
 import { AccessDenied } from "@/components/common/access-denied";
+import { ChartCard } from "@/components/common/charts";
+import { DetailGrid, DetailItem, SectionCard } from "@/components/common/detail";
+import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader } from "@/components/common/page-header";
+import { StatCard, StatCardGrid } from "@/components/common/stat-card";
 import { StatusBadge } from "@/components/common/status-badge";
 import { SyntheticBadge } from "@/components/common/synthetic-badge";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { DURATION_INFO, outcomeLabel, pct } from "@/lib/analytics/labels";
 import { DURATION_KINDS, fetchDurations, type DurationKind } from "@/lib/data/queries";
@@ -24,10 +28,11 @@ export default async function StatisticalReportsPage(props: PageProps<"/analytic
   const session = await requireOrganisation();
   const org = session.active;
   if (!can(org, "analytics.read")) return <AccessDenied permission="analytics.read" />;
-  const requested = first((await props.searchParams).kind) ?? "";
+  const [sp, client] = await Promise.all([props.searchParams, createClient()]);
+  const requested = first(sp.kind) ?? "";
   const kind: DurationKind = (DURATION_KINDS as readonly string[]).includes(requested) ? (requested as DurationKind) : "email_to_reply";
   const info = DURATION_INFO[kind];
-  const d = await fetchDurations(await createClient(), org.organisation_id, kind);
+  const d = await fetchDurations(client, org.organisation_id, kind);
 
   const observations = d.rows.map(([time, cause]) => ({ time, cause }));
   const n = observations.length;
@@ -47,11 +52,46 @@ export default async function StatisticalReportsPage(props: PageProps<"/analytic
       ? [{ key: "other", label: "Other outcomes", points: grid.map((t) => ({ t, y: folded.reduce((s, c) => s + cifAt(cif, c, t), 0) })) }]
       : []),
   ];
-  const primaryIntervals =
-    causes.includes(info.primary) && n > 0 ? bootstrapCif(observations, info.primary, HORIZONS, { replicates: n > 5000 ? 200 : 1000 }) : null;
+  const hasPrimary = causes.includes(info.primary);
+  const primaryIntervals = hasPrimary && n > 0 ? bootstrapCif(observations, info.primary, HORIZONS, { replicates: n > 5000 ? 200 : 1000 }) : null;
+  const others = causes.filter((c) => c !== info.primary);
   const km = kaplanMeier(observations.map((o) => ({ time: o.time, event: o.cause !== null })));
   const sparseFrom = km.steps.find((s) => s.atRisk < KM_MIN_AT_RISK)?.time ?? null;
   const completed = describe(observations.filter((o) => o.cause === info.primary).map((o) => o.time));
+  const primaryName = outcomeLabel(info.primary);
+
+  const horizonTable =
+    cif.causes.length > 0 ? (
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>Within</TableHead>
+            {hasPrimary ? <TableHead>{primaryName} (95% bootstrap interval)</TableHead> : null}
+            {others.map((c) => (
+              <TableHead key={c}>{outcomeLabel(c)}</TableHead>
+            ))}
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {HORIZONS.map((h, i) => (
+            <TableRow key={h}>
+              <TableCell>{h} days</TableCell>
+              {hasPrimary ? (
+                <TableCell className="tabular-nums">
+                  {pct(cifAt(cif, info.primary, h))}
+                  {primaryIntervals ? ` (${pct(primaryIntervals[i]!.low)}–${pct(primaryIntervals[i]!.high)})` : ""}
+                </TableCell>
+              ) : null}
+              {others.map((c) => (
+                <TableCell key={c} className="tabular-nums">
+                  {pct(cifAt(cif, c, h))}
+                </TableCell>
+              ))}
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    ) : null;
 
   return (
     <>
@@ -59,101 +99,106 @@ export default async function StatisticalReportsPage(props: PageProps<"/analytic
         title="Statistical Reports"
         description="How long each step takes, measured without ignoring the units still in progress: open units are censored, and competing outcomes (an unsubscribe instead of a reply) are kept apart with cumulative incidence rather than treated as failures or dropped."
       />
-      <div className="flex flex-wrap items-center gap-4">
+      <AnalyticsToolbar aside={<SyntheticBadge synthetic={d.is_synthetic} />}>
         <OptionLinks
           label="Interval"
           options={DURATION_KINDS.map((k) => ({ value: k, label: DURATION_INFO[k].label }))}
           current={kind}
           href={(k) => (k === "email_to_reply" ? "/analytics/reports" : `/analytics/reports?kind=${k}`)}
         />
-        <SyntheticBadge synthetic={d.is_synthetic} />
-      </div>
-      <StatGrid>
-        <StatTile label="Units observed" value={n.toLocaleString("en-AU")} detail={`${open.toLocaleString("en-AU")} still open (censored)`} />
-        <StatTile
-          label={`Median time to any outcome`}
+      </AnalyticsToolbar>
+
+      <StatCardGrid>
+        <StatCard
+          label="Units observed"
+          value={n.toLocaleString("en-AU")}
+          icon={UsersIcon}
+          tone="brand"
+          hint={`${open.toLocaleString("en-AU")} still open (censored)`}
+        />
+        <StatCard
+          label="Median time to any outcome"
           value={km.median === null ? "Not reached" : days(km.median)}
-          detail="Kaplan–Meier, counting open units"
+          icon={TimerIcon}
+          tone="info"
+          hint="Kaplan–Meier, counting open units"
         />
-        <StatTile
-          label={`${outcomeLabel(info.primary)} within 30 days`}
-          value={causes.includes(info.primary) ? pct(cifAt(cif, info.primary, 30)) : "—"}
-          detail={primaryIntervals ? `95% bootstrap ${pct(primaryIntervals[2]!.low)}–${pct(primaryIntervals[2]!.high)}` : "No outcomes yet"}
+        <StatCard
+          label={`${primaryName} within 30 days`}
+          value={hasPrimary ? pct(cifAt(cif, info.primary, 30)) : "—"}
+          icon={TargetIcon}
+          tone={hasPrimary ? "brand" : "default"}
+          hint={primaryIntervals ? `95% bootstrap ${pct(primaryIntervals[2]!.low)}–${pct(primaryIntervals[2]!.high)}` : "No outcomes yet"}
         />
-        <StatTile
-          label={`Median among ${outcomeLabel(info.primary).toLowerCase()} only`}
+        <StatCard
+          label={`Median among ${primaryName.toLowerCase()} only`}
           value={days(completed.median)}
-          detail="Completed units only: biased short"
+          icon={HourglassIcon}
+          tone={completed.n > 0 ? "warning" : "default"}
+          hint="Completed units only: biased short"
         />
-      </StatGrid>
-      <Card>
-        <CardHeader>
-          <CardTitle>Cumulative incidence: {info.label.toLowerCase()}</CardTitle>
-          <CardDescription>
-            Share of units with each outcome by days since the {info.start} (Aalen–Johansen). Curves stop rising when units are still open, not
-            because they failed.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {n === 0 ? (
-            <p className="text-sm text-foreground-light">No units have started this interval yet.</p>
-          ) : cif.causes.length === 0 ? (
-            <p className="text-sm text-foreground-light">All {n} units are still open; no outcome has happened yet.</p>
-          ) : (
-            <StepCurveChart series={series} caption={`Cumulative incidence by outcome, n = ${n}`} xLabel={`Days since ${info.start}`} />
-          )}
-          {sparseFrom !== null ? (
-            <p className="text-xs text-foreground-lighter">
-              From day {sparseFrom.toFixed(0)} fewer than {KM_MIN_AT_RISK} units remain at risk; the curves past that point rest on very few units.
-            </p>
-          ) : null}
-          {primaryIntervals ? (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Within</TableHead>
-                  <TableHead>{outcomeLabel(info.primary)} (95% bootstrap interval)</TableHead>
-                  {causes
-                    .filter((c) => c !== info.primary)
-                    .map((c) => (
-                      <TableHead key={c}>{outcomeLabel(c)}</TableHead>
-                    ))}
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {HORIZONS.map((h, i) => (
-                  <TableRow key={h}>
-                    <TableCell>{h} days</TableCell>
-                    <TableCell className="tabular-nums">
-                      {pct(cifAt(cif, info.primary, h))} ({pct(primaryIntervals[i]!.low)}–{pct(primaryIntervals[i]!.high)})
-                    </TableCell>
-                    {causes
-                      .filter((c) => c !== info.primary)
-                      .map((c) => (
-                        <TableCell key={c} className="tabular-nums">
-                          {pct(cifAt(cif, c, h))}
-                        </TableCell>
-                      ))}
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          ) : null}
-        </CardContent>
-      </Card>
-      <Card>
-        <CardHeader>
-          <CardTitle>Among completed units only</CardTitle>
-          <CardDescription>
-            Descriptive statistics for units that reached &ldquo;{outcomeLabel(info.primary).toLowerCase()}&rdquo;. They exclude open units, so
-            they understate typical durations; use the curves above for planning.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
+      </StatCardGrid>
+
+      <ChartCard
+        title={`Cumulative incidence: ${info.label.toLowerCase()}`}
+        description={
+          <>
+            Share of units with each outcome by days since the {info.start} (Aalen–Johansen), n = {n.toLocaleString("en-AU")}. Curves stop
+            rising when units are still open, not because they failed.
+            {sparseFrom !== null ? (
+              <>
+                {" "}
+                From day {sparseFrom.toFixed(0)} fewer than {KM_MIN_AT_RISK} units remain at risk; the curves past that point rest on very
+                few units.
+              </>
+            ) : null}
+          </>
+        }
+        table={horizonTable ?? undefined}
+      >
+        {n === 0 ? (
+          <EmptyState icon={TimerOffIcon} title="No units yet" description="No units have started this interval yet." />
+        ) : cif.causes.length === 0 ? (
+          <EmptyState
+            icon={ClockIcon}
+            title="No outcome yet"
+            description={`All ${n.toLocaleString("en-AU")} units are still open; no outcome has happened yet.`}
+          />
+        ) : (
+          <StepCurveChart series={series} xLabel={`Days since ${info.start}`} />
+        )}
+      </ChartCard>
+
+      <div className="grid gap-4 xl:grid-cols-2">
+        {horizonTable ? (
+          <SectionCard
+            title="Incidence at fixed horizons"
+            icon={CalendarClockIcon}
+            description={
+              primaryIntervals
+                ? `Share of all units with each outcome within the horizon; ${primaryName.toLowerCase()} with a 95% bootstrap interval.`
+                : "Share of all units with each outcome within the horizon."
+            }
+          >
+            {horizonTable}
+          </SectionCard>
+        ) : null}
+        <SectionCard
+          title="Among completed units only"
+          icon={SigmaIcon}
+          className={horizonTable ? undefined : "xl:col-span-2"}
+          description={
+            <>
+              Descriptive statistics for units that reached &ldquo;{primaryName.toLowerCase()}&rdquo;. They exclude open units, so they
+              understate typical durations; use the curves above for planning.
+            </>
+          }
+          actions={completed.n > 0 && completed.n < 30 ? <StatusBadge tone="warning">Low evidence: fewer than 30 completed units</StatusBadge> : null}
+        >
           {completed.n === 0 ? (
-            <p className="text-sm text-foreground-light">No unit has completed yet.</p>
+            <EmptyState icon={HourglassIcon} title="No unit has completed yet" description={`Statistics appear once a unit reaches “${primaryName.toLowerCase()}”.`} />
           ) : (
-            <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-4">
+            <DetailGrid columns={4}>
               {[
                 ["Completed", completed.n.toLocaleString("en-AU")],
                 ["Mean", days(completed.mean)],
@@ -164,20 +209,14 @@ export default async function StatisticalReportsPage(props: PageProps<"/analytic
                 ["90th percentile", days(completed.p90)],
                 ["95th percentile", days(completed.p95)],
               ].map(([label, value]) => (
-                <div key={label}>
-                  <dt className="text-foreground-lighter">{label}</dt>
-                  <dd className="tabular-nums">{value}</dd>
-                </div>
+                <DetailItem key={label} label={label!}>
+                  <span className="tabular-nums">{value}</span>
+                </DetailItem>
               ))}
-            </dl>
+            </DetailGrid>
           )}
-          {completed.n > 0 && completed.n < 30 ? (
-            <div className="mt-3">
-              <StatusBadge tone="warning">Low evidence: fewer than 30 completed units</StatusBadge>
-            </div>
-          ) : null}
-        </CardContent>
-      </Card>
+        </SectionCard>
+      </div>
     </>
   );
 }

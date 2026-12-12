@@ -1,6 +1,6 @@
 "use client";
 
-import { ArchiveIcon, PauseIcon, PencilIcon, PlayIcon, RocketIcon } from "lucide-react";
+import { ArchiveIcon, CircleAlertIcon, PauseIcon, PencilIcon, PlayIcon, RocketIcon } from "lucide-react";
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -18,6 +18,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Field, FieldContent, FieldDescription, FieldLabel } from "@/components/ui/field";
+import { Spinner } from "@/components/ui/spinner";
 import type { CampaignRow } from "@/lib/data/queries";
 import { formatAudMicros } from "@/lib/money";
 import { discoveryCampaignMachine, nextStates } from "@/lib/state-machines/definitions";
@@ -75,6 +76,7 @@ function RunNowDialog({ campaign, disabledReason }: { campaign: CampaignRow; dis
         </Field>
         {error ? (
           <Alert variant="destructive">
+            <CircleAlertIcon />
             <AlertDescription>{error}</AlertDescription>
           </Alert>
         ) : null}
@@ -83,6 +85,7 @@ function RunNowDialog({ campaign, disabledReason }: { campaign: CampaignRow; dis
             Cancel
           </Button>
           <Button onClick={start} disabled={pending}>
+            {pending ? <Spinner className="text-current" /> : <RocketIcon />}
             {pending ? "Queuing…" : "Start run"}
           </Button>
         </DialogFooter>

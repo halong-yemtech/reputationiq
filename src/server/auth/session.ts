@@ -1,5 +1,4 @@
 import "server-only";
-import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 import { staffContextSchema, type Membership } from "@/lib/auth/context";
@@ -11,8 +10,11 @@ import { createClient } from "@/lib/supabase/server";
  * that needs the caller's identity goes through here. The proxy's redirect is
  * only an optimisation; this check and the database's own checks are the
  * actual protection.
+ *
+ * The app serves one company. Every row in the database still carries the
+ * company's id (row security, audit and the safety gates are built on it), but
+ * nobody chooses it: a person works in the company their account belongs to.
  */
-export const ACTIVE_ORG_COOKIE = "riq_active_org";
 
 export type { Membership };
 
@@ -23,6 +25,7 @@ export interface Session {
   /** Authenticator assurance level from the JWT: "aal2" once MFA is verified. */
   aal: string | null;
   memberships: Membership[];
+  /** The company this person works in (null until an owner gives them access). */
   active: Membership | null;
 }
 
@@ -41,9 +44,9 @@ export const getSession = cache(async (): Promise<Session | null> => {
   const context = staffContextSchema.parse(data);
   if (!context.profile) return null;
 
-  const preferred = (await cookies()).get(ACTIVE_ORG_COOKIE)?.value;
-  const active =
-    context.memberships.find((m) => m.organisation_id === preferred) ?? context.memberships[0] ?? null;
+  // One company per installation. An account left with more than one membership
+  // (from before the single-company model) uses the first in name order.
+  const active = context.memberships[0] ?? null;
 
   return {
     userId: context.profile.id,
@@ -62,7 +65,7 @@ export async function requireSession(): Promise<Session> {
   return session;
 }
 
-/** For pages: also redirects to /onboarding when the user has no organisation. */
+/** For pages: also redirects to /onboarding when the person has no access to the company yet. */
 export async function requireOrganisation(): Promise<OrganisationSession> {
   const session = await requireSession();
   if (!session.active) redirect("/onboarding");

@@ -59,7 +59,7 @@ const PRIORS: FieldSpec[] = PROBABILITY_STAGES.flatMap((s) => [
 
 const OTHER: FieldSpec[] = [
   { path: "industry_suitability.default", label: "Default industry suitability (0–100)", unit: "number" },
-  { path: "shrinkage_strength", label: "Shrinkage strength (pseudo-observations)", unit: "number", hint: "How strongly small segments are pulled towards the organisation rate." },
+  { path: "shrinkage_strength", label: "Shrinkage strength (pseudo-observations)", unit: "number", hint: "How strongly small segments are pulled towards the overall rate." },
 ];
 
 const ALL_FIELDS = [...WEIGHTS, ...ECONOMICS, ...REFERENCES, ...PRIORS, ...OTHER];
