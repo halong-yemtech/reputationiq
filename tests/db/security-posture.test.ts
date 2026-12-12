@@ -111,6 +111,7 @@ const AUTHENTICATED_RPC_ALLOWLIST = [
   "get_provider_overview",
   "get_system_health",
   "list_businesses",
+  "list_businesses_page",
   "list_match_candidates",
   "list_opportunities",
   "list_review_assessments",

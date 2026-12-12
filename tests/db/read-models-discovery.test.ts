@@ -7,6 +7,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
+  businessPageSchema,
+  LOW_RATING,
   ALLOWED_HOST_COLUMNS,
   allowedHostRowSchema,
   BUSINESS_PAGE_SIZE,
@@ -196,6 +198,67 @@ describe("Phase 2 read models parse real database output", () => {
     expect((await list({ state: "VIC", synthetic: "real" })).rows).toHaveLength(0);
     expect(decodeBusinessCursor("not-a-cursor")).toBeUndefined();
     expect(decodeBusinessCursor(`2026-01-01T00:00:00Z|${"x".repeat(36)}`)).toBeUndefined();
+  });
+
+  it("business list numbered pages carry every column and a stage", async () => {
+    const page = (n: number, size: number) =>
+      rpcAsOwner("select public.list_businesses_page($1, '{}'::jsonb, $2, $3) as value", [owner.orgId, n, size]).then((v) =>
+        businessPageSchema.parse(v),
+      );
+    const one = await page(1, 25);
+    const two = await page(2, 25);
+    expect(one.page).toBe(1);
+    expect(one.page_size).toBe(25);
+    expect(one.rows.length).toBeGreaterThan(0);
+    expect(one.rows.every((r) => r.stage === "none")).toBe(true);
+    const ids = new Set(one.rows.map((r) => r.id));
+    expect(two.rows.some((r) => ids.has(r.id))).toBe(false);
+    // Page sizes outside 10-200 are clamped, not rejected.
+    expect((await page(1, 5000)).page_size).toBe(200);
+  });
+
+  it("business list sorts by rating and filters by rating and website", async () => {
+    const page = (filters: Record<string, unknown>) =>
+      rpcAsOwner("select public.list_businesses_page($1, $2::jsonb, 1, 200) as value", [owner.orgId, JSON.stringify(filters)]).then((v) =>
+        businessPageSchema.parse(v),
+      );
+    const all = await page({});
+    expect(all.version).toBe(2);
+    const byRating = await page({ sort: "rating" });
+    const ratings = byRating.rows.map((r) => r.rating);
+    const rated = ratings.filter((r): r is number => r !== null);
+    expect(rated).toEqual([...rated].sort((a, b) => a - b));
+    // Businesses without a rating come last in either direction.
+    expect(ratings.slice(rated.length).every((r) => r === null)).toBe(true);
+    const low = await page({ rating: "low" });
+    expect(low.rows.every((r) => r.rating !== null && r.rating < LOW_RATING)).toBe(true);
+    const withSite = await page({ website: "yes" });
+    expect(withSite.rows.every((r) => r.website_domain)).toBe(true);
+    expect((await page({ website: "yes" })).total! + (await page({ website: "no" })).total!).toBe(all.total);
+    await expect(page({ rating: "terrible" })).rejects.toThrow(/Unknown business filter/);
+  });
+
+  it("websites get a check: simulated for synthetic records, and the site filter reads it", async () => {
+    const all = await rpcAsOwner("select public.list_businesses_page($1, '{}'::jsonb, 1, 200) as value", [owner.orgId]).then((v) =>
+      businessPageSchema.parse(v),
+    );
+    const withSite = all.rows.filter((r) => r.website_domain);
+    expect(withSite.length).toBeGreaterThan(0);
+    for (const r of withSite) {
+      expect(r.website_check).not.toBeNull();
+      expect(r.website_check!.simulated).toBe(r.is_synthetic);
+    }
+    expect(all.rows.filter((r) => !r.website_domain).every((r) => r.website_check === null)).toBe(true);
+    const active = await rpcAsOwner("select public.list_businesses_page($1, $2::jsonb, 1, 200) as value", [
+      owner.orgId,
+      JSON.stringify({ site: "active" }),
+    ]).then((v) => businessPageSchema.parse(v));
+    expect(active.rows.every((r) => r.website_check?.site_status === "active")).toBe(true);
+    const stage = await rpcAsOwner("select public.list_businesses_page($1, $2::jsonb, 1, 200) as value", [
+      owner.orgId,
+      JSON.stringify({ stage: "none" }),
+    ]).then((v) => businessPageSchema.parse(v));
+    expect(stage.total).toBe(all.total);
   });
 
   it("business detail and the duplicate queue", async () => {

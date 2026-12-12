@@ -260,9 +260,18 @@ export const auditFiltersSchema = z.object({
 
 export const businessFiltersSchema = z.object({
   q: z.string().trim().max(120).optional().catch(undefined),
-  sort: z.enum(["created", "name", "first_seen"]).optional().catch(undefined),
+  sort: z.enum(["created", "name", "first_seen", "rating"]).optional().catch(undefined),
   dir: sortDirSchema,
   status: z.enum(BUSINESS_STATUSES).optional().catch(undefined),
+  rating: z.enum(["none", "low", "mid", "good", "top"]).optional().catch(undefined),
+  negative: z.enum(["yes", "no"]).optional().catch(undefined),
+  email: z.enum(["yes", "no"]).optional().catch(undefined),
+  website: z.enum(["yes", "no"]).optional().catch(undefined),
+  site: z.enum(["active", "inactive", "not_found", "unknown", "none"]).optional().catch(undefined),
+  stage: z
+    .enum(["none", "contacted", "replied", "agreed", "documents", "submitted", "processing", "invoiced", "paid", "client"])
+    .optional()
+    .catch(undefined),
   synthetic: z.enum(["all", "synthetic", "real"]).optional().catch(undefined),
   state: z.string().regex(/^[A-Z]{2,3}$/).optional().catch(undefined),
   industry_key: z.string().regex(/^[a-z_]+$/).optional().catch(undefined),

@@ -247,6 +247,17 @@ export async function fetchProfileNames(client: SupabaseClient, ids: readonly st
   return new Map(rows.map((r) => [r.id, r.full_name || r.email || r.id]));
 }
 
+/**
+ * Names of everyone the user may see (themselves and their colleagues): a
+ * small set, so pages read it beside their list instead of waiting for the
+ * list to learn whose names to ask for.
+ */
+export async function fetchStaffNames(client: SupabaseClient): Promise<Map<string, string>> {
+  const data = check("profiles", await client.from("profiles").select("id, email, full_name").limit(2000));
+  const rows = z.array(z.object({ id: z.string(), email: z.string().nullable(), full_name: z.string().nullable() })).parse(data);
+  return new Map(rows.map((r) => [r.id, r.full_name || r.email || r.id]));
+}
+
 export const systemHealthSchema = z.object({
   database_time: z.string(),
   cron_jobs: z.array(
@@ -697,7 +708,7 @@ export function decodeBusinessCursor(value: string | undefined): BusinessCursor 
 }
 
 export type SortDir = "asc" | "desc";
-export const BUSINESS_SORTS = ["created", "name", "first_seen"] as const;
+export const BUSINESS_SORTS = ["created", "name", "first_seen", "rating"] as const;
 export type BusinessSort = (typeof BUSINESS_SORTS)[number];
 
 export const BUSINESS_PAGE_SIZE = 50;
@@ -710,6 +721,23 @@ export interface BusinessFilters {
   sort?: BusinessSort;
   dir?: SortDir;
   cursor?: BusinessCursor;
+  /** The rest need list_businesses_page version 2 (migration 20261212000400). */
+  rating?: "none" | "low" | "mid" | "good" | "top";
+  negative?: "yes" | "no";
+  email?: "yes" | "no";
+  website?: "yes" | "no";
+  site?: "active" | "inactive" | "not_found" | "unknown" | "none";
+  stage?: BusinessStage;
+}
+
+/** Below this the list marks a business as low rated (private.business_extra_match's "low"). */
+export const LOW_RATING = 3.5;
+
+/** Filters and sorts that only list_businesses_page version 2 understands. */
+export function usesBusinessListV2(filters: Omit<BusinessFilters, "cursor">): boolean {
+  return Boolean(
+    filters.rating || filters.negative || filters.email || filters.website || filters.site || filters.stage || filters.sort === "rating",
+  );
 }
 
 export async function fetchBusinesses(
@@ -730,6 +758,187 @@ export async function fetchBusinesses(
     }),
   );
   return businessListSchema.parse(data);
+}
+
+/**
+ * How far the business relationship has come, furthest step first wins
+ * (private.business_stage in migration 20261212000200).
+ */
+export const BUSINESS_STAGES = [
+  "none",
+  "contacted",
+  "replied",
+  "agreed",
+  "documents",
+  "submitted",
+  "processing",
+  "invoiced",
+  "paid",
+  "client",
+] as const;
+export type BusinessStage = (typeof BUSINESS_STAGES)[number];
+
+export const BUSINESS_PAGE_SIZES = [25, 50, 100, 200] as const;
+/** Lists stop counting at this many rows; pages end there too. */
+export const BUSINESS_LIST_CAP = 10_000;
+
+const reviewIndicatorSchema = z.object({
+  dataset: z.enum(["complete", "sample", "none"]),
+  retrieved: numeric,
+  /** 1–2 star reviews retrieved (version 2). */
+  negative: numeric.optional(),
+  /** Potential policy violations awaiting a person (version 2). */
+  flagged: numeric.optional(),
+});
+
+export const websiteCheckSchema = z.object({
+  domain_status: z.enum(["exists", "not_found", "unknown"]),
+  site_status: z.enum(["active", "inactive", "unknown"]),
+  http_status: z.number().int().nullable(),
+  detail: z.string().nullable(),
+  /** A stand-in result for a synthetic record; real sites are only checked once live checks are approved. */
+  simulated: z.boolean(),
+  checked_at: z.string().nullable(),
+});
+export type WebsiteCheck = z.infer<typeof websiteCheckSchema>;
+
+export const businessPageRowSchema = businessListRowSchema.extend({
+  street: z.string().nullable(),
+  source: z.string().nullable(),
+  abn: z.string().nullable(),
+  emails: z.array(z.string()).nullable(),
+  phones: z.array(z.string()).nullable(),
+  /** Absent without review access; null when none were retrieved. */
+  reviews: reviewIndicatorSchema.nullable().optional(),
+  stage: z.enum(BUSINESS_STAGES),
+  /** Whether the domain resolves and the site responds; null without a website (version 2). */
+  website_check: websiteCheckSchema.nullable().optional(),
+});
+export type BusinessPageRow = z.infer<typeof businessPageRowSchema>;
+
+export const businessPageSchema = z.object({
+  /** 2 from migration 20261212000400 (rating sort and the presence filters); absent before. */
+  version: z.number().int().optional(),
+  rows: z.array(businessPageRowSchema),
+  page: z.number().int().positive(),
+  page_size: z.number().int().positive(),
+  ...listTotal,
+});
+export type BusinessPage = z.infer<typeof businessPageSchema>;
+
+/**
+ * One numbered page of businesses with every column the list shows, in one
+ * call. Returns null when the database predates `list_businesses_page`
+ * (migration 20261212000200), so callers can fall back to `fetchBusinesses`.
+ */
+export async function fetchBusinessPage(
+  client: SupabaseClient,
+  orgId: string,
+  filters: Omit<BusinessFilters, "cursor">,
+  page: number,
+  pageSize: number,
+): Promise<BusinessPage | null> {
+  const result = await client.rpc("list_businesses_page", {
+    p_organisation_id: orgId,
+    p_filters: filters,
+    p_page: page,
+    p_page_size: pageSize,
+  });
+  if (result.error?.code === "PGRST202") return null;
+  return businessPageSchema.parse(check("list_businesses_page", result));
+}
+
+/** Columns the businesses table shows beyond `list_businesses`, read for one page of ids. */
+export const BUSINESS_LIST_EXTRA_COLUMNS = "id, street, source, legal_entities(abn)";
+export const BUSINESS_LIST_CONTACT_COLUMNS = "business_id, kind, value";
+export const BUSINESS_LIST_INDICATOR_COLUMNS = "business_id, dataset, retrieved_count, negative_count, flagged_count";
+
+const businessListExtraRowSchema = z.object({
+  id: z.uuid(),
+  street: z.string().nullable(),
+  source: z.string(),
+  legal_entities: z.object({ abn: z.string() }).nullable(),
+});
+const businessListContactSchema = z.object({ business_id: z.uuid(), kind: z.enum(["email", "phone"]), value: z.string() });
+const businessListIndicatorSchema = z.object({
+  business_id: z.uuid(),
+  dataset: z.enum(["complete", "sample", "none"]),
+  retrieved_count: numeric,
+  negative_count: numeric,
+  flagged_count: numeric,
+});
+
+export interface BusinessListExtra {
+  street: string | null;
+  /** How the record was created: discovery, manual or import. */
+  source: string | null;
+  abn: string | null;
+  /** Active email addresses; null when the person may not read contacts. */
+  emails: string[] | null;
+  /** Active phone contacts other than the business's main number; null without contacts access. */
+  phones: string[] | null;
+  /** Reviews retrieved for the business; null when none were, undefined without review access. */
+  reviews?: { dataset: "complete" | "sample" | "none"; retrieved: number; negative?: number; flagged?: number } | null;
+}
+
+/**
+ * The rest of a businesses page: street, ABN, contacts and retrieved reviews,
+ * for the ids `list_businesses` returned. Each read runs under the person's own
+ * row-level security, so contacts and reviews come back only with that access.
+ */
+export async function fetchBusinessListExtras(
+  client: SupabaseClient,
+  orgId: string,
+  rows: { id: string; phone_e164: string | null }[],
+  access: { contacts: boolean; reviews: boolean },
+): Promise<Map<string, BusinessListExtra>> {
+  const ids = rows.map((r) => r.id);
+  const extras = new Map<string, BusinessListExtra>();
+  if (ids.length === 0) return extras;
+
+  const [base, contacts, indicators] = await Promise.all([
+    client.from("businesses").select(BUSINESS_LIST_EXTRA_COLUMNS).eq("organisation_id", orgId).in("id", ids),
+    access.contacts
+      ? client
+          .from("business_contacts")
+          .select(BUSINESS_LIST_CONTACT_COLUMNS)
+          .eq("organisation_id", orgId)
+          .eq("status", "active")
+          .in("business_id", ids)
+          .order("created_at", { ascending: true })
+          .limit(1000)
+      : null,
+    access.reviews
+      ? client.from("business_review_indicators").select(BUSINESS_LIST_INDICATOR_COLUMNS).eq("organisation_id", orgId).in("business_id", ids)
+      : null,
+  ]);
+
+  const mainPhone = new Map(rows.map((r) => [r.id, r.phone_e164]));
+  for (const row of z.array(businessListExtraRowSchema).parse(check("businesses", base))) {
+    extras.set(row.id, {
+      street: row.street,
+      source: row.source,
+      abn: row.legal_entities?.abn ?? null,
+      emails: access.contacts ? [] : null,
+      phones: access.contacts ? [] : null,
+      reviews: access.reviews ? null : undefined,
+    });
+  }
+  if (contacts) {
+    for (const c of z.array(businessListContactSchema).parse(check("business_contacts", contacts))) {
+      const extra = extras.get(c.business_id);
+      if (!extra) continue;
+      if (c.kind === "email") extra.emails?.push(c.value);
+      else if (c.value !== mainPhone.get(c.business_id)) extra.phones?.push(c.value);
+    }
+  }
+  if (indicators) {
+    for (const i of z.array(businessListIndicatorSchema).parse(check("business_review_indicators", indicators))) {
+      const extra = extras.get(i.business_id);
+      if (extra) extra.reviews = { dataset: i.dataset, retrieved: i.retrieved_count, negative: i.negative_count, flagged: i.flagged_count };
+    }
+  }
+  return extras;
 }
 
 const signalsSchema = z
@@ -949,6 +1158,58 @@ export async function fetchReviewIndicators(client: SupabaseClient, businessId: 
     await client.from("business_review_indicators").select(REVIEW_INDICATOR_COLUMNS).eq("business_id", businessId).maybeSingle(),
   );
   return data ? reviewIndicatorsSchema.parse(data) : null;
+}
+
+/** Reviews a popover or panel lists at most; the newest first. */
+export const BUSINESS_REVIEWS_LIMIT = 1000;
+
+export const businessReviewSchema = z.object({
+  id: z.uuid(),
+  provider_key: z.string(),
+  rating: z.number().int().min(1).max(5),
+  review_text: z.string().nullable(),
+  author_label: z.string().nullable(),
+  published_at: z.string(),
+  /** The latest retrieval's observation; "not_returned" never means removed. */
+  last_observation: z.enum(["returned", "not_returned"]),
+  is_synthetic: z.boolean(),
+  /** The current assessment, if any; the person's decision wins over the assessor's. */
+  assessment: z
+    .object({
+      classification: z.string(),
+      eligibility: z.string(),
+      verified_classification: z.string().nullable(),
+      verified_eligibility: z.string().nullable(),
+      verification_status: z.string(),
+    })
+    .nullable(),
+});
+export type BusinessReview = z.infer<typeof businessReviewSchema>;
+
+/**
+ * A business's stored reviews that are still within their retention period,
+ * newest first, with the current assessment. Row-level security limits them
+ * to people with reviews.read in the business's company.
+ */
+export async function fetchBusinessReviews(
+  client: SupabaseClient,
+  businessId: string,
+  limit = BUSINESS_REVIEWS_LIMIT,
+): Promise<BusinessReview[]> {
+  const data = check(
+    "review_cache",
+    await client
+      .from("review_cache")
+      .select(
+        "id, provider_key, rating, review_text, author_label, published_at, last_observation, is_synthetic, assessment:review_assessments!review_cache_current_assessment_fk(classification, eligibility, verified_classification, verified_eligibility, verification_status)",
+      )
+      .eq("business_id", businessId)
+      .gt("retain_until", new Date().toISOString())
+      .order("published_at", { ascending: false })
+      .order("id", { ascending: true })
+      .limit(limit),
+  );
+  return z.array(businessReviewSchema).parse(data ?? []);
 }
 
 export const retrievalRowSchema = z.object({
