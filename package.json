@@ -17,6 +17,7 @@
     "staff:create": "tsx --env-file-if-exists=.env.local scripts/create-staff-user.mts",
     "simulate": "tsx --tsconfig tsconfig.json scripts/simulate.mts",
     "perf": "tsx --tsconfig tsconfig.json scripts/perf.mts",
+    "seed:hosted": "tsx --env-file-if-exists=.env --tsconfig tsconfig.json scripts/seed-hosted.mts",
     "db:start": "supabase start",
     "db:reset": "supabase db reset",
     "prepare": "tsx scripts/git/install.mts"

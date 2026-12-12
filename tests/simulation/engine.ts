@@ -139,10 +139,13 @@ export async function runSimulation(input: ScenarioInput = {}, options: { db?: D
       missing_review_rate: s.missing_review_rate,
       downtime: false,
     });
-    // Rate limits are counted per real minute, which the accelerated clock does not stretch: at the
-    // default 60 a minute, deferred fetches would only spin. The simulated provider gets its maximum.
+    // Rate and spending limits are counted per real minute and day, which the accelerated clock
+    // cannot reach: deferred fetches would only spin. The synthetic provider (whose costs are
+    // synthetic too) gets its maximum rates and a spending limit large scenarios cannot exhaust.
     await db.query(
-      "update public.provider_configs set rate_limit_per_minute = 6000, rate_limit_per_day = 1000000 where organisation_id = $1 and key = 'mock'",
+      `update public.provider_configs set rate_limit_per_minute = 6000, rate_limit_per_day = 1000000,
+         daily_limit_micros = 10000000000, monthly_limit_micros = 100000000000
+       where organisation_id = $1 and key = 'mock'`,
       [orgId],
     );
     return { owner, admin, checker, orgId };
@@ -236,6 +239,8 @@ export async function runSimulation(input: ScenarioInput = {}, options: { db?: D
     ]);
     await withMfa(admin, "select public.decide_banking_details($1, 'approve', 'Simulation: checked against the bank letter')", [bank.rows[0]!.v]);
     await db.query("select private.billing_hourly()");
+    // Inferred consent from published addresses stays off until a legal review approves it (recorded explicitly).
+    await as(owner, "select public.set_outreach_policy($1, false, null, $2)", [orgId, "Simulation: express consent only until legal review"]);
     // A fact the AI may quote when answering questions.
     await as(owner, "select public.save_service_fact($1, 'fees', 'Fees', $2)", [
       orgId,
@@ -267,9 +272,15 @@ export async function runSimulation(input: ScenarioInput = {}, options: { db?: D
         as(owner, "select public.reset_circuit_breaker($1, 'provider:mock', 'Simulation: provider recovered')", [orgId]),
       );
     }
-    // Staff resolve suggested duplicates: the mock marks true duplicates with the same phone number.
+    // Staff resolve suggested duplicates. The mock lists a true duplicate under its original's
+    // provider id plus ":d" (ground truth a person would establish by checking); otherwise the
+    // same phone number decides.
     const candidates = await rows<{ id: string; same: boolean }>(
-      `select c.id, coalesce(a.phone_e164 = b.phone_e164, false) as same
+      `select c.id,
+              coalesce(a.phone_e164 = b.phone_e164, false) or exists (
+                select 1 from public.business_identifiers ia join public.business_identifiers ib
+                  on ib.kind = 'provider_id' and (ib.value = ia.value || ':d' or ia.value = ib.value || ':d')
+                where ia.kind = 'provider_id' and ia.business_id = a.id and ib.business_id = b.id) as same
        from public.business_match_candidates c
        join public.businesses a on a.id = c.business_id join public.businesses b on b.id = c.candidate_business_id
        where c.organisation_id = $1 and c.status = 'pending' order by a.display_name, b.display_name`,
@@ -290,8 +301,12 @@ export async function runSimulation(input: ScenarioInput = {}, options: { db?: D
   // Review analysis, human verification and qualification
   // ---------------------------------------------------------------------------
   await phase("review analysis", async () => {
-    await as(owner, "select public.request_review_analysis_bulk($1, '{}'::jsonb, $2)", [orgId, 500]);
-    await drain(db);
+    // Bulk analysis takes at most 200 businesses a request and skips analysed ones, so ask until none is queued.
+    for (let round = 0; round < 1000; round += 1) {
+      const queued = await one<{ queued: number }>(owner, "select public.request_review_analysis_bulk($1, '{}'::jsonb, 200) as v", [orgId]);
+      await drain(db);
+      if (Number(queued.queued) === 0) break;
+    }
     const flagged = await rows<{ id: string; opportunity_id: string | null }>(
       `select a.id, o.id as opportunity_id from public.review_assessments a
        join public.review_cache c on c.current_assessment_id = a.id
@@ -308,7 +323,20 @@ export async function runSimulation(input: ScenarioInput = {}, options: { db?: D
        where o.organisation_id = $1 and o.status in ('identified', 'assessed') order by b.display_name limit $2`,
       [orgId, s.max_qualified],
     );
-    for (const o of opportunities) await attempt("qualify opportunity", () => as(owner, "select public.qualify_opportunity($1, null)", [o.id]));
+    let noted = 0;
+    for (const o of opportunities) {
+      const ok = await attempt("qualify opportunity", () => as(owner, "select public.qualify_opportunity($1, null)", [o.id]));
+      if (ok === undefined) continue;
+      noted += 1;
+      await attempt("lead note", () =>
+        as(owner, "select public.add_opportunity_note($1, $2)", [
+          o.id,
+          noted % 3 === 0
+            ? "Simulation: verified reviews breach Google's policies; owner details found on the enquiry form."
+            : "Simulation: qualified after checker verification; first email to follow the consent record.",
+        ]),
+      );
+    }
   });
 
   // ---------------------------------------------------------------------------

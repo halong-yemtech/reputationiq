@@ -32,6 +32,32 @@ Public sign-up is disabled (`enable_signup: false` in `supabase/config.jsonc`). 
 
 The local stack runs `pg_cron`, but its worker trigger does nothing until the Vault secrets in §4.3 exist, which is why `pnpm worker:dev` is used locally. `pnpm db:reset` re-applies all migrations to an empty database.
 
+### Synthetic test data in a development project
+
+`pnpm seed:hosted` fills the linked development project with a synthetic organisation, **Synthetic seed data** (slug `synthetic-seed`). The large default has about 2,000 businesses and 60,000 reviews, with every lifecycle stage populated; `--scale small` gives 150 businesses. `pnpm seed:hosted --remove` deletes the organisation, every row it owns and its synthetic staff accounts.
+
+How it works:
+- The end-to-end simulation runs locally on PGlite with this repository's migrations, so every row comes from the real RPCs, triggers and job handlers.
+- The organisation's rows are copied table by table through the Management API.
+- Three staff accounts (`owner@`, `admin@` and `checker@simulation.example`) are created through the Auth Admin API. They have no password and cannot sign in.
+- Owners of the project's other organisations become owners of the synthetic one, so they can switch to it in the app.
+
+Safety:
+- The organisation stays in simulation mode, every business row is labelled synthetic, and all its automation controls are paused.
+- Nothing is sent to anyone.
+- Removal refuses an organisation that is live or holds real businesses.
+
+Requirements:
+- The script needs `SUPABASE_ACCESS_TOKEN`, `NEXT_PUBLIC_SUPABASE_URL` and `SUPABASE_SECRET_KEY` in `.env`.
+- It refuses to run if the URL's project is not the linked one, or if the project's schema is missing a column the data needs (apply the migrations first).
+
+Three tenant tables stay empty, by design:
+- `job_locks` holds a lock only while a job runs;
+- `provider_allowed_hosts` is used only by real HTTP providers;
+- `feature_flags` has no code path that writes it yet.
+
+Never run it against production.
+
 ## 3. Configuration reference
 
 | Variable | Where | Required | Notes |

@@ -70,6 +70,12 @@ export const PRESET_SCENARIOS: Record<string, ScenarioInput> = {
   low_delivery: { name: "Low delivery", hard_bounce_rate: 0.3, soft_bounce_rate: 0.15, complaint_rate: 0.03 },
   hostile_market: { name: "Hostile market", reply_rate: 0.8, acceptance_rate: 0.2, complaint_rate: 0.05 },
   unreliable_providers: { name: "Unreliable providers", api_failure_rate: 0.3, duplicate_rate: 0.35, missing_review_rate: 0.25 },
+  // Test data for a development project (`pnpm seed:hosted`): many businesses and reviews, every stage populated.
+  seed: {
+    name: "Seed data", states: ["NSW", "VIC", "QLD", "WA"], industry_keys: ["plumbing", "electrical", "dental", "cafes", "beauty"],
+    businesses_per_segment: 100, max_pages_per_segment: 5, page_size: 20, max_qualified: 200,
+    reply_rate: 0.6, acceptance_rate: 0.7, on_time_payment_rate: 0.6, late_payment_rate: 0.25,
+  },
   // These two need enough agreements for their rates to show, so prospects reply and accept readily.
   tough_google: {
     name: "Tough Google", removal_rate: 0.15, appeal_rate: 0.8, appeal_success_rate: 0.1,
