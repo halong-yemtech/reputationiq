@@ -74,6 +74,8 @@ const AUTHENTICATED_RPC_ALLOWLIST = [
   "get_unit_economics",
   "request_forecast",
   "update_experiment_status",
+  // Phase 9: readiness
+  "get_readiness_checks",
   // Phase 4: email
   "get_conversation",
   "get_email_delivery_stats",

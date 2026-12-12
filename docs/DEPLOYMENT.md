@@ -111,6 +111,8 @@ To rotate the worker secret: set the new value in Vercel, redeploy, then update 
 
 ## 5. Going live (separate approvals)
 
+Work through `PRODUCTION_READINESS.md` first: the **Go-live Readiness** page must show no blocking items, and the rehearsal there must be recorded.
+
 Live side effects need **all** of the following. Each is a deliberate, recorded owner decision:
 
 1. The launch gates in `COMPLIANCE.md` §11 are complete.

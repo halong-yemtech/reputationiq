@@ -68,6 +68,13 @@
   - `analytics.read`.
   Each is enforced by RLS and inside every RPC. The 16 new user RPCs and 10 service RPCs are in the security-posture allowlists. Tenant isolation is tested for the new tables (`tests/db/review-intelligence.test.ts`, `opportunities.test.ts`).
 
+## Security testing in Phase 9
+
+- **Cross-tenant RPC sweep** (`tests/db/simulation-and-security.test.ts`). A simulation fills a victim organisation with every kind of record. A member of another organisation then calls every function `authenticated` may execute (introspected from `pg_proc`, so a new RPC is covered automatically). Each `uuid` argument gets a real victim record of the matching kind, and each action argument is tried with common verbs until input validation passes, so the probe reaches the permission check. All 128 refused with `42501`; only four RPCs that act on the caller alone are allowlisted by name.
+- **Cross-tenant read sweep.** Across every table with an `organisation_id`, that member and `anon` see none of the victim's rows.
+- **Fail-closed readiness.** `public.get_readiness_checks` reports MFA enrolment, administrators, bank details, Vault and Cron, and fails any check it cannot verify (`PRODUCTION_READINESS.md` §3).
+- **Synthetic labelling.** The simulation's invariants found that bank statements and self-test executions in a simulated organisation were stored as real data; both are fixed in `20261211001900_readiness.sql`.
+
 ## Planned hardening (tracked)
 
 - Full script-level CSP with nonces once third-party scripts are known (Phase 4+).
@@ -75,7 +82,7 @@
 - Rate limiting on Server Actions and webhooks (Phase 4): per-IP and per-user buckets in Postgres or the platform firewall.
 - Webhook signature verification with replay windows (Phase 4).
 - Supabase Storage private buckets with signed URLs for evidence and invoices (Phases 6–7).
-- Security test pass and dependency audit before production (Phase 9).
+- Dependency audit (`pnpm audit`) and a review of the security advisors on the production project before go-live (`PRODUCTION_READINESS.md` §5). The Phase 9 sweeps above are the automated part of the security test pass.
 
 ## Reporting
 

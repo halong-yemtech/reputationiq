@@ -3065,3 +3065,29 @@ export async function fetchForecastRun(client: SupabaseClient, orgId: string, id
 export async function fetchForecastInputs(client: SupabaseClient, orgId: string, discovered: number): Promise<unknown> {
   return check("get_forecast_inputs", await client.rpc("get_forecast_inputs", { p_organisation_id: orgId, p_discovered: discovered }));
 }
+
+// -----------------------------------------------------------------------------
+// Phase 9: go-live readiness (specification §41)
+// -----------------------------------------------------------------------------
+
+export const READINESS_STATUSES = ["pass", "warn", "fail"] as const;
+
+export const readinessSchema = z.object({
+  checked_at: z.string(),
+  execution_mode: z.enum(["simulation", "live"]),
+  checks: z.array(
+    z.object({
+      key: z.string(),
+      area: z.string(),
+      label: z.string(),
+      status: z.enum(READINESS_STATUSES),
+      detail: z.string(),
+    }),
+  ),
+});
+export type Readiness = z.infer<typeof readinessSchema>;
+export type ReadinessCheck = Readiness["checks"][number];
+
+export async function fetchReadiness(client: SupabaseClient, orgId: string): Promise<Readiness> {
+  return readinessSchema.parse(check("get_readiness_checks", await client.rpc("get_readiness_checks", { p_organisation_id: orgId })));
+}

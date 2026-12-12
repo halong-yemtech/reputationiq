@@ -10,6 +10,8 @@ pnpm test:unit    # unit + components only (fast, no database)
 pnpm test:db      # migrations, RLS, RPCs, event and job engine on PGlite
 pnpm test:e2e     # Playwright against a production build (no database)
 pnpm verify       # typecheck + lint + test + build
+pnpm simulate     # end-to-end synthetic lifecycle with invariants (--preset, --set key=value, --json)
+pnpm perf         # read paths, plans, job throughput and Monte Carlo at scale (--businesses, --jobs, --json)
 ```
 
 No Docker or network is needed for `pnpm test`. Playwright needs its browser installed once (`pnpm exec playwright install chromium-headless-shell`).
@@ -45,6 +47,7 @@ No Docker or network is needed for `pnpm test`. Playwright needs its browser ins
 | `read-models-discovery.test.ts` | The Phase 2 pages' Zod schemas against real rows: provider column grants and capabilities, campaigns, runs and segments, form → criteria round trip, coverage, business cursor paging, business detail from both sides of a duplicate pair |
 | `review-intelligence.test.ts` | Phase 3, with the real handlers and the mock provider. Retrieval, storage, assessment and indicators end to end: every mock scenario is classified as written; events, audit and cost (25,000 micros per page). Freshness and forced re-runs creating nothing new. Samples labelled and never extrapolated. `not_returned` never treated as removed. A changed text re-assessed, with history kept. Licence refusals, and a licence withdrawn mid-retrieval. Permissions and RLS. Human verification (confirm, correct, notes, audit, events, queue). Assessor output immutability and eligibility constraints. SQL rejection of malformed assessor output, stale input hashes and missing leases. Merges, retention purge, the automatic sweep (off by default, limits, kill switch), and bulk analysis. |
 | `opportunities.test.ts` | Phase 3. Scoring only businesses with potential cases; flags; contribution = revenue − costs. SQL checks of the worker's arithmetic; idempotent per job. Qualification only after a person confirms, whatever the score: refused by the RPC and by the table. A correction drops a lead back with an exception. Merge and archive. Leads: owner, next action, due date, notes append-only, disqualify and reopen, permissions, filters, keyset paging. Beta-Binomial estimates: conjugacy, shrinkage, `no_data_source`, material-change rescoring. Synthetic outcomes excluded for live organisations. Inconsistent estimates rejected. Scoring model drafts, validation, activation, immutability and permissions. The default model matches TypeScript. The hourly sweep. |
+| `simulation-and-security.test.ts` | Phase 9. A compact end-to-end simulation (`tests/simulation/engine.ts`) fills a victim organisation through every lifecycle stage; its invariants must hold and no staff action may be refused. Then a member of another organisation calls every RPC `authenticated` may execute, with the victim's real record ids and valid action verbs, and must be refused by each; that member and `anon` must see no victim rows in any tenant table. The go-live readiness checks against the configured organisation and a new one |
 | `read-models-intelligence.test.ts` | The Phase 3 pages' Zod schemas against real rows: business review intelligence, assessment lists and the verification queue with cursors, retrievals, opportunity and lead lists with cursors and detail, scoring models, probability estimates |
 
 ## 3. Limits of the test setup (read before trusting a green run)
@@ -116,6 +119,56 @@ Measured on 2026-12-11 with a temporary test (not kept in the suite) on the same
 
 Same caveats as above: single-connection PGlite, no provider latency, not a Supabase capacity figure.
 
+### End-to-end simulation (Phase 9)
+
+`pnpm simulate --preset full` on 2026-12-11, same machine:
+- 150 synthetic businesses (two states × two industries) and 4,673 reviews assessed;
+- 80 leads qualified, 134 emails and 52 replies;
+- 12 negotiations, 13 quotes and 10 agreements;
+- 19 cases, 13 of them removed, with reporting spread over 2 simulated days by the daily submission cap;
+- 8 invoices: 7 paid, 1 escalated after reminders;
+- 2,724 events and 1,575 jobs.
+
+No refused actions, and every invariant held. Wall time 84 s.
+
+| Invariant | What it proves |
+| --- | --- |
+| Every business record is labelled synthetic | No simulated row can reach live analytics (45 tables checked) |
+| No email used a real provider; no live provider calls | Simulation never leaves the process |
+| A duplicate webhook is applied once | Provider retries cannot double-count delivery |
+| A removal is never assumed from a missing review | Outcomes come from an official decision or an agreed verification |
+| An outcome is billed at most once; invoice totals add up | Money integrity across lines, totals and releases |
+| A paid invoice is backed by bank transactions; a bank line is imported once | Reconciliation and statement deduplication |
+| Inbound replies are labelled synthetic | Simulated prospects stay test data |
+
+The simulation found two real defects, both now fixed: bank statements imported in simulation were not labelled synthetic, and the pipeline self-test's workflow execution was not either (`20261211001900_readiness.sql`).
+
+### Performance at scale (Phase 9)
+
+`pnpm perf` on 2026-12-11, same machine: a compact simulated lifecycle plus 20,000 bulk-seeded synthetic businesses with an opportunity each (20,018 businesses, 20,012 opportunities). Times are per call as a signed-in owner, so row-level security is included; 7 runs after one warm-up.
+
+| Read path | Median ms | p95 ms |
+| --- | --- | --- |
+| Businesses: first page / middle page (keyset) | 4.2 / 4.2 | 4.8 / 5.4 |
+| Businesses: name search / state and industry | 9.9 / 1.4 | 11.1 / 1.9 |
+| Business detail | 2.2 | 2.7 |
+| Opportunities: first page | 72.4 | 154.2 |
+| Control centre / sales pipeline / receivables | 2.9 / 1.4 / 1.8 | 4.8 / 3.3 / 2.7 |
+| Discovery coverage / executive summary | 12.2 / 12.4 | 14.1 / 14.5 |
+| Funnel, 90 days | 490.3 | 520.3 |
+| Cohorts, 12 months | 84.7 | 95.7 |
+| Unit economics, 90 days | 139.3 | 229.5 |
+| Durations / profitability / forecast inputs | 2.1 / 1.9 / 6.7 | 3.0 / 2.3 / 10.1 |
+
+| Other measure | Result |
+| --- | --- |
+| Index use (EXPLAIN) | Business list page, segment filter and phone duplicate check each use their index; the activity feed uses the event sequence index |
+| Job engine | 1,000 / 1,000 jobs succeeded; enqueue 704/s, processing 331/s |
+| Monte Carlo | 1,000 iterations 38 ms; 10,000 iterations 434 ms; 50,000 (the maximum) 1,925 ms, run in chunks of 1,000 by the job |
+| Bulk seeding | 8,342 businesses/s; 10,206 opportunities/s |
+
+**Findings.** The funnel, cohorts and unit economics recompute every unit on each call, so they grow linearly with history: about 0.5 s for the funnel at 20,000 opportunities. That is acceptable for analytics pages, but past roughly 100,000 units they need a pre-aggregated daily snapshot. Note that an early full simulation spent 247 s in review analysis: function statistics (`track_functions`) showed 45,000 deferrals. The mock provider's per-minute rate limit, counted in real time, kept deferring fetches that the accelerated clock kept making due. This was an artefact of the simulation, not of the product. Raising the simulated provider's limit brought the stage to 15–19 s. As everywhere in this section: PGlite on one connection, not Supabase capacity.
+
 ## 6. Specification §40 coverage
 
 | Area | Status |
@@ -124,12 +177,12 @@ Same caveats as above: single-connection PGlite, no provider latency, not a Supa
 | Event idempotency, dead letters, circuit breakers, state transitions (platform machines) | **Tested** (Phase 1) |
 | Provider adapters, API normalisation, deduplication, API cost tracking | **Tested** (Phase 2) against the mock provider; no live adapter exists |
 | Review assessment, opportunity scoring, statistical foundations | **Tested** (Phase 3): known-answer statistics, every mock scenario, SQL validation of assessor and scorer output, compliance gating |
-| Email eligibility, template rendering, email idempotency, webhooks, conversation matching | Phase 4 |
-| Reply classification, negotiation boundaries, pricing, agreement verification | Phase 5 |
-| Case state transitions, outcome verification | Phase 6 |
-| Partial success billing, duplicate billing prevention, invoice calculations, reconciliation, reminders | Phase 7 |
-| Bayesian posteriors, cohort metrics, survival analysis, Monte Carlo reproducibility, A/B assignment | Phase 8, with the known-answer cases in `STATISTICAL_MODELS.md` §14 |
-| End-to-end synthetic simulation, security testing, performance testing | Phase 9 |
+| Email eligibility, template rendering, email idempotency, webhooks, conversation matching | **Covered** by `contacts-consent.test.ts`, the event contracts and the Phase 9 simulation (consent, bounces, complaints, duplicate webhooks applied once, replies threaded to their message). No dedicated test of every rendering rule |
+| Reply classification, negotiation boundaries, pricing, agreement verification | **Covered** by the event contracts and the simulation (price questions, counteroffers, approval of AI drafts, agreement authority checks). Pricing boundaries have no dedicated table of cases |
+| Case state transitions, outcome verification | **Covered** by state-machine parity, the event contracts and the simulation invariant that no removal is assumed from a missing review |
+| Partial success billing, duplicate billing prevention, invoice calculations, reconciliation, reminders | **Covered** by the simulation invariants (billed once, totals add up, payments backed by bank lines, statements imported once) and its late and unpaid payers |
+| Bayesian posteriors, cohort metrics, survival analysis, Monte Carlo reproducibility, A/B assignment | **Tested** with the known-answer cases in `STATISTICAL_MODELS.md` §14; the simulation runs an A/B experiment and a forecast on its own history |
+| End-to-end synthetic simulation, security testing, performance testing | **Tested** (Phase 9): `simulation-and-security.test.ts`, `pnpm simulate`, `pnpm perf` |
 
 ## 7. Current results
 
