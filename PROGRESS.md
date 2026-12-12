@@ -708,6 +708,105 @@ Specification §38–41. Work is on branch `feat/p9-readiness`.
 - Activity and audit filters on a rare record type or actor can scan many rows to fill a page. Add a composite index if that proves slow at volume.
 - The breadcrumbs follow the URL, so while a drawer is open they name the record rather than the list underneath.
 
+## Perth data POC (2026-12-12, branch `feat/p10-perth-data-poc`, simulation only)
+
+Goal: build the business list for Perth from open data, link each business to its Google listing, show Google ratings and reviews live without storing them, and size the market by rating. There is no scraping, and no vendor that resells Google reviews. Only place IDs are stored from Google. How to run it: `docs/DATA_IMPORTS.md`.
+
+### Delivered
+- **Migrations:**
+  - `20261212000600_open_data_imports.sql`:
+    - `business_imports` and `business_import_batches`;
+    - `ingest_business` gains a source (`discovery` or `import`);
+    - match-only ABN enrichment;
+    - RPCs `start_business_import`, `import_business_batch` and `finish_business_import`;
+    - state machine `business_import` and 2 events.
+  - `20261212000700_google_places_poc.sql`:
+    - capabilities `find_place_ids`, `check_place_match`, `get_live_listing` and `count_places`;
+    - `business_place_links` with state machine `place_link`;
+    - handler `place.link_business`;
+    - user RPCs `request_place_links`, `request_place_link`, `resolve_place_link`, `live_listing_begin` and `live_listing_finish`;
+    - service RPCs `place_link_begin`, `place_link_record`, `place_link_fail` and `provider_live_credential`;
+    - 3 events.
+  - `20261212000800_market_map.sql`:
+    - `market_areas` (Perth seeded), `market_map_runs`, `market_map_cells` and `market_counts`;
+    - handler `market.count_cell`;
+    - RPCs `start_market_map_run`, `cancel_market_map_run`, and the service RPCs `market_map_begin`, `market_map_record` and `market_map_fail_cell`;
+    - 2 events;
+    - maintenance purges and orphan checks.
+  - `20261212000900_place_sweeps.sql` (place sweeps and the low-rated finder):
+    - capabilities `sweep_place_ids` and `find_rated_places` (disabled on live configurations until an admin sets them);
+    - `place_sweep_runs` with state machine `place_sweep_run`, `place_sweep_cells`, `known_places` (place IDs only) and `place_rating_flags` (licence-bound, with `retain_until`);
+    - a trigger keeping `known_places.business_id` in step with place links;
+    - handler `place.sweep_cell`;
+    - user RPCs `start_place_sweep`, `cancel_place_sweep`, `place_live_begin` and `get_place_sweep_summary`; service RPCs `place_sweep_begin`, `place_sweep_record` and `place_sweep_fail_cell`;
+    - 2 events, and maintenance for expired flags, old boxes and orphaned sweeps.
+- **Converters:**
+  - OpenStreetMap: `src/lib/imports/osm.ts`, from Overpass JSON to import rows, mapped to the 20 industries, with a 50 km filter and no emails.
+  - ABN Bulk Extract: `src/lib/imports/abr.ts`, plus the streaming CLI `scripts/data/abr-to-ndjson.mts`. It keeps no individuals' names.
+- **Providers:**
+  - The mock gains synthetic place IDs, address checks, live listings and counts.
+  - Live Google adapters: `src/server/providers/google-places.ts` (Places API (New) and the Places Aggregate API), registered by host and used only in live mode with a just-in-time credential.
+  - The address comparison is in `src/lib/places/match.ts`.
+  - Sweeps: `sweepPlaceIds`, `countPlacesInRect` and `listPlacesInRect` on the interface. The mock has a synthetic world per area and industry (`src/lib/providers/mock/sweep.ts`) with Google's 60-result cap and page tokens. The live adapters use Text Search (IDs only, rectangle restriction) and `computeInsights` over a polygon (`INSIGHT_COUNT`, then `INSIGHT_PLACES`).
+- **UI:**
+  - **Data Sources** (`/data-sources`): the import panel, with a browser-side preview and batched upload; bulk Google linking; the "Needs a decision" list; recent imports.
+  - **Market Map** (`/market-map`): a counts-by-band table with Under 4.0 and per-10k figures, runs with progress and cancel, and a start dialog with a budget suggestion.
+  - The business page gains a **Google listing** section: link status and checks, find, re-check, confirm or reject, and **Show live listing** with attribution and browser-only policy hints.
+  - **Place Sweeps** (`/place-sweeps`): start a sweep of every place or of low-rated places; progress and cancel; low-rated places marked In CRM or Not in CRM, each with a **Live** side panel; coverage by industry; recent sweeps.
+  - All three pages are in the navigation. `LiveListingPanel` now takes a business or a swept place.
+- **Fixtures:** `tests/fixtures/imports/perth-sample.overpass.json` and `abr-sample.xml`, both synthetic.
+- **Docs:**
+  - New `docs/DATA_IMPORTS.md`.
+  - `COMPLIANCE.md` §6, §9, §10 and §11 (gate 8).
+  - `PROVIDER_INTERFACE.md` §11, `AUTOMATION_RULES.md` §12 (§12.4 for sweeps), `BUSINESS_RULES.md` §2.15–2.19 and the new state machines, and `DATABASE_SCHEMA.md`.
+  - `DATA_IMPORTS.md` §6 explains sweeps, their request parameters and costs.
+
+### Checked (2026-12-12)
+- `pnpm typecheck` passes, and `pnpm lint` passes with no warnings.
+- All migrations apply on PGlite.
+- A temporary end-to-end run on PGlite in simulation, using the fixtures, the real job worker and the test handler registry:
+  - **OpenStreetMap:** 11 rows gave 8 businesses. 1 was not a business, 1 had no name and 1 was outside 50 km; no emails were kept, and a repeated batch was recognised and not reapplied.
+  - **ABN:** 3 ABNs were added to the matching businesses. The cancelled, individual and out-of-state records were dropped by the converter.
+  - **Google links:** all 8 jobs succeeded, with 6 linked, 1 needing a decision (confirmed) and 1 with no match.
+  - **Live listing:** returned 5 reviews and stored nothing; only the request's outcome and cost were logged.
+  - **Market map:** 10 cells completed for A$0.15 (test costs), and the bands add up. A second run reused all 10 fresh cells.
+  - **Safety:** linking real businesses with only the test provider was refused with a clear message.
+- **Place sweeps,** in a second temporary run on PGlite in simulation, using the mock provider:
+  - *Every place,* dental and plumbing over Perth: 138 boxes (34 split, none at the depth limit), 2,520 synthetic place IDs from 275 free calls. Run again for dental, it found nothing new.
+  - *Low-rated (≤ 3.9),* same industries: 10 boxes and A$0.27 in test costs; 430 places flagged, every one rated 3.9 or below in the mock world, with flags kept for 30 days.
+  - *Flaky provider* (30% failures): retries worked; one box dead-lettered and was marked failed, and the sweep still completed.
+  - A live listing for a swept place worked. Linking a test business to a swept place set its CRM link, unlinking cleared it, and a real business was not attached to a synthetic place.
+  - *Guards:* an unknown kind, a missing threshold, a place not in the sweeps, a provider without `store_place_ids`, and a live provider without place types were all refused with clear messages. The budget stop and cancel worked, and the summary and events were right.
+- **Researched defaults and Google's terms** (2026-12-12, after the owner asked for research):
+  - Every industry now has built-in searches (57 in all) and Google Table A place types, checked against Google's place-types page. Builders, cleaners and landscapers have no Google type, so live low-rated searches and market maps refuse them up front. Overrides go in request parameters (`DATA_IMPORTS.md` §6).
+  - The provider form now has a *Request parameters (JSON)* field. Before this, saving an HTTP provider wiped its request and pagination parameters, because the form never sent them.
+  - From Google's policy pages and the archived Service Specific Terms (31 March 2025): place IDs may be kept indefinitely, and Aggregate API counts for 30 days. The low-rated flag is not mentioned, so it waits for legal review. That version also limits the Aggregate API to pre-production testing. Counts and flags are now capped at 30 days, and both pages show "Google Maps" attribution for real data.
+  - Checked on PGlite: one box per industry and search, a 30-day cap with a 90-day licence, refusals naming the industries without types, and overrides accepted.
+- **Found and fixed by that run:** `run_maintenance` (since the market map migration) failed every time: its loop variable `r` hid the `r` alias in the provider-request purge. Fixed in `20261212000800` and `20261212000900`.
+- **Found and fixed by the first run:**
+  - A place-ID pattern used `{1,300}`, which Postgres rejects (the limit is 255). Every lookup failed, and the provider's concurrency slot made the rest wait.
+  - `candidates_checked` was counted only on mismatches.
+  - The ABR fixture's ABNs failed the checksum the database enforces.
+
+### Not yet verified
+- `pnpm test`, `pnpm test:db` and `pnpm test:e2e` were not run, because the owner deferred testing. Before merging, run `pnpm test:db`: `parity.test.ts`, `event-contracts.test.ts` and `security-posture.test.ts` must accept the new events, state machines, handlers and RPCs, which were added to their lists. Write DB tests for the new RPCs and read-model contract tests for the new queries.
+- The pages have not been opened in a browser. The low-rated list's embedded query (flags → known places → businesses) has not run through PostgREST.
+- The migrations are not applied to the hosted project; that needs the owner's approval.
+- **No real data and no live Google call.** The Google adapters follow Google's published API reference but have never run against the service.
+
+### Owner gates before real data (`COMPLIANCE.md` §11, gate 8)
+1. Legal review: the OpenStreetMap (ODbL) and ABR (CC BY 3.0 AU) licences for our use; the current Google Maps Platform Service Specific Terms, in particular whether the Places Aggregate API is still limited to pre-production testing and whether low-rated flags may be kept (`DATA_IMPORTS.md` §8).
+2. A Google Cloud project with billing alerts, and an API key restricted to the Places API (New) and the Places Aggregate API, entered by the owner in Integration Settings.
+3. Approved hosts `places.googleapis.com` and `areainsights.googleapis.com`; `http` provider configurations with reviewed licence fields and `types.<industry>` parameters; a probe.
+4. The organisation set to `live`, `LIVE_SIDE_EFFECTS_ENABLED=true`, and `provider_calls` resumed.
+5. Separate approvals for the first real import and for the first live Google call.
+
+### Known limitations and decisions
+- **ABN matching** is strict: the same postcode and a matching name, with exactly one candidate. ABNs registered at a head-office postcode will not match a branch.
+- **The market map** has one area (Perth). Counts are of rated listings only; unrated listings are not counted.
+- **Without live mode,** the market map and live listings show synthetic data, labelled as such.
+- **The rating drawer** has no live-listing tab. Imported businesses have no stored rating, so the drawer does not open for them. The live listing is on the business page.
+
 ## Next
 
-Phases 1–9 are complete in simulation. What remains is outside the code: apply migrations `20261211001400` to `20261211001900` to the hosted project, enable MFA (TOTP) in Supabase Auth, run the staging rehearsal, and take the go-live decisions in `docs/PRODUCTION_READINESS.md` §7.
+Phases 1–9 and the Perth data POC are complete in simulation. For the POC (including place sweeps): run the DB tests, review it in the browser, apply migrations `20261212000600` to `20261212000900` to the hosted project with approval, then the owner gates above. Otherwise, what remains is outside the code: enable MFA (TOTP) in Supabase Auth, run the staging rehearsal, and take the go-live decisions in `docs/PRODUCTION_READINESS.md` §7.

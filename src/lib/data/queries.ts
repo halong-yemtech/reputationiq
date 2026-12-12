@@ -3572,3 +3572,451 @@ export async function fetchListStatistics(
   );
   return listStatisticsSchema.parse(data);
 }
+
+// ---------------------------------------------------------------------------
+// Perth data POC: open-data imports, Google place links, market map
+// ---------------------------------------------------------------------------
+export const BUSINESS_IMPORT_COLUMNS =
+  "id, dataset, status, file_name, region_label, licence, attribution, batches_received, items_received, businesses_created, businesses_matched, businesses_enriched, candidates_created, items_unmatched, items_ambiguous, items_invalid, failure_reason, is_synthetic, started_at, finished_at";
+
+const businessImportSchema = z.object({
+  id: z.uuid(),
+  dataset: z.enum(["osm", "abr"]),
+  status: z.enum(["running", "completed", "failed", "cancelled"]),
+  file_name: z.string().nullable(),
+  region_label: z.string(),
+  licence: z.string(),
+  attribution: z.string(),
+  batches_received: z.number().int(),
+  items_received: z.number().int(),
+  businesses_created: z.number().int(),
+  businesses_matched: z.number().int(),
+  businesses_enriched: z.number().int(),
+  candidates_created: z.number().int(),
+  items_unmatched: z.number().int(),
+  items_ambiguous: z.number().int(),
+  items_invalid: z.number().int(),
+  failure_reason: z.string().nullable(),
+  is_synthetic: z.boolean(),
+  started_at: z.string(),
+  finished_at: z.string().nullable(),
+});
+export type BusinessImportRow = z.infer<typeof businessImportSchema>;
+
+export async function fetchBusinessImports(client: SupabaseClient, orgId: string, limit = 20): Promise<BusinessImportRow[]> {
+  const data = check(
+    "business_imports",
+    await client
+      .from("business_imports")
+      .select(BUSINESS_IMPORT_COLUMNS)
+      .eq("organisation_id", orgId)
+      .order("started_at", { ascending: false })
+      .limit(limit),
+  );
+  return z.array(businessImportSchema).parse(data);
+}
+
+export const PLACE_LINK_STATUSES = ["queued", "linked", "uncertain", "no_match", "failed", "rejected"] as const;
+export type PlaceLinkStatus = (typeof PLACE_LINK_STATUSES)[number];
+
+export const PLACE_LINK_COLUMNS =
+  "business_id, status, provider_key, place_id, candidate_place_ids, candidates_checked, match_checks, note, run_count, is_synthetic, checked_at, resolved_at, updated_at";
+
+const placeLinkSchema = z.object({
+  business_id: z.uuid(),
+  status: z.enum(PLACE_LINK_STATUSES),
+  provider_key: z.string().nullable(),
+  place_id: z.string().nullable(),
+  candidate_place_ids: z.array(z.string()),
+  candidates_checked: z.number().int(),
+  match_checks: z
+    .object({
+      verdict: z.string().optional(),
+      candidate: z.number().optional(),
+      same_postcode: z.boolean().optional(),
+      same_street_number: z.boolean().optional(),
+      same_street: z.boolean().optional(),
+      distance_band: z.string().optional(),
+    })
+    .loose()
+    .nullable(),
+  note: z.string().nullable(),
+  run_count: z.number().int(),
+  is_synthetic: z.boolean(),
+  checked_at: z.string().nullable(),
+  resolved_at: z.string().nullable(),
+  updated_at: z.string(),
+});
+export type PlaceLinkRow = z.infer<typeof placeLinkSchema>;
+
+export async function fetchPlaceLink(client: SupabaseClient, businessId: string): Promise<PlaceLinkRow | null> {
+  const data = check(
+    "business_place_links",
+    await client.from("business_place_links").select(PLACE_LINK_COLUMNS).eq("business_id", businessId).maybeSingle(),
+  );
+  return data ? placeLinkSchema.parse(data) : null;
+}
+
+/** Link counts by status (synthetic and real together) for the summary tiles. */
+export async function fetchPlaceLinkCounts(client: SupabaseClient, orgId: string): Promise<Record<PlaceLinkStatus, number>> {
+  const counts = Object.fromEntries(PLACE_LINK_STATUSES.map((s) => [s, 0])) as Record<PlaceLinkStatus, number>;
+  await Promise.all(
+    PLACE_LINK_STATUSES.map(async (status) => {
+      const res = await client
+        .from("business_place_links")
+        .select("business_id", { count: "exact", head: true })
+        .eq("organisation_id", orgId)
+        .eq("status", status);
+      if (res.error) throw new QueryError("business_place_links", res.error.code, res.error.message);
+      counts[status] = res.count ?? 0;
+    }),
+  );
+  return counts;
+}
+
+const placeLinkWithBusinessSchema = placeLinkSchema.extend({
+  businesses: z.object({ display_name: z.string(), suburb: z.string().nullable(), postcode: z.string().nullable(), street: z.string().nullable() }),
+});
+export type PlaceLinkReviewRow = z.infer<typeof placeLinkWithBusinessSchema>;
+
+/** Links waiting for a person (uncertain), or recently failed, with the business they belong to. */
+export async function fetchPlaceLinksByStatus(
+  client: SupabaseClient,
+  orgId: string,
+  status: PlaceLinkStatus,
+  limit = 50,
+): Promise<PlaceLinkReviewRow[]> {
+  const data = check(
+    "business_place_links",
+    await client
+      .from("business_place_links")
+      .select(`${PLACE_LINK_COLUMNS}, businesses!inner(display_name, suburb, postcode, street)`)
+      .eq("organisation_id", orgId)
+      .eq("status", status)
+      .order("updated_at", { ascending: false })
+      .limit(limit),
+  );
+  return z.array(placeLinkWithBusinessSchema).parse(data);
+}
+
+const marketAreaSchema = z.object({
+  key: z.string(),
+  name: z.string(),
+  state: z.string(),
+  latitude: z.coerce.number(),
+  longitude: z.coerce.number(),
+  radius_m: z.number().int(),
+  population_estimate: z.number().int().nullable(),
+});
+export type MarketArea = z.infer<typeof marketAreaSchema>;
+
+export async function fetchMarketAreas(client: SupabaseClient): Promise<MarketArea[]> {
+  const data = check(
+    "market_areas",
+    await client.from("market_areas").select("key, name, state, latitude, longitude, radius_m, population_estimate").order("sort_order"),
+  );
+  return z.array(marketAreaSchema).parse(data);
+}
+
+const marketCountSchema = z.object({
+  provider_key: z.string(),
+  area_key: z.string(),
+  industry_key: z.string(),
+  band: z.number().int().min(0).max(4),
+  place_count: z.number().int(),
+  observed_at: z.string(),
+  retain_until: z.string(),
+  is_synthetic: z.boolean(),
+});
+export type MarketCountRow = z.infer<typeof marketCountSchema>;
+
+export async function fetchMarketCounts(client: SupabaseClient, orgId: string, areaKey: string): Promise<MarketCountRow[]> {
+  const data = check(
+    "market_counts",
+    await client
+      .from("market_counts")
+      .select("provider_key, area_key, industry_key, band, place_count, observed_at, retain_until, is_synthetic")
+      .eq("organisation_id", orgId)
+      .eq("area_key", areaKey)
+      .gt("retain_until", new Date().toISOString())
+      .limit(2000),
+  );
+  return z.array(marketCountSchema).parse(data);
+}
+
+export const MARKET_RUN_COLUMNS =
+  "id, provider_key, status, area_keys, industry_keys, recount, cells_total, cells_done, cells_fresh, cells_failed, budget_micros, cost_micros, failure_reason, is_synthetic, created_at, started_at, finished_at";
+
+const marketRunSchema = z.object({
+  id: z.uuid(),
+  provider_key: z.string(),
+  status: z.enum(["queued", "running", "completed", "failed", "cancelled"]),
+  area_keys: z.array(z.string()),
+  industry_keys: z.array(z.string()),
+  recount: z.boolean(),
+  cells_total: z.number().int(),
+  cells_done: z.number().int(),
+  cells_fresh: z.number().int(),
+  cells_failed: z.number().int(),
+  budget_micros: z.coerce.number(),
+  cost_micros: z.coerce.number(),
+  failure_reason: z.string().nullable(),
+  is_synthetic: z.boolean(),
+  created_at: z.string(),
+  started_at: z.string().nullable(),
+  finished_at: z.string().nullable(),
+});
+export type MarketRunRow = z.infer<typeof marketRunSchema>;
+
+export async function fetchMarketMapRuns(client: SupabaseClient, orgId: string, limit = 20): Promise<MarketRunRow[]> {
+  const data = check(
+    "market_map_runs",
+    await client
+      .from("market_map_runs")
+      .select(MARKET_RUN_COLUMNS)
+      .eq("organisation_id", orgId)
+      .order("created_at", { ascending: false })
+      .limit(limit),
+  );
+  return z.array(marketRunSchema).parse(data);
+}
+
+const marketProviderSchema = z.object({
+  id: z.uuid(),
+  key: z.string(),
+  name: z.string(),
+  kind: z.enum(["mock", "http"]),
+  is_synthetic: z.boolean(),
+  fx_rate_to_aud: z.coerce.number(),
+  provider_capabilities: z.array(
+    z.object({
+      capability: z.string(),
+      is_enabled: z.boolean(),
+      cost_micros_per_request: z.coerce.number(),
+      permitted_uses: z.array(z.string()),
+      may_store: z.boolean(),
+      retention_days: z.number().int().nullable(),
+    }),
+  ),
+});
+
+export interface MarketProvider {
+  id: string;
+  key: string;
+  name: string;
+  isSynthetic: boolean;
+  /** AUD micros per count. */
+  priceMicros: number;
+  /** Why it cannot run a market map, or null when it can. */
+  blocked: string | null;
+}
+
+/** Approved providers offering count_places, with whether their licence allows a run. */
+export async function fetchMarketMapProviders(client: SupabaseClient, orgId: string): Promise<MarketProvider[]> {
+  const data = check(
+    "provider_configs",
+    await client
+      .from("provider_configs")
+      .select(
+        "id, key, name, kind, is_synthetic, fx_rate_to_aud, provider_capabilities(capability, is_enabled, cost_micros_per_request, permitted_uses, may_store, retention_days)",
+      )
+      .eq("organisation_id", orgId)
+      .eq("status", "approved")
+      .eq("provider_capabilities.capability", "count_places")
+      .order("priority"),
+  );
+  return z
+    .array(marketProviderSchema)
+    .parse(data)
+    .flatMap((p) => {
+      const cap = p.provider_capabilities[0];
+      if (!cap || !cap.is_enabled) return [];
+      const blocked = !cap.permitted_uses.includes("analysis")
+        ? "Its licence does not permit analysis."
+        : !cap.may_store || cap.retention_days === null
+          ? "Its licence does not permit storing counts."
+          : null;
+      return [
+        {
+          id: p.id,
+          key: p.key,
+          name: p.name,
+          isSynthetic: p.is_synthetic,
+          priceMicros: Math.round(cap.cost_micros_per_request * p.fx_rate_to_aud),
+          blocked,
+        },
+      ];
+    });
+}
+
+// ---------------------------------------------------------------------------
+// Place sweeps and the low-rated finder
+// ---------------------------------------------------------------------------
+
+export const PLACE_SWEEP_RUN_COLUMNS =
+  "id, provider_key, kind, status, area_key, industry_keys, min_rating, max_rating, max_depth, cells_total, cells_done, cells_split, cells_capped, cells_failed, places_found, places_flagged, budget_micros, cost_micros, failure_reason, is_synthetic, created_at, started_at, finished_at";
+
+const placeSweepRunSchema = z.object({
+  id: z.uuid(),
+  provider_key: z.string(),
+  kind: z.enum(["ids", "rated"]),
+  status: z.enum(["queued", "running", "completed", "failed", "cancelled"]),
+  area_key: z.string(),
+  industry_keys: z.array(z.string()),
+  min_rating: z.coerce.number().nullable(),
+  max_rating: z.coerce.number().nullable(),
+  max_depth: z.number().int(),
+  cells_total: z.number().int(),
+  cells_done: z.number().int(),
+  cells_split: z.number().int(),
+  cells_capped: z.number().int(),
+  cells_failed: z.number().int(),
+  places_found: z.number().int(),
+  places_flagged: z.number().int(),
+  budget_micros: z.coerce.number(),
+  cost_micros: z.coerce.number(),
+  failure_reason: z.string().nullable(),
+  is_synthetic: z.boolean(),
+  created_at: z.string(),
+  started_at: z.string().nullable(),
+  finished_at: z.string().nullable(),
+});
+export type PlaceSweepRunRow = z.infer<typeof placeSweepRunSchema>;
+
+export async function fetchPlaceSweepRuns(client: SupabaseClient, orgId: string, limit = 20): Promise<PlaceSweepRunRow[]> {
+  const data = check(
+    "place_sweep_runs",
+    await client
+      .from("place_sweep_runs")
+      .select(PLACE_SWEEP_RUN_COLUMNS)
+      .eq("organisation_id", orgId)
+      .order("created_at", { ascending: false })
+      .limit(limit),
+  );
+  return z.array(placeSweepRunSchema).parse(data);
+}
+
+const sweepProviderSchema = z.object({
+  id: z.uuid(),
+  key: z.string(),
+  name: z.string(),
+  kind: z.enum(["mock", "http"]),
+  is_synthetic: z.boolean(),
+  store_place_ids: z.boolean(),
+  fx_rate_to_aud: z.coerce.number(),
+  provider_capabilities: z.array(
+    z.object({
+      capability: z.string(),
+      is_enabled: z.boolean(),
+      cost_micros_per_request: z.coerce.number(),
+      permitted_uses: z.array(z.string()),
+      may_store: z.boolean(),
+      retention_days: z.number().int().nullable(),
+    }),
+  ),
+});
+
+export interface SweepProviderOption {
+  /** AUD micros per call; null when the provider does not offer this kind. */
+  priceMicros: number | null;
+  /** Why this kind cannot run on the provider, or null when it can. */
+  blocked: string | null;
+}
+
+export interface SweepProvider {
+  id: string;
+  key: string;
+  name: string;
+  isSynthetic: boolean;
+  ids: SweepProviderOption;
+  rated: SweepProviderOption;
+}
+
+/** Approved providers offering either sweep, with whether their licence allows each. */
+export async function fetchPlaceSweepProviders(client: SupabaseClient, orgId: string): Promise<SweepProvider[]> {
+  const data = check(
+    "provider_configs",
+    await client
+      .from("provider_configs")
+      .select(
+        "id, key, name, kind, is_synthetic, store_place_ids, fx_rate_to_aud, provider_capabilities(capability, is_enabled, cost_micros_per_request, permitted_uses, may_store, retention_days)",
+      )
+      .eq("organisation_id", orgId)
+      .eq("status", "approved")
+      .in("provider_capabilities.capability", ["sweep_place_ids", "find_rated_places"])
+      .order("priority"),
+  );
+  return z
+    .array(sweepProviderSchema)
+    .parse(data)
+    .flatMap((p) => {
+      const option = (capability: string, use: "discovery" | "analysis"): SweepProviderOption => {
+        const cap = p.provider_capabilities.find((c) => c.capability === capability);
+        if (!cap || !cap.is_enabled) return { priceMicros: null, blocked: "The provider does not offer this search." };
+        const priceMicros = Math.round(cap.cost_micros_per_request * p.fx_rate_to_aud);
+        if (!p.store_place_ids) return { priceMicros, blocked: "Its licence does not allow storing place IDs." };
+        if (!cap.permitted_uses.includes(use)) return { priceMicros, blocked: `Its licence does not permit ${use}.` };
+        if (use === "analysis" && (!cap.may_store || cap.retention_days === null)) {
+          return { priceMicros, blocked: "Its licence does not permit storing results." };
+        }
+        return { priceMicros, blocked: null };
+      };
+      const ids = option("sweep_place_ids", "discovery");
+      const rated = option("find_rated_places", "analysis");
+      if (ids.priceMicros === null && rated.priceMicros === null) return [];
+      return [{ id: p.id, key: p.key, name: p.name, isSynthetic: p.is_synthetic, ids, rated }];
+    });
+}
+
+const lowRatedPlaceSchema = z.object({
+  provider_key: z.string(),
+  place_id: z.string(),
+  industry_key: z.string(),
+  max_rating: z.coerce.number(),
+  observed_at: z.string(),
+  retain_until: z.string(),
+  is_synthetic: z.boolean(),
+  known_places: z.object({
+    business_id: z.uuid().nullable(),
+    businesses: z.object({ id: z.uuid(), display_name: z.string(), suburb: z.string().nullable() }).nullable(),
+  }),
+});
+export type LowRatedPlaceRow = z.infer<typeof lowRatedPlaceSchema>;
+
+/** Unexpired low-rated flags, newest first, with the CRM business when the place is linked. */
+export async function fetchLowRatedPlaces(client: SupabaseClient, orgId: string, limit = 500): Promise<LowRatedPlaceRow[]> {
+  const data = check(
+    "place_rating_flags",
+    await client
+      .from("place_rating_flags")
+      .select(
+        "provider_key, place_id, industry_key, max_rating, observed_at, retain_until, is_synthetic, known_places!inner(business_id, businesses(id, display_name, suburb))",
+      )
+      .eq("organisation_id", orgId)
+      .gt("retain_until", new Date().toISOString())
+      .order("observed_at", { ascending: false })
+      .limit(limit),
+  );
+  return z.array(lowRatedPlaceSchema).parse(data);
+}
+
+const placeSweepSummarySchema = z.object({
+  places: z.number().int(),
+  linked: z.number().int(),
+  flagged: z.number().int(),
+  by_industry: z.array(
+    z.object({
+      industry_key: z.string(),
+      is_synthetic: z.boolean(),
+      places: z.number().int(),
+      linked: z.number().int(),
+      flagged: z.number().int(),
+    }),
+  ),
+});
+export type PlaceSweepSummary = z.infer<typeof placeSweepSummarySchema>;
+
+export async function fetchPlaceSweepSummary(client: SupabaseClient, orgId: string): Promise<PlaceSweepSummary> {
+  const data = check("get_place_sweep_summary", await client.rpc("get_place_sweep_summary", { p_organisation_id: orgId }));
+  return placeSweepSummarySchema.parse(data);
+}

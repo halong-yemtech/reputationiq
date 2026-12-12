@@ -4,6 +4,21 @@ import { asAnon, createOrgWithOwner, createTestDatabase, expectSqlState, type Db
 /** Every public function an authenticated user may execute. Adding one is a reviewed decision. */
 const AUTHENTICATED_RPC_ALLOWLIST = [
   "activate_scoring_model",
+  // Perth data POC: open-data imports, place links, live listings, market map
+  "start_business_import",
+  "import_business_batch",
+  "finish_business_import",
+  "request_place_links",
+  "request_place_link",
+  "resolve_place_link",
+  "live_listing_begin",
+  "live_listing_finish",
+  "start_market_map_run",
+  "cancel_market_map_run",
+  "start_place_sweep",
+  "cancel_place_sweep",
+  "place_live_begin",
+  "get_place_sweep_summary",
   // Phase 4: contacts and consent
   "add_business_contact",
   "add_suppression_entry",
@@ -147,6 +162,16 @@ const AUTHENTICATED_RPC_ALLOWLIST = [
 
 const SERVICE_ONLY_RPCS = [
   "accept_agreement",
+  "provider_live_credential",
+  "place_link_begin",
+  "place_link_record",
+  "place_link_fail",
+  "market_map_begin",
+  "market_map_record",
+  "market_map_fail_cell",
+  "place_sweep_begin",
+  "place_sweep_record",
+  "place_sweep_fail_cell",
   "billing_send_reminder",
   "experiment_guardrail_counts",
   "experiment_guardrail_stop",

@@ -2,21 +2,34 @@ import { z } from "zod";
 import { isIndustryKey, isStateCode, type IndustryKey, type StateCode } from "@/lib/discovery/reference";
 import { ProviderError } from "../errors";
 import type {
+  AreaCountQuery,
   BusinessContact,
   BusinessDataProvider,
   BusinessDetails,
   BusinessLocation,
   CallContext,
+  LiveListing,
   NormalisedBusiness,
   Page,
+  PlaceCandidates,
+  PlaceCount,
+  PlaceMatch,
+  PlaceQuery,
   ProviderHealth,
   ProviderResponse,
   ProviderReview,
   ProviderUsage,
   ReviewStatus,
   SearchQuery,
+  PlaceIdPage,
+  PlaceSweepQuery,
+  RatedPlaceList,
+  RatedRectQuery,
 } from "../types";
 import { haversineKm } from "./geography";
+import { syntheticPlaceCount } from "./market";
+import { syntheticLiveListing, syntheticPlaceCandidates, syntheticPlaceMatch } from "./places";
+import { syntheticRatedCount, syntheticRatedList, syntheticSweepPage } from "./sweep";
 import { hashString, rngFor } from "./prng";
 import { chooseTemplate, syntheticReviewText } from "./reviews";
 import { formatPhone, segmentBusinesses, type WorldBusiness } from "./world";
@@ -393,6 +406,47 @@ export class MockBusinessDataProvider implements BusinessDataProvider {
       latencyMs,
       data: { provider_review_id: providerReviewId, observation: missing ? "not_returned" : "returned", observed_at: now.toISOString() },
     };
+  }
+
+  // ------------------------------------------------- places and market map
+  async findPlaceIds(query: PlaceQuery, ctx: CallContext): Promise<ProviderResponse<PlaceCandidates>> {
+    const latencyMs = await this.simulate("find_places", `${query.name}|${query.postcode ?? ""}`, ctx);
+    return { kind: "ok", latencyMs, data: syntheticPlaceCandidates(this.settings.seed, query) };
+  }
+
+  async checkPlaceMatch(placeId: string, query: PlaceQuery, ctx: CallContext): Promise<ProviderResponse<PlaceMatch>> {
+    const latencyMs = await this.simulate("check_place", placeId, ctx);
+    const match = syntheticPlaceMatch(this.settings.seed, placeId, query);
+    return match ? { kind: "ok", latencyMs, data: match } : { kind: "not_found", latencyMs };
+  }
+
+  async getLiveListing(placeId: string, ctx: CallContext): Promise<ProviderResponse<LiveListing>> {
+    const latencyMs = await this.simulate("live_listing", placeId, ctx);
+    const listing = syntheticLiveListing(this.settings.seed, placeId, this.now());
+    return listing ? { kind: "ok", latencyMs, data: listing } : { kind: "not_found", latencyMs };
+  }
+
+  async countPlaces(query: AreaCountQuery, ctx: CallContext): Promise<ProviderResponse<PlaceCount>> {
+    const latencyMs = await this.simulate("count_places", `${query.area.key}|${query.industry_key}|${query.min_rating}`, ctx);
+    return { kind: "ok", latencyMs, data: { count: syntheticPlaceCount(this.settings.seed, query) } };
+  }
+
+  async sweepPlaceIds(query: PlaceSweepQuery, ctx: CallContext): Promise<ProviderResponse<PlaceIdPage>> {
+    const r = query.rect;
+    const latencyMs = await this.simulate("sweep_places", `${query.industry_key}|${r.south}|${r.west}|${query.page_token ?? ""}`, ctx);
+    return { kind: "ok", latencyMs, data: syntheticSweepPage(this.settings.seed, query) };
+  }
+
+  async countPlacesInRect(query: RatedRectQuery, ctx: CallContext): Promise<ProviderResponse<PlaceCount>> {
+    const r = query.rect;
+    const latencyMs = await this.simulate("count_rated", `${query.industry_key}|${r.south}|${r.west}|${query.max_rating}`, ctx);
+    return { kind: "ok", latencyMs, data: { count: syntheticRatedCount(this.settings.seed, query) } };
+  }
+
+  async listPlacesInRect(query: RatedRectQuery, ctx: CallContext): Promise<ProviderResponse<RatedPlaceList>> {
+    const r = query.rect;
+    const latencyMs = await this.simulate("list_rated", `${query.industry_key}|${r.south}|${r.west}|${query.max_rating}`, ctx);
+    return { kind: "ok", latencyMs, data: { place_ids: syntheticRatedList(this.settings.seed, query) } };
   }
 
   async getProviderUsage(ctx: CallContext): Promise<ProviderResponse<ProviderUsage>> {

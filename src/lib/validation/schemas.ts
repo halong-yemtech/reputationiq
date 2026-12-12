@@ -295,6 +295,10 @@ export const capabilityFormSchema = z.object({
   retentionDays: optionalInt("Retention", 1, 3650),
   freshnessHours: optionalDecimal("Freshness", 0, 8760),
   responseMapping: z.string().trim().max(8000),
+  /** HTTP only: name/value pairs sent with each request, e.g. types.<industry> (validated again in SQL). */
+  requestParams: z.string().trim().max(8000).default(""),
+  /** Not edited in the form; carried through so saving keeps them. */
+  paginationParams: z.string().max(8000).default(""),
 });
 export type CapabilityFormValues = z.infer<typeof capabilityFormSchema>;
 
@@ -355,6 +359,22 @@ export const providerFormSchema = z
           ctx.addIssue({ code: "custom", path: ["capabilities", i, "responseMapping"], message: "Enter a JSON object of field paths." });
         }
       }
+      if (c.requestParams) {
+        try {
+          const parsed: unknown = JSON.parse(c.requestParams);
+          if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("not an object");
+          if (Object.keys(parsed).length > 30) throw new Error("too many");
+          for (const value of Object.values(parsed)) {
+            if (!["string", "number", "boolean"].includes(typeof value) || String(value).length > 200) throw new Error("bad value");
+          }
+        } catch {
+          ctx.addIssue({
+            code: "custom",
+            path: ["capabilities", i, "requestParams"],
+            message: "Enter a JSON object of up to 30 names with short text, number or true/false values.",
+          });
+        }
+      }
     });
   });
 export type ProviderFormValues = z.infer<typeof providerFormSchema>;
@@ -405,6 +425,8 @@ export function providerConfigPayload(v: ProviderFormValues): Record<string, unk
       retention_days: c.retentionDays ? Number(c.retentionDays) : null,
       freshness_seconds: c.freshnessHours ? Math.round(Number(c.freshnessHours) * 3600) : 0,
       response_mapping: v.kind === "http" && c.responseMapping ? (JSON.parse(c.responseMapping) as unknown) : {},
+      request_params: v.kind === "http" && c.requestParams ? (JSON.parse(c.requestParams) as unknown) : {},
+      pagination_params: v.kind === "http" && c.paginationParams ? (JSON.parse(c.paginationParams) as unknown) : {},
     })),
   };
 }
@@ -1127,4 +1149,108 @@ export const requestForecastSchema = z.object({
     .string()
     .trim()
     .refine((v) => v === "" || audToCents(v) !== null, "Enter a target contribution in dollars, or leave it blank."),
+});
+
+// ---------------------------------------------------------------------------
+// Perth data POC: open-data imports, Google place links, market map
+// ---------------------------------------------------------------------------
+export const startBusinessImportSchema = z.object({
+  organisationId: z.uuid(),
+  dataset: z.enum(["osm", "abr"]),
+  regionLabel: z.string().trim().min(1, "Name the region, such as Perth.").max(80),
+  fileName: z.string().trim().max(200).optional().default(""),
+  isSynthetic: z.boolean(),
+});
+
+export const importBusinessBatchSchema = z.object({
+  importId: z.uuid(),
+  seq: z.number().int().min(1).max(100_000),
+  items: z.array(z.record(z.string(), z.unknown())).min(1).max(250),
+});
+
+export const finishBusinessImportSchema = z.object({
+  importId: z.uuid(),
+  status: z.enum(["completed", "cancelled", "failed"]),
+  reason: z.string().trim().max(500).optional().default(""),
+});
+
+export const PLACE_LINK_BULK_MAX = 500;
+const postcodeOrBlank = z
+  .string()
+  .trim()
+  .refine((v) => v === "" || /^\d{4}$/.test(v), "A four-digit postcode, or blank.");
+export const requestPlaceLinksSchema = z.object({
+  organisationId: z.uuid(),
+  state: z.enum(STATE_CODES).optional(),
+  industryKey: z.enum(INDUSTRY_KEYS).optional(),
+  postcodeFrom: postcodeOrBlank,
+  postcodeTo: postcodeOrBlank,
+  synthetic: z.boolean(),
+  retryUnmatched: z.boolean(),
+  limit: z.coerce.number().int("Use a whole number.").min(1).max(PLACE_LINK_BULK_MAX, `At most ${PLACE_LINK_BULK_MAX} at a time.`),
+});
+export type RequestPlaceLinksValues = z.input<typeof requestPlaceLinksSchema>;
+
+export const requestPlaceLinkSchema = z.object({ businessId: z.uuid(), relink: z.boolean().default(false) });
+
+export const resolvePlaceLinkSchema = z
+  .object({ businessId: z.uuid(), decision: z.enum(["confirm", "reject"]), note: z.string().trim().max(500).optional().default("") })
+  .refine((v) => v.decision !== "reject" || v.note.length >= 5, { message: "Say why the match is wrong (5+ characters).", path: ["note"] });
+
+export const liveListingSchemaInput = z.object({ businessId: z.uuid() });
+
+export const startMarketMapSchema = z.object({
+  organisationId: z.uuid(),
+  providerConfigId: z.uuid({ message: "Choose a provider." }),
+  areaKeys: z.array(z.string().regex(/^[a-z][a-z0-9_]{1,39}$/)).min(1, "Choose an area.").max(20),
+  industryKeys: z.array(z.enum(INDUSTRY_KEYS)).min(1, "Choose at least one industry."),
+  budget: z
+    .string()
+    .trim()
+    .refine((v) => {
+      const c = audToCents(v);
+      return c !== null && c >= 1 && c <= 1_000_000;
+    }, "Enter a budget between A$0.01 and A$10,000."),
+  recount: z.boolean(),
+});
+export type StartMarketMapValues = z.input<typeof startMarketMapSchema>;
+
+export const cancelMarketMapSchema = z.object({
+  runId: z.uuid(),
+  reason: z.string().trim().min(5, "Give a reason of at least 5 characters.").max(500),
+});
+
+// Place-ID sweeps and the low-rated finder
+export const PLACE_SWEEP_KINDS = ["ids", "rated"] as const;
+
+export const startPlaceSweepSchema = z
+  .object({
+    organisationId: z.uuid(),
+    providerConfigId: z.uuid({ message: "Choose a provider." }),
+    kind: z.enum(PLACE_SWEEP_KINDS),
+    areaKey: z.string().regex(/^[a-z][a-z0-9_]{1,39}$/, "Choose an area."),
+    industryKeys: z.array(z.enum(INDUSTRY_KEYS)).min(1, "Choose at least one industry."),
+    maxRating: z.string().trim(),
+    budget: z
+      .string()
+      .trim()
+      .refine((v) => {
+        const c = audToCents(v);
+        return c !== null && c >= 1 && c <= 1_000_000;
+      }, "Enter a budget between A$0.01 and A$10,000."),
+  })
+  .refine((v) => v.kind !== "rated" || /^[1-4](\.[0-9])?$/.test(v.maxRating), {
+    message: "Enter a rating threshold between 1.0 and 4.9.",
+    path: ["maxRating"],
+  });
+export type StartPlaceSweepValues = z.input<typeof startPlaceSweepSchema>;
+
+export const cancelPlaceSweepSchema = z.object({
+  runId: z.uuid(),
+  reason: z.string().trim().min(5, "Give a reason of at least 5 characters.").max(500),
+});
+
+export const placeLiveSchemaInput = z.object({
+  organisationId: z.uuid(),
+  placeId: z.string().regex(/^[A-Za-z0-9_-]{1,300}$/, "That is not a place ID."),
 });

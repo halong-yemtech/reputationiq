@@ -32,6 +32,7 @@ import {
   SEGMENT_COLUMNS,
   segmentRowSchema,
 } from "@/lib/data/queries";
+import { CAPABILITIES } from "@/lib/providers/types";
 import { campaignCriteria, campaignFormSchema } from "@/lib/validation/schemas";
 import { createCampaign, createHttpProvider, drainJobs, providerId, startRun } from "./discovery-helpers";
 import { asUser, createOrgWithOwner, createTestDatabase, resumeAllControls, type Db } from "./harness";
@@ -86,7 +87,7 @@ describe("Phase 2 read models parse real database output", () => {
     const caps = z
       .array(capabilityRowSchema)
       .parse(await selectAsOwner(CAPABILITY_COLUMNS, "provider_capabilities", "provider_config_id = $1", [mock.id]));
-    expect(caps.length).toBe(11);
+    expect(caps.length).toBe(CAPABILITIES.length);
     expect(caps.find((c) => c.capability === "search_businesses")?.is_enabled).toBe(true);
 
     const hosts = z.array(allowedHostRowSchema).parse(await selectAsOwner(ALLOWED_HOST_COLUMNS, "provider_allowed_hosts"));
