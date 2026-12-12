@@ -162,7 +162,8 @@ Rules for branches, commit messages, pull requests and identity are in `docs/GIT
 - **`develop` and `staging`** were created from `main` (`eb74bfe`). Work branches now start from `develop` and are squash-merged into it. Releases are promoted `develop` → `staging` → `main` with merge commits, and `fix/` branches may go straight to `staging` or `main` as hotfixes (`GIT_WORKFLOW.md` §3).
 - **Enforced locally:** the hooks treat all three branches like `main`: no commits on them, no pushes to them, no deletion.
 - **Enforced in CI:** it runs on pushes to all three and rejects a pull request into `staging` or `main` from any other branch.
-- **Not enforced by GitHub yet:** rulesets and branch protection need GitHub Pro for a private repository (the API answers "Upgrade to GitHub Pro or make this repository public"). The rulesets are ready to import from `.github/rulesets/` (`GIT_WORKFLOW.md` §7).
+- **Enforced by GitHub:** the owner made the repository public, which allows rulesets on the free plan. Both rulesets from `.github/rulesets/` are active: `develop` (squash only, linear history) and `staging` and `main` (merge commits only). Each requires a pull request and the two CI checks, and blocks force pushes and deletion. Rebase merging is turned off for the repository.
+- **CI** had not run before the repository was made public; it runs on every pull request now.
 
 ## Phase 3: Review intelligence ✅ (code complete, simulation only; see "Not yet verified")
 

@@ -102,17 +102,17 @@ Do not bypass the hooks with `--no-verify`. CI applies the same rules, so a bypa
 
 ## 7. GitHub settings (once, by the repository owner)
 
-**Branch rules need GitHub Pro (or a public repository).** On a free plan GitHub offers neither rulesets nor branch protection for a private repository, so until then the rules are enforced only by the local hooks and by CI reporting a failure; nothing stops a merge in the GitHub interface. Check the method in §3 before you press the merge button.
+**Done on 2026-12-12**, when the repository was made public: GitHub offers rulesets for a private repository only on a paid plan. If it is made private again on the free plan, GitHub stops enforcing the rulesets and only the local hooks and CI remain.
 
 In **Settings**:
-1. **Rules → Rulesets → New ruleset → Import a ruleset**, once for each file in `.github/rulesets/`:
+1. **Rules → Rulesets → New ruleset → Import a ruleset**, once for each file in `.github/rulesets/` (change a ruleset in the file and on GitHub together):
    - `develop.json`: pull request required, squash merges only, linear history;
    - `staging-and-main.json`: pull request required, merge commits only;
    - both: required checks *Repository policy* and *Typecheck, lint, tests, build*; no force pushes; no deletion; no approvals required (one maintainer cannot approve their own pull request).
 2. **General → Pull Requests:**
    - allow **squash merging** (units of work) and **merge commits** (promotions); turn off rebase merging;
    - squash commit message: "Pull request title and description";
-   - leave "Automatically delete head branches" **off** until the rulesets are active: it would delete `develop` or `staging` after a promotion. Delete work branches by hand meanwhile.
+   - leave "Automatically delete head branches" **off**, so a promotion never tries to delete `develop` or `staging`. Delete a work branch after its merge with the button on the pull request.
 3. **Secrets and variables → Actions → Variables:** `ALLOWED_AUTHOR_EMAILS` = your commit email(s), comma-separated.
 
 ## 8. Credentials for pushing
