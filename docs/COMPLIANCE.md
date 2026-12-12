@@ -116,7 +116,7 @@ A provider subscription does not by itself grant rights to collect, store, analy
 - **Open datasets.**
   - The only sources that add businesses outside a provider are OpenStreetMap (ODbL 1.0) and the ABN Bulk Extract (CC BY 3.0 AU).
   - Each import stores its licence and attribution. The attribution is shown wherever imported data appears: the Data Sources page and the business's identifiers.
-  - ODbL's share-alike terms apply if we publicly use a database derived from OpenStreetMap. Internal CRM use is our reading of what is allowed, for legal review.
+  - ODbL's share-alike terms apply if we publicly use a database derived from OpenStreetMap. The legal review (owner, 2026-12-12) cleared internal CRM use, with attribution.
 - **No contacts from imports.**
   - OpenStreetMap email addresses are not imported.
   - A business's public phone and website are stored like discovery data. They are not consent (§2), and imports create no contact records.
@@ -127,18 +127,18 @@ A provider subscription does not by itself grant rights to collect, store, analy
 - **Google: place IDs only.**
   - Text Search runs with the IDs-only field mask.
   - The address check fetches the candidate's address components and location, compares them in server memory, and stores only our yes/no verdicts and a distance band.
-  - What is kept: the place ID, up to five candidate place IDs, and those verdicts. Google's terms allow place IDs to be kept indefinitely; this is our reading, for legal review.
+  - What is kept: the place ID, up to five candidate place IDs, and those verdicts. Google's terms allow place IDs to be kept indefinitely, and the legal review (owner, 2026-12-12) confirmed this.
 - **Live listing.**
   - Rating, review count and up to five reviews are fetched when a person asks, returned to their browser with Google's attribution, and never stored or logged. Only the request's outcome and cost are recorded.
   - The "policy hints" are computed in the browser for that view, are not saved, and are not assessments. Confirming a potential violation still needs reviews retrieved under a licence that allows analysis (Phase 3).
 - **Market map.**
   - It fetches counts only, never listings.
   - A count is stored only when the capability's licence lists `analysis` and `may_store` with a retention period. This is re-checked before each count is stored, and counts are purged at `retain_until`.
-  - Google's terms (archived Service Specific Terms, 31 March 2025) allow a Places Aggregate count to be cached for 30 days, only to calculate our own values. Counts are therefore kept at most 30 days whatever the capability's retention (`private.aggregate_retention_days`), and real counts are shown with "Google Maps" attribution. The current terms must be read before the live capability is given `may_store`; the archived version also limits the API to pre-production testing (`DATA_IMPORTS.md` §8).
+  - Google's terms (archived Service Specific Terms, 31 March 2025) allow a Places Aggregate count to be cached for 30 days, only to calculate our own values. Counts are therefore kept at most 30 days whatever the capability's retention (`private.aggregate_retention_days`), and real counts are shown with "Google Maps" attribution. The archived version also limited the API to pre-production testing; the legal review (owner, 2026-12-12) found that the current terms allow production use, so the live capability may have `may_store` (`DATA_IMPORTS.md` §8).
 - **Place sweeps.**
   - *Every place* uses Text Search with the IDs-only field mask, box by box. Only place IDs are kept (`known_places`).
   - *Low-rated places* uses the Places Aggregate API: a count, then the place IDs when 100 or fewer match. Besides the place ID, it keeps only a flag that the place matched the rating threshold on a date, under the same licence rule as market counts (`analysis`, `may_store`, a retention period of at most 30 days, re-checked before storing, purged at `retain_until`).
-  - Google's terms do not mention such a flag. Its policies allow caching Google Maps Content only as expressly permitted, and forbid creating content from it. Keeping the flag therefore waits for the legal review in §11: until then, live `find_rated_places` keeps `may_store` off, and the finder refuses to start.
+  - Google's terms do not mention such a flag. Its policies allow caching Google Maps Content only as expressly permitted, and forbid creating content from it. The legal review (owner, 2026-12-12) allowed keeping the flag, indefinitely. The database still deletes flags after at most 30 days, like counts; keeping them longer needs a migration and a separate owner decision (`DATA_IMPORTS.md` §8).
   - No name, address, rating or review is stored. A person opens a place to see them live, as with a business's live listing.
   - Sweeps never create businesses or contacts, and a place found is not a lead. Reviews must still be retrieved under a licence that allows analysis, and a potential violation confirmed by a person, before anything follows (Phase 3).
   - This is a search through Google's published APIs within their quotas, not scraping.
@@ -255,5 +255,5 @@ A check constraint ties `kind = 'mock'` to `is_synthetic` on provider configurat
 8. Perth data, before anything real is imported or any live Google call is made:
    - a Google Cloud project with billing alerts, and an API key restricted to the Places API (New) and the Places Aggregate API, entered by the owner in Integration Settings;
    - approved hosts `places.googleapis.com` and `areainsights.googleapis.com`;
-   - `http` provider configurations whose licence fields follow the legal review in item 3, then a probe. That review must cover whether the current Service Specific Terms still limit the Places Aggregate API to pre-production testing, and whether low-rated flags may be kept;
+   - `http` provider configurations whose licence fields follow the legal review in item 3, then a probe. For the Perth data that review was done on 2026-12-12: production use of the Places Aggregate API and keeping low-rated flags are allowed (`DATA_IMPORTS.md` §8);
    - separate approvals for the first real import and for the first live call.
