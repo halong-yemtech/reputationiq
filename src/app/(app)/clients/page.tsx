@@ -8,7 +8,6 @@ import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader } from "@/components/common/page-header";
 import { StatCard, StatCardGrid } from "@/components/common/stat-card";
 import { StatusBadge, humanise, toneForStatus } from "@/components/common/status-badge";
-import { SyntheticBadge } from "@/components/common/synthetic-badge";
 import { Button } from "@/components/ui/button";
 import { fetchClients } from "@/lib/data/queries";
 import { createClient } from "@/lib/supabase/server";
@@ -62,7 +61,6 @@ export default async function ClientsPage() {
             <Link href={`/businesses/${c.business_id}`} className="font-medium text-foreground hover:text-brand-link hover:underline">
               {c.business_name}
             </Link>
-            <SyntheticBadge synthetic={c.is_synthetic} />
           </div>
         </div>
       ),
@@ -88,13 +86,14 @@ export default async function ClientsPage() {
       <PageHeader
         title="Clients"
         description="Businesses with an accepted agreement and verified authority to act. Review cases (Phase 6) and invoices (Phase 7) attach here."
-      />
-      <StatCardGrid>
-        <StatCard label="Clients" value={n(rows.length)} icon={UsersRoundIcon} tone="brand" hint={rows.length >= 500 ? "Showing the latest 500" : "Every status"} />
-        <StatCard label="Active" value={n(active)} icon={UserRoundCheckIcon} tone="info" />
-        <StatCard label="Inactive" value={n(rows.length - active)} icon={UserRoundXIcon} />
-        <StatCard label="New in the last 30 days" value={n(recent)} icon={CalendarPlusIcon} tone="brand" />
-      </StatCardGrid>
+      >
+        <StatCardGrid>
+          <StatCard label="Clients" value={n(rows.length)} icon={UsersRoundIcon} tone="brand" hint={rows.length >= 500 ? "Showing the latest 500" : "Every status"} />
+          <StatCard label="Active" value={n(active)} icon={UserRoundCheckIcon} tone="info" />
+          <StatCard label="Inactive" value={n(rows.length - active)} icon={UserRoundXIcon} />
+          <StatCard label="New in the last 30 days" value={n(recent)} icon={CalendarPlusIcon} tone="brand" />
+        </StatCardGrid>
+      </PageHeader>
       <DataTable
         noun="clients"
         searchPlaceholder="Business name"

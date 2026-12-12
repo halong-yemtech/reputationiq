@@ -8,7 +8,6 @@ import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader } from "@/components/common/page-header";
 import { StatCard, StatCardGrid } from "@/components/common/stat-card";
 import { StatusBadge, humanise, toneForStatus } from "@/components/common/status-badge";
-import { SyntheticBadge } from "@/components/common/synthetic-badge";
 import { ViewTabs } from "@/components/common/view-tabs";
 import { Button } from "@/components/ui/button";
 import { fetchAiDecisions } from "@/lib/data/queries";
@@ -79,7 +78,6 @@ export default async function AiDecisionsPage(props: PageProps<"/negotiations/de
           ) : (
             <span>{d.business?.display_name ?? "—"}</span>
           )}
-          <SyntheticBadge synthetic={d.is_synthetic} />
         </div>
       ),
       decision: (
@@ -134,7 +132,32 @@ export default async function AiDecisionsPage(props: PageProps<"/negotiations/de
             </Link>
           </Button>
         }
-      />
+      >
+        <StatCardGrid>
+          <StatCard
+            label="Decisions in view"
+            value={n(rows.length)}
+            icon={BotMessageSquareIcon}
+            tone="brand"
+            hint={rows.length >= 200 ? "Showing the latest 200" : view === "all" ? "Every decision" : "Waiting for a person"}
+          />
+          <StatCard
+            label="Need a person"
+            value={n(needsPerson)}
+            icon={HandIcon}
+            tone={needsPerson > 0 ? "warning" : "default"}
+            hint="Drafts, approvals and escalations"
+          />
+          <StatCard label="Blocked" value={n(blocked)} icon={BanIcon} tone={blocked > 0 ? "critical" : "default"} hint="Stopped by a deterministic check" />
+          <StatCard
+            label="Failed validation"
+            value={n(failed)}
+            icon={TriangleAlertIcon}
+            tone={failed > 0 ? "warning" : "default"}
+            hint="At least one check did not pass"
+          />
+        </StatCardGrid>
+      </PageHeader>
       <ViewTabs
         label="Decision views"
         value={view}
@@ -143,30 +166,6 @@ export default async function AiDecisionsPage(props: PageProps<"/negotiations/de
           { value: "all", label: "All", icon: LayersIcon, href: "/negotiations/decisions?view=all" },
         ]}
       />
-      <StatCardGrid>
-        <StatCard
-          label="Decisions in view"
-          value={n(rows.length)}
-          icon={BotMessageSquareIcon}
-          tone="brand"
-          hint={rows.length >= 200 ? "Showing the latest 200" : view === "all" ? "Every decision" : "Waiting for a person"}
-        />
-        <StatCard
-          label="Need a person"
-          value={n(needsPerson)}
-          icon={HandIcon}
-          tone={needsPerson > 0 ? "warning" : "default"}
-          hint="Drafts, approvals and escalations"
-        />
-        <StatCard label="Blocked" value={n(blocked)} icon={BanIcon} tone={blocked > 0 ? "critical" : "default"} hint="Stopped by a deterministic check" />
-        <StatCard
-          label="Failed validation"
-          value={n(failed)}
-          icon={TriangleAlertIcon}
-          tone={failed > 0 ? "warning" : "default"}
-          hint="At least one check did not pass"
-        />
-      </StatCardGrid>
       <DataTable
         noun="decisions"
         searchPlaceholder="Business, intent or reason"

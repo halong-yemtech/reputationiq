@@ -2,9 +2,10 @@ import "server-only";
 import {
   decodeOpportunityCursor,
   fetchOpportunities,
-  fetchProfileNames,
+  fetchStaffNames,
   type OpportunityFilters,
 } from "@/lib/data/queries";
+import { preloadListStatistics } from "@/components/common/list-statistics";
 import { createClient } from "@/lib/supabase/server";
 import { opportunityFiltersSchema } from "@/lib/validation/schemas";
 
@@ -34,8 +35,21 @@ export async function loadOpportunityList(
     synthetic: parsed.synthetic,
     cursor: decodeOpportunityCursor(parsed.cursor),
   };
+  const statFilters = {
+    view: filters.view,
+    status: filters.status,
+    compliance: filters.compliance,
+    state: filters.state,
+    industry_key: filters.industry_key,
+    owner: filters.owner,
+    synthetic: filters.synthetic,
+  };
+  // Statistics, the list and owner names load together, not one after another.
+  preloadListStatistics("opportunities", orgId, statFilters);
   const client = await createClient();
-  const page = await fetchOpportunities(client, orgId, filters);
-  const ownerNames = await fetchProfileNames(client, page.rows.flatMap((r) => (r.owner_id ? [r.owner_id] : [])));
-  return { filters, page, ownerNames };
+  const [page, ownerNames] = await Promise.all([
+    fetchOpportunities(client, orgId, filters),
+    fetchStaffNames(client).catch(() => new Map<string, string>()),
+  ]);
+  return { filters, statFilters, page, ownerNames };
 }

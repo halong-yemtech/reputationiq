@@ -112,26 +112,27 @@ export default async function IndustriesPage() {
             </Link>
           </Button>
         }
-      />
-      <StatCardGrid>
-        <StatCard label="Industries" value={n(INDUSTRIES.length)} icon={FactoryIcon} tone="brand" hint={`${n(withBusinesses)} with active businesses`} />
-        <StatCard
-          label="Swept in every state"
-          value={n(fullySwept)}
-          icon={CircleCheckIcon}
-          tone="info"
-          hint={`${n(INDUSTRIES.length - fullySwept - neverSwept)} partly swept`}
-        />
-        <StatCard
-          label="Never swept"
-          value={n(neverSwept)}
-          icon={CircleDashedIcon}
-          tone={neverSwept > 0 ? "warning" : "default"}
-          hint="A campaign can fill these gaps"
-          href="/discovery"
-        />
-        <StatCard label="Sweeps" value={n(sweeps)} icon={RefreshCwIcon} hint="Across every industry and state" />
-      </StatCardGrid>
+      >
+        <StatCardGrid>
+          <StatCard label="Industries" value={n(INDUSTRIES.length)} icon={FactoryIcon} tone="brand" hint={`${n(withBusinesses)} with active businesses`} />
+          <StatCard
+            label="Swept in every state"
+            value={n(fullySwept)}
+            icon={CircleCheckIcon}
+            tone="info"
+            hint={`${n(INDUSTRIES.length - fullySwept - neverSwept)} partly swept`}
+          />
+          <StatCard
+            label="Never swept"
+            value={n(neverSwept)}
+            icon={CircleDashedIcon}
+            tone={neverSwept > 0 ? "warning" : "default"}
+            hint="A campaign can fill these gaps"
+            href="/discovery"
+          />
+          <StatCard label="Sweeps" value={n(sweeps)} icon={RefreshCwIcon} hint="Across every industry and state" />
+        </StatCardGrid>
+      </PageHeader>
 
       <ChartCard
         title="Active businesses by industry"

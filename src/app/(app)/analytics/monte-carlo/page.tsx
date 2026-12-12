@@ -11,7 +11,6 @@ import { LiveRefresh } from "@/components/common/live-refresh";
 import { PageHeader } from "@/components/common/page-header";
 import { StatCard, StatCardGrid } from "@/components/common/stat-card";
 import { humanise, StatusBadge, toneForStatus } from "@/components/common/status-badge";
-import { SyntheticBadge } from "@/components/common/synthetic-badge";
 import { Button } from "@/components/ui/button";
 import { SCENARIO_LABELS } from "@/lib/analytics/labels";
 import { fetchForecastRuns } from "@/lib/data/queries";
@@ -67,7 +66,6 @@ export default async function MonteCarloPage() {
           <Link href={`/analytics/monte-carlo/${r.id}`} className="font-medium text-brand-link hover:underline">
             {r.name}
           </Link>
-          <SyntheticBadge synthetic={r.is_synthetic} />
         </span>
       ),
       scenario: <span className="text-foreground-light">{SCENARIO_LABELS[r.scenario]}</span>,
@@ -97,25 +95,26 @@ export default async function MonteCarloPage() {
             </Button>
           ) : null
         }
-      />
-      <StatCardGrid>
-        <StatCard label="Forecasts" value={n(runs.length)} icon={DicesIcon} tone="brand" hint={runs.length >= 100 ? "Showing the latest 100" : "All runs"} />
-        <StatCard
-          label="In progress"
-          value={n(inProgress)}
-          icon={LoaderCircleIcon}
-          tone={inProgress > 0 ? "info" : "default"}
-          hint="Queued or running; this page updates itself"
-        />
-        <StatCard label="Completed" value={n(completed)} icon={CircleCheckIcon} hint="Results ready to read" />
-        <StatCard
-          label="Failed"
-          value={n(failed)}
-          icon={CircleXIcon}
-          tone={failed > 0 ? "critical" : "default"}
-          hint={failed > 0 ? "Open a run to see why" : "No failed runs"}
-        />
-      </StatCardGrid>
+      >
+        <StatCardGrid>
+          <StatCard label="Forecasts" value={n(runs.length)} icon={DicesIcon} tone="brand" hint={runs.length >= 100 ? "Showing the latest 100" : "All runs"} />
+          <StatCard
+            label="In progress"
+            value={n(inProgress)}
+            icon={LoaderCircleIcon}
+            tone={inProgress > 0 ? "info" : "default"}
+            hint="Queued or running; this page updates itself"
+          />
+          <StatCard label="Completed" value={n(completed)} icon={CircleCheckIcon} hint="Results ready to read" />
+          <StatCard
+            label="Failed"
+            value={n(failed)}
+            icon={CircleXIcon}
+            tone={failed > 0 ? "critical" : "default"}
+            hint={failed > 0 ? "Open a run to see why" : "No failed runs"}
+          />
+        </StatCardGrid>
+      </PageHeader>
       <DataTable
         noun="forecasts"
         searchPlaceholder="Forecast name, scenario or seed"

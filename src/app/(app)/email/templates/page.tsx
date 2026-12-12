@@ -94,19 +94,20 @@ export default async function EmailTemplatesPage() {
         title="Email Templates"
         description="Owner-supplied wording, versioned. Drafts are reviewed and approved; approved versions never change, and only they can be sent."
         actions={canManage ? <NewTemplateDialog organisationId={org.organisation_id} /> : null}
-      />
-      <StatCardGrid>
-        <StatCard label="Templates" value={n(templates.length)} icon={LayoutTemplateIcon} tone="brand" hint={`${n(categories.length)} categories`} />
-        <StatCard label="Ready to send" value={n(sendable)} icon={BadgeCheckIcon} tone="info" hint="With at least one approved version" />
-        <StatCard
-          label="In review"
-          value={n(inReview)}
-          icon={ScanEyeIcon}
-          tone={inReview > 0 ? "warning" : "default"}
-          hint="Waiting for an approver"
-        />
-        <StatCard label="Drafts" value={n(drafts)} icon={FilePenLineIcon} hint="Latest version still a draft" />
-      </StatCardGrid>
+      >
+        <StatCardGrid>
+          <StatCard label="Templates" value={n(templates.length)} icon={LayoutTemplateIcon} tone="brand" hint={`${n(categories.length)} categories`} />
+          <StatCard label="Ready to send" value={n(sendable)} icon={BadgeCheckIcon} tone="info" hint="With at least one approved version" />
+          <StatCard
+            label="In review"
+            value={n(inReview)}
+            icon={ScanEyeIcon}
+            tone={inReview > 0 ? "warning" : "default"}
+            hint="Waiting for an approver"
+          />
+          <StatCard label="Drafts" value={n(drafts)} icon={FilePenLineIcon} hint="Latest version still a draft" />
+        </StatCardGrid>
+      </PageHeader>
       <DataTable
         noun="templates"
         searchPlaceholder="Template name or category"

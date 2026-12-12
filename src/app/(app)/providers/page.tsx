@@ -25,7 +25,6 @@ import { LiveRefresh } from "@/components/common/live-refresh";
 import { PageHeader } from "@/components/common/page-header";
 import { StatCard, StatCardGrid } from "@/components/common/stat-card";
 import { StatusBadge, humanise, toneForStatus } from "@/components/common/status-badge";
-import { SyntheticBadge } from "@/components/common/synthetic-badge";
 import { ProviderRequestsTable } from "@/components/providers/provider-requests-table";
 import { UsageMeter } from "@/components/providers/usage-meter";
 import { Button } from "@/components/ui/button";
@@ -135,7 +134,6 @@ export default async function ProvidersPage() {
                         <KindIcon className="size-3.5" />
                       </span>
                       {p.name}
-                      <SyntheticBadge synthetic={p.is_synthetic || p.kind === "mock"} />
                     </CardTitle>
                     <CardDescription className="flex flex-wrap items-center gap-2">
                       <span className="font-mono">{p.key}</span>

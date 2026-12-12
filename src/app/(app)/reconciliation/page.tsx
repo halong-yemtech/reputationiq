@@ -7,7 +7,6 @@ import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader, SectionHeading } from "@/components/common/page-header";
 import { StatCard, StatCardGrid } from "@/components/common/stat-card";
 import { StatusBadge, humanise, toneForStatus } from "@/components/common/status-badge";
-import { SyntheticBadge } from "@/components/common/synthetic-badge";
 import { formatIsoDate } from "@/components/finance/format";
 import { AllocateDialog, ConfirmProposalButton, SettleOrDismiss } from "@/components/finance/payments";
 import { Button } from "@/components/ui/button";
@@ -72,7 +71,6 @@ export default async function ReconciliationPage() {
         date: (
           <span className="inline-flex flex-wrap items-center gap-2 text-xs tabular-nums">
             {formatIsoDate(t.transaction_date)}
-            <SyntheticBadge synthetic={t.is_synthetic} />
           </span>
         ),
         description: (
@@ -131,25 +129,26 @@ export default async function ReconciliationPage() {
             </Link>
           </Button>
         }
-      />
-      <StatCardGrid>
-        <StatCard label="Proposed matches" value={n(proposals.length)} icon={LinkIcon} tone="brand" hint="Payer and amount match one invoice" />
-        <StatCard
-          label="Unmatched"
-          value={n(unmatched)}
-          icon={SearchXIcon}
-          tone={unmatched > 0 ? "warning" : "default"}
-          hint={queued > 0 ? `${n(queued)} more waiting for automatic matching` : "No invoice reference found"}
-        />
-        <StatCard label="Exceptions" value={n(exceptions)} icon={TriangleAlertIcon} tone={exceptions > 0 ? "critical" : "default"} hint="Overpayments and conflicts" />
-        <StatCard
-          label="Unallocated"
-          value={formatAudCents(unallocated)}
-          icon={HandCoinsIcon}
-          tone={unallocated !== 0 ? "info" : "default"}
-          hint="Across lines waiting for a decision"
-        />
-      </StatCardGrid>
+      >
+        <StatCardGrid>
+          <StatCard label="Proposed matches" value={n(proposals.length)} icon={LinkIcon} tone="brand" hint="Payer and amount match one invoice" />
+          <StatCard
+            label="Unmatched"
+            value={n(unmatched)}
+            icon={SearchXIcon}
+            tone={unmatched > 0 ? "warning" : "default"}
+            hint={queued > 0 ? `${n(queued)} more waiting for automatic matching` : "No invoice reference found"}
+          />
+          <StatCard label="Exceptions" value={n(exceptions)} icon={TriangleAlertIcon} tone={exceptions > 0 ? "critical" : "default"} hint="Overpayments and conflicts" />
+          <StatCard
+            label="Unallocated"
+            value={formatAudCents(unallocated)}
+            icon={HandCoinsIcon}
+            tone={unallocated !== 0 ? "info" : "default"}
+            hint="Across lines waiting for a decision"
+          />
+        </StatCardGrid>
+      </PageHeader>
 
       <section className="space-y-3">
         <SectionHeading title="Proposed matches" description="No invoice reference, but exactly one open invoice matches the payer and the amount." />

@@ -15,7 +15,6 @@ import { BarList, ChartCard, DonutChart } from "@/components/common/charts";
 import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader } from "@/components/common/page-header";
 import { StatCard, StatCardGrid } from "@/components/common/stat-card";
-import { SyntheticBadge } from "@/components/common/synthetic-badge";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { fetchUnitEconomics, type UnitEconomics } from "@/lib/data/queries";
 import { formatAudCents, formatAudMicros } from "@/lib/money";
@@ -72,7 +71,7 @@ export default async function UnitEconomicsPage(props: PageProps<"/analytics/uni
         title="Unit Economics"
         description="What each step of the business costs and earns over a period. These are period ratios (costs in the window divided by units in the window), not cohort-attributed: a long sales cycle can put a cost and the revenue it produced in different windows."
       />
-      <AnalyticsToolbar aside={<SyntheticBadge synthetic={u.is_synthetic} />}>
+      <AnalyticsToolbar>
         <OptionLinks
           label="Window"
           options={PERIODS.map((d) => ({ value: d, label: `${d} days` }))}

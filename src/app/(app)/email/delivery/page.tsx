@@ -8,7 +8,6 @@ import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader, SectionHeading } from "@/components/common/page-header";
 import { StatCard, StatCardGrid } from "@/components/common/stat-card";
 import { StatusBadge, humanise, toneForStatus } from "@/components/common/status-badge";
-import { SyntheticBadge } from "@/components/common/synthetic-badge";
 import { BreakdownTable } from "@/components/commercial/breakdown-table";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -76,7 +75,6 @@ export default async function DeliveryPage() {
         <div>
           <div className="flex items-center gap-2">
             <span className="font-medium text-foreground">{r.label}</span>
-            <SyntheticBadge synthetic={r.is_synthetic} />
           </div>
           <StatusBadge tone={toneForStatus(r.status)} className="mt-1">
             {humanise(r.status)}
@@ -160,27 +158,28 @@ export default async function DeliveryPage() {
             </Link>
           </Button>
         }
-      />
-      <StatCardGrid>
-        <StatCard label="Emails sent" value={n(totals.sent)} icon={SendIcon} tone="brand" hint={`Across ${n(stats.by_identity.length)} sending identities`} href="/email/queue?status=sent" />
-        <StatCard label="Delivered" value={share(totals.delivered, totals.sent)} icon={MailCheckIcon} tone="info" hint={rate(totals.delivered, totals.sent)} />
-        <StatCard
-          label="Hard bounces"
-          value={share(totals.bounced, totals.sent)}
-          icon={MailXIcon}
-          tone={totals.bounced > 0 ? "warning" : "default"}
-          hint={rate(totals.bounced, totals.sent)}
-          href="/email/queue?status=bounced"
-        />
-        <StatCard
-          label="Complaints"
-          value={share(totals.complained, totals.sent)}
-          icon={MessageSquareWarningIcon}
-          tone={totals.complained > 0 ? "critical" : "default"}
-          hint={rate(totals.complained, totals.sent)}
-          href="/email/queue?status=complained"
-        />
-      </StatCardGrid>
+      >
+        <StatCardGrid>
+          <StatCard label="Emails sent" value={n(totals.sent)} icon={SendIcon} tone="brand" hint={`Across ${n(stats.by_identity.length)} sending identities`} href="/email/queue?status=sent" />
+          <StatCard label="Delivered" value={share(totals.delivered, totals.sent)} icon={MailCheckIcon} tone="info" hint={rate(totals.delivered, totals.sent)} />
+          <StatCard
+            label="Hard bounces"
+            value={share(totals.bounced, totals.sent)}
+            icon={MailXIcon}
+            tone={totals.bounced > 0 ? "warning" : "default"}
+            hint={rate(totals.bounced, totals.sent)}
+            href="/email/queue?status=bounced"
+          />
+          <StatCard
+            label="Complaints"
+            value={share(totals.complained, totals.sent)}
+            icon={MessageSquareWarningIcon}
+            tone={totals.complained > 0 ? "critical" : "default"}
+            hint={rate(totals.complained, totals.sent)}
+            href="/email/queue?status=complained"
+          />
+        </StatCardGrid>
+      </PageHeader>
 
       {totals.sent > 0 ? (
         <div className="grid gap-4 lg:grid-cols-2">

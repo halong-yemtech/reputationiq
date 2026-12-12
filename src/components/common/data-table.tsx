@@ -7,8 +7,6 @@ import {
   ChartColumnBigIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
-  ChevronsLeftIcon,
-  ChevronsRightIcon,
   Columns3Icon,
   DownloadIcon,
   ListFilterIcon,
@@ -16,6 +14,7 @@ import {
   XIcon,
 } from "lucide-react";
 import { useDeferredValue, useMemo, useState, type ReactNode } from "react";
+import { NameAvatar } from "@/components/common/name-avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -54,6 +53,11 @@ export interface DataColumn {
   hidden?: boolean;
   /** False for numbers that are not measures (ids, step numbers, HTTP status): no totals or statistics. */
   measure?: boolean;
+  /**
+   * Show an initials chip before the cell, named by the row's export or sort
+   * value, as on All Businesses. On by default for business and client columns.
+   */
+  avatar?: boolean;
 }
 
 export interface DataRow {
@@ -76,6 +80,8 @@ export interface DataFacet {
   /** Shown on the filter button when nothing is selected, e.g. "Any status". */
   allLabel: string;
   options: readonly { value: string; label: string }[];
+  /** The column whose heading carries this filter, as on All Businesses. Defaults to the column with the facet's key. */
+  column?: string;
 }
 
 const PAGE_SIZES = [10, 25, 50, 100];
@@ -185,6 +191,13 @@ export function DataTable({
     setSelected({});
     setPage(1);
   };
+  const columnKeys = new Set(columns.map((c) => c.key));
+  /** Facets drawn in a column heading; the rest stay in the toolbar. */
+  const headerFacet = new Map(
+    facets.filter((f) => columnKeys.has(f.column ?? f.key) && !hidden.has(f.column ?? f.key)).map((f) => [f.column ?? f.key, f] as const),
+  );
+  const toolbarFacets = facets.filter((f) => !headerFacet.has(f.column ?? f.key) || (selected[f.key]?.length ?? 0) > 0);
+  const withAvatar = (c: DataColumn) => c.avatar ?? AVATAR_KEYS.has(c.key);
   const hide = (c: DataColumn) => (c.hideBelow === "md" ? "hidden md:table-cell" : c.hideBelow === "lg" ? "hidden lg:table-cell" : "");
   const align = (c: DataColumn) => (c.align === "right" ? "text-right" : c.align === "center" ? "text-center" : "");
 
@@ -223,11 +236,14 @@ export function DataTable({
       {/* The inner table must not bleed again: it is already at the edges. */}
       {/* The toolbar lays out by the table's own width, so it also fits in narrow panels. */}
       <div className="@container [--card-px:0px] [--card-py:0px]">
-      <div className="flex flex-col gap-2 border-b p-3 @3xl:flex-row @3xl:items-center">
+      <div className="flex flex-col gap-2 border-b bg-surface-100 px-3 py-2 @3xl:flex-row @3xl:items-center">
         <div className="flex flex-1 flex-wrap items-center gap-2">
           {searchPlaceholder !== null ? (
-            <div className="relative w-full @md:w-64">
-              <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-foreground-lighter" aria-hidden />
+            <div className="relative w-full @md:w-72">
+              <SearchIcon
+                className={cn("pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2", query ? "text-brand" : "text-foreground-lighter")}
+                aria-hidden
+              />
               <Input
                 type="search"
                 value={query}
@@ -237,11 +253,11 @@ export function DataTable({
                 }}
                 placeholder={searchPlaceholder}
                 aria-label={searchPlaceholder}
-                className="h-8 pl-8"
+                className={cn("h-8 bg-card pl-8 text-[13px]", query && "border-brand/50 bg-brand/5")}
               />
             </div>
           ) : null}
-          {facets.map((f) => (
+          {toolbarFacets.map((f) => (
             <FacetFilter
               key={f.key}
               facet={f}
@@ -317,6 +333,17 @@ export function DataTable({
                     ) : (
                       c.header
                     )}
+                    {headerFacet.has(c.key) ? (
+                      <HeaderFacet
+                        facet={headerFacet.get(c.key)!}
+                        counts={facetCounts[headerFacet.get(c.key)!.key] ?? new Map()}
+                        selected={selected[headerFacet.get(c.key)!.key] ?? []}
+                        onChange={(values) => {
+                          setSelected((s) => ({ ...s, [headerFacet.get(c.key)!.key]: values }));
+                          setPage(1);
+                        }}
+                      />
+                    ) : null}
                   </TableHead>
                 );
               })}
@@ -327,7 +354,14 @@ export function DataTable({
               <TableRow key={r.id}>
                 {visibleColumns.map((c) => (
                   <TableCell key={c.key} className={cn(align(c), hide(c), c.className)}>
-                    {r.cells[c.key] ?? (c.srOnlyHeader ? null : "—")}
+                    {withAvatar(c) && avatarName(r, c.key) ? (
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <NameAvatar name={avatarName(r, c.key)!} />
+                        <div className="min-w-0">{r.cells[c.key] ?? "—"}</div>
+                      </div>
+                    ) : (
+                      (r.cells[c.key] ?? (c.srOnlyHeader ? null : "—"))
+                    )}
                   </TableCell>
                 ))}
               </TableRow>
@@ -354,47 +388,44 @@ export function DataTable({
       )}
 
       {filtered.length > PAGE_SIZES[0]! ? (
-        <div className="flex flex-col gap-2 border-t px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-2 text-[13px] text-foreground-lighter">
-            <span>Rows per page</span>
-            <Select
-              value={String(pageSize)}
-              onValueChange={(v) => {
-                setPageSize(Number(v));
-                setPage(1);
-              }}
-            >
-              <SelectTrigger size="sm" className="w-18" aria-label="Rows per page">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {PAGE_SIZES.map((n) => (
-                  <SelectItem key={n} value={String(n)}>
-                    {n}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+        <div className="flex flex-col gap-2 border-t bg-surface-75 px-4 py-2 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-foreground-lighter">
+            <p aria-live="polite">
+              <span className="font-medium text-foreground tabular-nums">{((current - 1) * pageSize + 1).toLocaleString("en-AU")}</span>–
+              <span className="font-medium text-foreground tabular-nums">{Math.min(current * pageSize, filtered.length).toLocaleString("en-AU")}</span> of{" "}
+              <span className="font-medium text-foreground tabular-nums">{filtered.length.toLocaleString("en-AU")}</span> {noun}
+            </p>
+            <label className="flex items-center gap-2">
+              Rows per page
+              <Select
+                value={String(pageSize)}
+                onValueChange={(v) => {
+                  setPageSize(Number(v));
+                  setPage(1);
+                }}
+              >
+                <SelectTrigger size="sm" className="h-7 w-[4.5rem] text-[13px]" aria-label="Rows per page">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {PAGE_SIZES.map((n) => (
+                    <SelectItem key={n} value={String(n)}>
+                      {n}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </label>
           </div>
-          <div className="flex items-center gap-1.5">
-            <span className="mr-2 text-[13px] text-foreground-lighter tabular-nums">
-              {((current - 1) * pageSize + 1).toLocaleString("en-AU")}–{Math.min(current * pageSize, filtered.length).toLocaleString("en-AU")} of{" "}
-              {filtered.length.toLocaleString("en-AU")}
-            </span>
-            <Button variant="outline" size="icon-sm" disabled={current <= 1} onClick={() => setPage(1)} aria-label="First page">
-              <ChevronsLeftIcon />
-            </Button>
-            <Button variant="outline" size="icon-sm" disabled={current <= 1} onClick={() => setPage(current - 1)} aria-label="Previous page">
-              <ChevronLeftIcon />
-            </Button>
+          <nav aria-label="Pages" className="flex items-center gap-1">
+            <button type="button" className={cn(CIRCLE, "border bg-card text-foreground-light hover:bg-surface-200 disabled:pointer-events-none disabled:opacity-40")} disabled={current <= 1} onClick={() => setPage(current - 1)} aria-label="Previous page">
+              <ChevronLeftIcon className="size-4" aria-hidden />
+            </button>
             <PageNumbers current={current} pages={pages} onSelect={setPage} />
-            <Button variant="outline" size="icon-sm" disabled={current >= pages} onClick={() => setPage(current + 1)} aria-label="Next page">
-              <ChevronRightIcon />
-            </Button>
-            <Button variant="outline" size="icon-sm" disabled={current >= pages} onClick={() => setPage(pages)} aria-label="Last page">
-              <ChevronsRightIcon />
-            </Button>
-          </div>
+            <button type="button" className={cn(CIRCLE, "border bg-card text-foreground-light hover:bg-surface-200 disabled:pointer-events-none disabled:opacity-40")} disabled={current >= pages} onClick={() => setPage(current + 1)} aria-label="Next page">
+              <ChevronRightIcon className="size-4" aria-hidden />
+            </button>
+          </nav>
         </div>
       ) : null}
       </div>
@@ -450,7 +481,7 @@ function FacetFilter({
           variant="outline"
           size="sm"
           aria-label={`${facet.label}: ${selected.length === 0 ? facet.allLabel : `${selected.length} selected`}`}
-          className={cn("max-w-56", selected.length > 0 && "border-brand/50 bg-brand/5")}
+          className={cn("max-w-56 bg-card text-[13px]", selected.length > 0 && "border-brand/50 bg-brand/5 text-brand")}
         >
           <ListFilterIcon />
           <span className="truncate">{label}</span>
@@ -461,34 +492,7 @@ function FacetFilter({
           ) : null}
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="max-h-80 w-64 overflow-y-auto">
-        <DropdownMenuLabel className="text-xs text-foreground-lighter">{facet.label}</DropdownMenuLabel>
-        <DropdownMenuSeparator />
-        {facet.options.map((o) => {
-          const n = counts.get(o.value) ?? 0;
-          const checked = selected.includes(o.value);
-          return (
-            <DropdownMenuCheckboxItem
-              key={o.value}
-              checked={checked}
-              disabled={n === 0 && !checked}
-              onSelect={(e) => e.preventDefault()}
-              onCheckedChange={(on) => onChange(on ? [...selected, o.value] : selected.filter((v) => v !== o.value))}
-            >
-              <span className="truncate">{o.label}</span>
-              <span className="ml-auto pl-3 text-xs text-foreground-lighter tabular-nums">{n.toLocaleString("en-AU")}</span>
-            </DropdownMenuCheckboxItem>
-          );
-        })}
-        {selected.length > 0 ? (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={() => onChange([])}>
-              <XIcon /> Clear
-            </DropdownMenuItem>
-          </>
-        ) : null}
-      </DropdownMenuContent>
+      <FacetMenu facet={facet} counts={counts} selected={selected} onChange={onChange} />
     </DropdownMenu>
   );
 }
@@ -744,23 +748,112 @@ function PageNumbers({ current, pages, onSelect }: { current: number; pages: num
     <span className="hidden items-center gap-1 sm:flex">
       {items.map((p, i) =>
         p === "gap" ? (
-          <span key={`gap-${i}`} className="px-1 text-foreground-lighter">
+          <span key={`gap-${i}`} aria-hidden className="inline-flex size-8 items-center justify-center text-foreground-lighter">
             …
           </span>
         ) : (
-          <Button
+          <button
             key={p}
-            variant={p === current ? "secondary" : "ghost"}
-            size="icon-sm"
-            className="tabular-nums"
+            type="button"
+            className={cn(
+              CIRCLE,
+              p === current ? "bg-brand-button text-brand-button-foreground shadow-card" : "text-foreground-light hover:bg-surface-200 hover:text-foreground",
+            )}
             onClick={() => onSelect(p)}
             aria-current={p === current ? "page" : undefined}
             aria-label={`Page ${p}`}
           >
-            {p}
-          </Button>
+            {p.toLocaleString("en-AU")}
+          </button>
         ),
       )}
     </span>
+  );
+}
+
+const CIRCLE =
+  "inline-flex size-8 shrink-0 items-center justify-center rounded-full text-[13px] font-medium tabular-nums transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/50";
+
+/** Columns that name a business or person get an initials chip unless they opt out. */
+const AVATAR_KEYS = new Set(["business", "client", "customer"]);
+
+function avatarName(r: DataRow, key: string): string | null {
+  const v = r.export?.[key] ?? r.sort?.[key];
+  return typeof v === "string" && v.trim() ? v : null;
+}
+
+/** A facet as a filter icon in its column's heading, as on All Businesses. */
+function HeaderFacet({
+  facet,
+  counts,
+  selected,
+  onChange,
+}: {
+  facet: DataFacet;
+  counts: Map<string, number>;
+  selected: string[];
+  onChange: (values: string[]) => void;
+}) {
+  const active = selected.length > 0;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          aria-label={`Filter by ${facet.label.toLowerCase()}${active ? `: ${selected.length} selected` : ""}`}
+          className={cn(
+            "relative ml-1 inline-flex size-6 items-center justify-center rounded-md align-middle transition-colors outline-none hover:bg-surface-200 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 data-[state=open]:bg-surface-200",
+            active ? "text-brand" : "text-foreground-lighter",
+          )}
+        >
+          <ListFilterIcon className="size-3.5" aria-hidden />
+          {active ? <span aria-hidden className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-brand" /> : null}
+        </button>
+      </DropdownMenuTrigger>
+      <FacetMenu facet={facet} counts={counts} selected={selected} onChange={onChange} />
+    </DropdownMenu>
+  );
+}
+
+function FacetMenu({
+  facet,
+  counts,
+  selected,
+  onChange,
+}: {
+  facet: DataFacet;
+  counts: Map<string, number>;
+  selected: string[];
+  onChange: (values: string[]) => void;
+}) {
+  return (
+    <DropdownMenuContent align="start" className="max-h-80 w-64 overflow-y-auto tracking-normal normal-case">
+      <DropdownMenuLabel className="text-xs text-foreground-lighter">{facet.label}</DropdownMenuLabel>
+      <DropdownMenuSeparator />
+      {facet.options.map((o) => {
+        const n = counts.get(o.value) ?? 0;
+        const checked = selected.includes(o.value);
+        return (
+          <DropdownMenuCheckboxItem
+            key={o.value}
+            checked={checked}
+            disabled={n === 0 && !checked}
+            onSelect={(e) => e.preventDefault()}
+            onCheckedChange={(on) => onChange(on ? [...selected, o.value] : selected.filter((v) => v !== o.value))}
+          >
+            <span className="truncate">{o.label}</span>
+            <span className="ml-auto pl-3 text-xs text-foreground-lighter tabular-nums">{n.toLocaleString("en-AU")}</span>
+          </DropdownMenuCheckboxItem>
+        );
+      })}
+      {selected.length > 0 ? (
+        <>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={() => onChange([])}>
+            <XIcon /> Clear
+          </DropdownMenuItem>
+        </>
+      ) : null}
+    </DropdownMenuContent>
   );
 }

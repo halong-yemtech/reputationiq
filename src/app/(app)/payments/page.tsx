@@ -18,7 +18,6 @@ import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader, SectionHeading } from "@/components/common/page-header";
 import { StatCard, StatCardGrid } from "@/components/common/stat-card";
 import { StatusBadge, humanise, toneForStatus } from "@/components/common/status-badge";
-import { SyntheticBadge } from "@/components/common/synthetic-badge";
 import { formatIsoDate } from "@/components/finance/format";
 import { ManualPaymentForm, StatementImportForm } from "@/components/finance/payments";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -73,7 +72,6 @@ export default async function PaymentsPage() {
       date: (
         <span className="inline-flex flex-wrap items-center gap-2 text-xs tabular-nums">
           {formatIsoDate(t.transaction_date)}
-          <SyntheticBadge synthetic={t.is_synthetic} />
         </span>
       ),
       description: (
@@ -131,7 +129,27 @@ export default async function PaymentsPage() {
             </Link>
           </Button>
         }
-      />
+      >
+        <StatCardGrid>
+          <StatCard
+            label="Transactions"
+            value={n(transactions.length)}
+            icon={LandmarkIcon}
+            tone="brand"
+            hint={transactions.length >= 300 ? "Showing the latest 300" : "Imported or recorded"}
+          />
+          <StatCard label="Received" value={formatAudCents(received)} icon={BanknoteIcon} tone="info" hint={`${n(credits.length)} credit${credits.length === 1 ? "" : "s"} in these lines`} />
+          <StatCard label="Allocated to invoices" value={formatAudCents(allocated)} icon={HandCoinsIcon} hint="Refunds reduce this" />
+          <StatCard
+            label="Needs a decision"
+            value={n(needsDecision)}
+            icon={ArrowLeftRightIcon}
+            tone={needsDecision > 0 ? "warning" : "default"}
+            hint="Unmatched or exceptions"
+            href="/reconciliation"
+          />
+        </StatCardGrid>
+      </PageHeader>
       {needsDecision > 0 ? (
         <Alert>
           <TriangleAlertIcon />
@@ -144,25 +162,6 @@ export default async function PaymentsPage() {
         </Alert>
       ) : null}
 
-      <StatCardGrid>
-        <StatCard
-          label="Transactions"
-          value={n(transactions.length)}
-          icon={LandmarkIcon}
-          tone="brand"
-          hint={transactions.length >= 300 ? "Showing the latest 300" : "Imported or recorded"}
-        />
-        <StatCard label="Received" value={formatAudCents(received)} icon={BanknoteIcon} tone="info" hint={`${n(credits.length)} credit${credits.length === 1 ? "" : "s"} in these lines`} />
-        <StatCard label="Allocated to invoices" value={formatAudCents(allocated)} icon={HandCoinsIcon} hint="Refunds reduce this" />
-        <StatCard
-          label="Needs a decision"
-          value={n(needsDecision)}
-          icon={ArrowLeftRightIcon}
-          tone={needsDecision > 0 ? "warning" : "default"}
-          hint="Unmatched or exceptions"
-          href="/reconciliation"
-        />
-      </StatCardGrid>
 
       {canImport || canConfirm ? (
         <div className="grid gap-4 lg:grid-cols-2">

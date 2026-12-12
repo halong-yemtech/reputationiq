@@ -8,7 +8,6 @@ import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader } from "@/components/common/page-header";
 import { StatCard, StatCardGrid } from "@/components/common/stat-card";
 import { StatusBadge, humanise, toneForStatus } from "@/components/common/status-badge";
-import { SyntheticBadge } from "@/components/common/synthetic-badge";
 import { Button } from "@/components/ui/button";
 import { formatAud } from "@/lib/commercial/pricing";
 import { fetchCaseOutcomes } from "@/lib/data/queries";
@@ -54,7 +53,6 @@ export default async function OutcomesPage() {
           <Link href={`/cases/${o.case_id}`} className="font-medium text-brand-link tabular-nums hover:underline">
             {o.case_number ? `C-${o.case_number}` : "Case"}
           </Link>
-          <SyntheticBadge synthetic={o.is_synthetic} />
         </span>
       ),
       business: (
@@ -108,25 +106,26 @@ export default async function OutcomesPage() {
             </Button>
           ) : null
         }
-      />
-      <StatCardGrid>
-        <StatCard
-          label="Verified removals"
-          value={n(rows.length)}
-          icon={TrophyIcon}
-          tone="brand"
-          hint={rows.length >= 200 ? "Showing the latest 200" : `${n(invoiced.length)} already invoiced`}
-        />
-        <StatCard label="Chargeable, not yet invoiced" value={n(chargeable.length)} icon={HourglassIcon} tone={chargeable.length > 0 ? "warning" : "default"} hint="Drafted onto the next invoice" />
-        <StatCard label="Value incl. GST" value={formatAud(total)} icon={CircleDollarSignIcon} tone="info" hint={`${formatAud(invoicedTotal)} already invoiced`} />
-        <StatCard
-          label="Reappeared after removal"
-          value={n(reappeared)}
-          icon={RotateCcwIcon}
-          tone={reappeared > 0 ? "critical" : "default"}
-          hint="Apply the agreement terms before billing"
-        />
-      </StatCardGrid>
+      >
+        <StatCardGrid>
+          <StatCard
+            label="Verified removals"
+            value={n(rows.length)}
+            icon={TrophyIcon}
+            tone="brand"
+            hint={rows.length >= 200 ? "Showing the latest 200" : `${n(invoiced.length)} already invoiced`}
+          />
+          <StatCard label="Chargeable, not yet invoiced" value={n(chargeable.length)} icon={HourglassIcon} tone={chargeable.length > 0 ? "warning" : "default"} hint="Drafted onto the next invoice" />
+          <StatCard label="Value incl. GST" value={formatAud(total)} icon={CircleDollarSignIcon} tone="info" hint={`${formatAud(invoicedTotal)} already invoiced`} />
+          <StatCard
+            label="Reappeared after removal"
+            value={n(reappeared)}
+            icon={RotateCcwIcon}
+            tone={reappeared > 0 ? "critical" : "default"}
+            hint="Apply the agreement terms before billing"
+          />
+        </StatCardGrid>
+      </PageHeader>
       <DataTable
         noun="outcomes"
         searchPlaceholder="Case number or business"

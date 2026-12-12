@@ -5,7 +5,6 @@ import { DataTable, type DataRow } from "@/components/common/data-table";
 import { DateTime } from "@/components/common/date-time";
 import { EmptyState } from "@/components/common/empty-state";
 import { StatusBadge, humanise, toneForStatus } from "@/components/common/status-badge";
-import { SyntheticBadge } from "@/components/common/synthetic-badge";
 import type { RunRow } from "@/lib/data/queries";
 import { formatAudMicros } from "@/lib/money";
 import { MiniMeter } from "./mini-meter";
@@ -87,7 +86,6 @@ export function RunsTable({
               <Link href={`/discovery/runs/${run.id}`} className="font-medium text-brand-link tabular-nums hover:underline">
                 #{run.run_number}
               </Link>
-              <SyntheticBadge synthetic={run.is_synthetic} />
             </div>
             {campaign !== null ? (
               <Link href={`/discovery/${run.campaign_id}`} className="block max-w-48 truncate text-xs text-foreground-light hover:underline">

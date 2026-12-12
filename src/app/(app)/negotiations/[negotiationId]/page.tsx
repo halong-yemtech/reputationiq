@@ -23,7 +23,6 @@ import { BackLink, DetailLayout, SectionCard } from "@/components/common/detail"
 import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader, SectionHeading } from "@/components/common/page-header";
 import { StatusBadge, humanise, toneForStatus } from "@/components/common/status-badge";
-import { SyntheticBadge } from "@/components/common/synthetic-badge";
 import {
   CreateAgreementForm,
   DecisionActions,
@@ -134,7 +133,6 @@ export default async function NegotiationPage(props: PageProps<"/negotiations/[n
           meta={
             <>
               <StatusBadge tone={toneForStatus(n.status)}>{humanise(n.status)}</StatusBadge>
-              <SyntheticBadge synthetic={n.is_synthetic} />
               {d.conversation ? (
                 <span className="inline-flex items-center gap-1.5 font-mono text-xs text-foreground-lighter">
                   <MailIcon className="size-3" aria-hidden />

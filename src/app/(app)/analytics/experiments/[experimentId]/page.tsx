@@ -30,7 +30,6 @@ import { LiveRefresh } from "@/components/common/live-refresh";
 import { PageHeader } from "@/components/common/page-header";
 import { StatCard, StatCardGrid } from "@/components/common/stat-card";
 import { humanise, StatusBadge, toneForStatus } from "@/components/common/status-badge";
-import { SyntheticBadge } from "@/components/common/synthetic-badge";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { EXPERIMENT_METRIC_LABELS, pct, rateText, rateWithInterval } from "@/lib/analytics/labels";
@@ -106,7 +105,6 @@ export default async function ExperimentPage(props: PageProps<"/analytics/experi
         meta={
           <>
             <StatusBadge tone={toneForStatus(e.status)}>{humanise(e.status)}</StatusBadge>
-            <SyntheticBadge synthetic={e.is_synthetic} />
             {e.started_at ? (
               <span className="text-xs text-foreground-lighter">
                 Started <DateTime value={e.started_at} />
@@ -125,40 +123,41 @@ export default async function ExperimentPage(props: PageProps<"/analytics/experi
             <ExperimentActions experimentId={e.id} status={e.status} canComplete={sampleReached && durationReached} />
           ) : null
         }
-      />
+      >
+        <StatCardGrid>
+          <StatCard
+            label="Duration"
+            value={e.started_at ? `Day ${n(elapsedDays)}` : "Not started"}
+            icon={CalendarClockIcon}
+            tone={e.started_at && durationReached ? "brand" : "default"}
+            hint={`Minimum ${e.min_duration_days} days${e.started_at ? (durationReached ? ": reached" : ": not reached yet") : ""}`}
+          />
+          <StatCard
+            label="Sample collected"
+            value={`${lowestShare}%`}
+            icon={UsersIcon}
+            tone={sampleReached ? "brand" : "default"}
+            hint={`Smallest arm · ${n(totalAssigned)} assigned of ${n(e.sample_size_per_arm * r.arms.length)} planned`}
+          />
+          <StatCard label="Exposed" value={n(totalExposed)} icon={SendIcon} hint="Prospects whose first email was sent" />
+          <StatCard
+            label="Result"
+            value={srmBroken ? "Untrusted" : judged ? "Ready" : endedEarly ? "Inconclusive" : "Withheld"}
+            icon={srmBroken ? TriangleAlertIcon : judged ? ScaleIcon : LockIcon}
+            tone={srmBroken ? "critical" : judged ? "info" : "default"}
+            hint={
+              srmBroken
+                ? "Sample ratio mismatch"
+                : judged
+                  ? "Planned sample and duration reached"
+                  : endedEarly
+                    ? "Ended before its planned sample"
+                    : "Until the planned sample and duration are reached"
+            }
+          />
+        </StatCardGrid>
+      </PageHeader>
 
-      <StatCardGrid>
-        <StatCard
-          label="Duration"
-          value={e.started_at ? `Day ${n(elapsedDays)}` : "Not started"}
-          icon={CalendarClockIcon}
-          tone={e.started_at && durationReached ? "brand" : "default"}
-          hint={`Minimum ${e.min_duration_days} days${e.started_at ? (durationReached ? ": reached" : ": not reached yet") : ""}`}
-        />
-        <StatCard
-          label="Sample collected"
-          value={`${lowestShare}%`}
-          icon={UsersIcon}
-          tone={sampleReached ? "brand" : "default"}
-          hint={`Smallest arm · ${n(totalAssigned)} assigned of ${n(e.sample_size_per_arm * r.arms.length)} planned`}
-        />
-        <StatCard label="Exposed" value={n(totalExposed)} icon={SendIcon} hint="Prospects whose first email was sent" />
-        <StatCard
-          label="Result"
-          value={srmBroken ? "Untrusted" : judged ? "Ready" : endedEarly ? "Inconclusive" : "Withheld"}
-          icon={srmBroken ? TriangleAlertIcon : judged ? ScaleIcon : LockIcon}
-          tone={srmBroken ? "critical" : judged ? "info" : "default"}
-          hint={
-            srmBroken
-              ? "Sample ratio mismatch"
-              : judged
-                ? "Planned sample and duration reached"
-                : endedEarly
-                  ? "Ended before its planned sample"
-                  : "Until the planned sample and duration are reached"
-          }
-        />
-      </StatCardGrid>
 
       <SectionCard title="Registration" icon={ClipboardListIcon} description="Fixed before the start and locked while it runs.">
         <DetailGrid>

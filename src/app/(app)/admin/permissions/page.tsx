@@ -74,19 +74,20 @@ export default async function PermissionsPage() {
       <PageHeader
         title="Permissions"
         description="What each role can do, read from the database that enforces it. Roles are defined in migrations, so changes are reviewed like code."
-      />
+      >
+        <StatCardGrid>
+          <StatCard label="Roles" value={n(matrix.roles.length)} icon={UsersIcon} tone="brand" />
+          <StatCard label="Permissions" value={n(matrix.permissions.length)} icon={KeyRoundIcon} hint={`${n(categories.length)} categories`} />
+          <StatCard
+            label="Sensitive permissions"
+            value={n(sensitive)}
+            icon={ShieldAlertIcon}
+            tone={sensitive > 0 ? "warning" : "default"}
+          />
+          <StatCard label="Grants" value={n(granted.size)} icon={ShieldCheckIcon} hint="Role and permission pairs" />
+        </StatCardGrid>
+      </PageHeader>
 
-      <StatCardGrid>
-        <StatCard label="Roles" value={n(matrix.roles.length)} icon={UsersIcon} tone="brand" />
-        <StatCard label="Permissions" value={n(matrix.permissions.length)} icon={KeyRoundIcon} hint={`${n(categories.length)} categories`} />
-        <StatCard
-          label="Sensitive permissions"
-          value={n(sensitive)}
-          icon={ShieldAlertIcon}
-          tone={sensitive > 0 ? "warning" : "default"}
-        />
-        <StatCard label="Grants" value={n(granted.size)} icon={ShieldCheckIcon} hint="Role and permission pairs" />
-      </StatCardGrid>
 
       <SectionCard title="Roles" icon={LayersIcon} description="Highest rank first, with how many permissions each role holds.">
         {matrix.roles.length === 0 ? (

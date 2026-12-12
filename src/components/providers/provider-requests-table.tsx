@@ -4,7 +4,6 @@ import { DataTable, type DataRow } from "@/components/common/data-table";
 import { DateTime } from "@/components/common/date-time";
 import { EmptyState } from "@/components/common/empty-state";
 import { StatusBadge, humanise, toneForStatus } from "@/components/common/status-badge";
-import { SyntheticBadge } from "@/components/common/synthetic-badge";
 import type { ProviderRequestRow } from "@/lib/data/queries";
 import { formatAudMicros } from "@/lib/money";
 
@@ -60,7 +59,6 @@ export function ProviderRequestsTable({
       provider: (
         <div className="flex items-center gap-2">
           <span className="font-mono text-xs">{r.provider_key}</span>
-          <SyntheticBadge synthetic={r.is_synthetic} />
         </div>
       ),
       capability: (

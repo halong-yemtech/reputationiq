@@ -18,7 +18,6 @@ import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader, SectionHeading } from "@/components/common/page-header";
 import { StatCard, StatCardGrid } from "@/components/common/stat-card";
 import { StatusBadge, humanise, toneForStatus } from "@/components/common/status-badge";
-import { SyntheticBadge } from "@/components/common/synthetic-badge";
 import { AllowedHosts } from "@/components/providers/allowed-hosts";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -93,7 +92,6 @@ export default async function IntegrationsPage() {
                 <Link href={`/admin/integrations/${p.id}`} className="font-medium text-brand-link hover:underline">
                   {p.name}
                 </Link>
-                <SyntheticBadge synthetic={p.is_synthetic || p.kind === "mock"} />
               </div>
               <div className="font-mono text-xs text-foreground-lighter">{p.key}</div>
             </div>
@@ -150,7 +148,32 @@ export default async function IntegrationsPage() {
             </Link>
           </Button>
         }
-      />
+      >
+        <StatCardGrid>
+          <StatCard label="Providers" value={n(providers.length)} icon={BlocksIcon} hint={`${n(retired)} retired, kept for history`} />
+          <StatCard
+            label="Approved"
+            value={n(approved)}
+            icon={BadgeCheckIcon}
+            tone={approved > 0 ? "brand" : "default"}
+            hint={`${n(drafts)} draft · ${n(suspended)} suspended`}
+          />
+          <StatCard
+            label="Missing credentials"
+            value={n(missingCredentials)}
+            icon={KeyRoundIcon}
+            tone={missingCredentials > 0 ? "warning" : "default"}
+            hint="HTTP providers without a stored credential"
+          />
+          <StatCard
+            label="Approved destinations"
+            value={n(hosts.length)}
+            icon={GlobeLockIcon}
+            tone={hosts.length === 0 ? "warning" : "default"}
+            hint="Hosts providers may call"
+          />
+        </StatCardGrid>
+      </PageHeader>
       {execution.mode !== "live" ? (
         <Alert>
           <FlaskConicalIcon className="text-info" />
@@ -163,30 +186,6 @@ export default async function IntegrationsPage() {
         </Alert>
       ) : null}
 
-      <StatCardGrid>
-        <StatCard label="Providers" value={n(providers.length)} icon={BlocksIcon} hint={`${n(retired)} retired, kept for history`} />
-        <StatCard
-          label="Approved"
-          value={n(approved)}
-          icon={BadgeCheckIcon}
-          tone={approved > 0 ? "brand" : "default"}
-          hint={`${n(drafts)} draft · ${n(suspended)} suspended`}
-        />
-        <StatCard
-          label="Missing credentials"
-          value={n(missingCredentials)}
-          icon={KeyRoundIcon}
-          tone={missingCredentials > 0 ? "warning" : "default"}
-          hint="HTTP providers without a stored credential"
-        />
-        <StatCard
-          label="Approved destinations"
-          value={n(hosts.length)}
-          icon={GlobeLockIcon}
-          tone={hosts.length === 0 ? "warning" : "default"}
-          hint="Hosts providers may call"
-        />
-      </StatCardGrid>
 
       <section className="space-y-3">
         <SectionHeading title="Providers" description="Lower priority numbers are preferred. Retired providers are kept for their history." />

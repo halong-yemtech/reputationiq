@@ -46,7 +46,6 @@ import { BackLink, DetailGrid, DetailItem, DetailLayout, SectionCard, Timeline }
 import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader, SectionHeading } from "@/components/common/page-header";
 import { StatusBadge, humanise, toneForStatus } from "@/components/common/status-badge";
-import { SyntheticBadge } from "@/components/common/synthetic-badge";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { formatAud } from "@/lib/commercial/pricing";
 import { fetchProfileNames, fetchReviewCase, QueryError, type CaseDetail } from "@/lib/data/queries";
@@ -221,7 +220,6 @@ export default async function CasePage(props: PageProps<"/cases/[caseId]">) {
             <StatusBadge tone={toneForStatus(c.status)}>{humanise(c.status)}</StatusBadge>
             {c.appeal_status !== "none" ? <StatusBadge tone="info">Appeal {humanise(c.appeal_status).toLowerCase()}</StatusBadge> : null}
             {pendingEvidence > 0 ? <StatusBadge tone="warning">{pendingEvidence} evidence to verify</StatusBadge> : null}
-            <SyntheticBadge synthetic={c.is_synthetic} />
           </>
         }
         actions={

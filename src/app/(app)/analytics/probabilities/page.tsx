@@ -11,7 +11,6 @@ import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader, SectionHeading } from "@/components/common/page-header";
 import { StatCard, StatCardGrid } from "@/components/common/stat-card";
 import { StatusBadge } from "@/components/common/status-badge";
-import { SyntheticBadge } from "@/components/common/synthetic-badge";
 import { RefreshEstimatesButton } from "@/components/opportunities/refresh-estimates-button";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -53,7 +52,6 @@ export default async function ProbabilityModelsPage() {
   const orgRows = new Map(estimates.filter((e) => e.segment_type === "organisation").map((e) => [e.stage, e]));
   const segments = estimates.filter((e) => e.segment_type !== "organisation" && e.successes + e.failures > 0);
   const computedAt = estimates.reduce<string | null>((max, e) => (!max || e.computed_at > max ? e.computed_at : max), null);
-  const synthetic = estimates.some((e) => e.is_synthetic);
 
   const stageRows = PROBABILITY_STAGES.flatMap((s) => {
     const e = orgRows.get(s.key);
@@ -133,7 +131,6 @@ export default async function ProbabilityModelsPage() {
                 Computed <DateTime value={computedAt} />
               </span>
             ) : null}
-            <SyntheticBadge synthetic={synthetic} />
           </>
         }
         actions={
@@ -146,38 +143,39 @@ export default async function ProbabilityModelsPage() {
             <RefreshEstimatesButton organisationId={org.organisation_id} />
           </>
         }
-      />
+      >
+        <StatCardGrid>
+          <StatCard
+            label="Active model"
+            value={active ? `v${active.version}` : "None"}
+            icon={BrainCircuitIcon}
+            tone={active ? "brand" : "warning"}
+            hint={active ? active.name : "Activate a model to compute estimates"}
+            href="/opportunities/scoring"
+          />
+          <StatCard
+            label="Stages observed"
+            value={`${n(observed)} of ${n(stageRows.length || PROBABILITY_STAGES.length)}`}
+            icon={EyeIcon}
+            tone="info"
+            hint="Others use only their configured prior"
+          />
+          <StatCard
+            label="Low-evidence stage estimates"
+            value={n(lowCount)}
+            icon={TriangleAlertIcon}
+            tone={lowCount > 0 ? "warning" : "default"}
+            hint="Few outcomes or a wide interval"
+          />
+          <StatCard
+            label="Segments with outcomes"
+            value={n(segments.length)}
+            icon={LayersIcon}
+            hint="Industry and state estimates, shrunk towards the overall rate"
+          />
+        </StatCardGrid>
+      </PageHeader>
 
-      <StatCardGrid>
-        <StatCard
-          label="Active model"
-          value={active ? `v${active.version}` : "None"}
-          icon={BrainCircuitIcon}
-          tone={active ? "brand" : "warning"}
-          hint={active ? active.name : "Activate a model to compute estimates"}
-          href="/opportunities/scoring"
-        />
-        <StatCard
-          label="Stages observed"
-          value={`${n(observed)} of ${n(stageRows.length || PROBABILITY_STAGES.length)}`}
-          icon={EyeIcon}
-          tone="info"
-          hint="Others use only their configured prior"
-        />
-        <StatCard
-          label="Low-evidence stage estimates"
-          value={n(lowCount)}
-          icon={TriangleAlertIcon}
-          tone={lowCount > 0 ? "warning" : "default"}
-          hint="Few outcomes or a wide interval"
-        />
-        <StatCard
-          label="Segments with outcomes"
-          value={n(segments.length)}
-          icon={LayersIcon}
-          hint="Industry and state estimates, shrunk towards the overall rate"
-        />
-      </StatCardGrid>
 
       {estimates.length === 0 ? (
         <SectionCard title="Stage estimates" icon={SigmaIcon}>

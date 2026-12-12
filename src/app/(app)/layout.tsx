@@ -52,8 +52,11 @@ export default async function AppLayout({ children, drawer }: LayoutProps<"/">) 
             />
           </div>
         </header>
-        <main id="main" className="scrollbar-thin min-w-0 flex-1 overflow-y-auto">
-          <div className="mx-auto w-full max-w-[1600px] space-y-6 px-4 py-6 md:px-8 md:py-7">{children}</div>
+        {/* A page marked data-page-fill fits the window on large screens (page-fit) and scrolls inside itself (e.g. its table). */}
+        <main id="main" className="scrollbar-thin min-w-0 flex-1 overflow-y-auto page-fit:has-[[data-page-fill]]:overflow-hidden">
+          <div className="mx-auto w-full max-w-[1600px] space-y-4 px-4 py-4 md:px-5 page-fit:has-[[data-page-fill]]:h-full page-fit:has-[[data-page-fill]]:py-3">
+            {children}
+          </div>
         </main>
       </div>
       {/* Record pages reached by a link open here, over the current page (RouteDrawer). */}

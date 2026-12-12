@@ -16,7 +16,6 @@ import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader } from "@/components/common/page-header";
 import { StatCard, StatCardGrid } from "@/components/common/stat-card";
 import { StatusBadge, humanise, toneForStatus } from "@/components/common/status-badge";
-import { SyntheticBadge } from "@/components/common/synthetic-badge";
 import { ViewTabs } from "@/components/common/view-tabs";
 import { Button } from "@/components/ui/button";
 import { formatAud } from "@/lib/commercial/pricing";
@@ -124,7 +123,6 @@ export default async function CasesPage(props: PageProps<"/cases">) {
           <Link href={`/cases/${c.id}`} className="font-medium text-brand-link tabular-nums hover:underline">
             C-{c.case_number}
           </Link>
-          <SyntheticBadge synthetic={c.is_synthetic} />
         </span>
       ),
       business: (
@@ -195,17 +193,18 @@ export default async function CasesPage(props: PageProps<"/cases">) {
             </Link>
           </Button>
         }
-      />
+      >
+        <StatCardGrid>
+          {stats.map((s) => (
+            <StatCard key={s.label} label={s.label} value={s.value} icon={s.icon} tone={s.tone} hint={s.hint} />
+          ))}
+        </StatCardGrid>
+      </PageHeader>
       <ViewTabs
         label="Case views"
         value={view}
         tabs={CASE_VIEWS.map((v) => ({ value: v, label: VIEW_COPY[v].label, href: v === "open" ? "/cases" : `/cases?view=${v}` }))}
       />
-      <StatCardGrid>
-        {stats.map((s) => (
-          <StatCard key={s.label} label={s.label} value={s.value} icon={s.icon} tone={s.tone} hint={s.hint} />
-        ))}
-      </StatCardGrid>
       <DataTable
         noun="cases"
         searchPlaceholder="Case number, business or policy"

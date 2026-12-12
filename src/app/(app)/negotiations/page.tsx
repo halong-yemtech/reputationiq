@@ -17,7 +17,6 @@ import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader } from "@/components/common/page-header";
 import { StatCard, StatCardGrid } from "@/components/common/stat-card";
 import { StatusBadge, humanise, toneForStatus } from "@/components/common/status-badge";
-import { SyntheticBadge } from "@/components/common/synthetic-badge";
 import { ViewTabs } from "@/components/common/view-tabs";
 import { Button } from "@/components/ui/button";
 import { formatAud } from "@/lib/commercial/pricing";
@@ -71,7 +70,6 @@ export default async function NegotiationsPage(props: PageProps<"/negotiations">
             <Link href={`/negotiations/${r.id}`} className="font-medium text-foreground hover:text-brand-link hover:underline">
               {r.business.display_name}
             </Link>
-            <SyntheticBadge synthetic={r.is_synthetic} />
           </div>
           <div className="text-xs text-foreground-lighter">{[r.business.suburb, r.business.state].filter(Boolean).join(" ") || "—"}</div>
         </div>
@@ -114,7 +112,40 @@ export default async function NegotiationsPage(props: PageProps<"/negotiations">
             </Link>
           </Button>
         }
-      />
+      >
+        <StatCardGrid>
+          <StatCard
+            label={`${VIEWS[view].label} negotiations`}
+            value={n(rows.length)}
+            icon={HandshakeIcon}
+            tone="brand"
+            hint={rows.length >= 200 ? "Showing the latest 200" : "In this view"}
+          />
+          <StatCard
+            label="AI drafts waiting"
+            value={n(drafts)}
+            icon={BotIcon}
+            tone={drafts > 0 ? "warning" : "default"}
+            hint="Need a person to approve"
+            href="/negotiations/decisions"
+          />
+          <StatCard
+            label="Escalated"
+            value={n(escalated)}
+            icon={TriangleAlertIcon}
+            tone={escalated > 0 ? "warning" : "default"}
+            hint="Waiting for a person"
+            href={view === "escalated" ? undefined : "/negotiations?view=escalated"}
+          />
+          <StatCard
+            label="Latest quotes"
+            value={formatAud(quotedValue)}
+            icon={BadgeDollarSignIcon}
+            tone="info"
+            hint={`${n(quoted.length)} quoted · estimate, incl. GST`}
+          />
+        </StatCardGrid>
+      </PageHeader>
       <ViewTabs
         label="Negotiation views"
         value={view}
@@ -125,38 +156,6 @@ export default async function NegotiationsPage(props: PageProps<"/negotiations">
           href: v === "open" ? "/negotiations" : `/negotiations?view=${v}`,
         }))}
       />
-      <StatCardGrid>
-        <StatCard
-          label={`${VIEWS[view].label} negotiations`}
-          value={n(rows.length)}
-          icon={HandshakeIcon}
-          tone="brand"
-          hint={rows.length >= 200 ? "Showing the latest 200" : "In this view"}
-        />
-        <StatCard
-          label="AI drafts waiting"
-          value={n(drafts)}
-          icon={BotIcon}
-          tone={drafts > 0 ? "warning" : "default"}
-          hint="Need a person to approve"
-          href="/negotiations/decisions"
-        />
-        <StatCard
-          label="Escalated"
-          value={n(escalated)}
-          icon={TriangleAlertIcon}
-          tone={escalated > 0 ? "warning" : "default"}
-          hint="Waiting for a person"
-          href={view === "escalated" ? undefined : "/negotiations?view=escalated"}
-        />
-        <StatCard
-          label="Latest quotes"
-          value={formatAud(quotedValue)}
-          icon={BadgeDollarSignIcon}
-          tone="info"
-          hint={`${n(quoted.length)} quoted · estimate, incl. GST`}
-        />
-      </StatCardGrid>
       <DataTable
         noun="negotiations"
         searchPlaceholder="Business, suburb or reason"

@@ -26,7 +26,6 @@ import { PageHeader, SectionHeading } from "@/components/common/page-header";
 import { StarRating as Stars } from "@/components/common/star-rating";
 import { StatCard, StatCardGrid } from "@/components/common/stat-card";
 import { StatusBadge, humanise, toneForStatus } from "@/components/common/status-badge";
-import { SyntheticBadge } from "@/components/common/synthetic-badge";
 import { LeadEditor, NoteForm } from "@/components/opportunities/lead-editor";
 import { DISQUALIFICATION_LABELS } from "@/components/opportunities/labels";
 import { OpportunityActions } from "@/components/opportunities/opportunity-actions";
@@ -165,7 +164,6 @@ export default async function OpportunityPage(props: PageProps<"/opportunities/[
             <>
               <StatusBadge tone={toneForStatus(o.status)}>{humanise(o.status)}</StatusBadge>
               <ComplianceBadge status={o.compliance_status} />
-              <SyntheticBadge synthetic={o.is_synthetic} />
             </>
           }
           actions={

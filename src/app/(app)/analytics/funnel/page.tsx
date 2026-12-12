@@ -21,7 +21,6 @@ import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader, SectionHeading } from "@/components/common/page-header";
 import { StatCard, StatCardGrid } from "@/components/common/stat-card";
 import { StatusBadge } from "@/components/common/status-badge";
-import { SyntheticBadge } from "@/components/common/synthetic-badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -103,7 +102,7 @@ export default async function FunnelPage(props: PageProps<"/analytics/funnel">) 
         }
       />
 
-      <AnalyticsToolbar aside={<SyntheticBadge synthetic={funnel.is_synthetic} />}>
+      <AnalyticsToolbar>
         <form className="flex flex-wrap items-end gap-2" action="/analytics/funnel" aria-label="Period">
           <div className="space-y-1.5">
             <Label htmlFor="funnel-from" className="gap-1.5 text-xs font-medium text-foreground-lighter">

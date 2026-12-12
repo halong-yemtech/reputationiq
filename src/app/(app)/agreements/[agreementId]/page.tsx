@@ -26,7 +26,6 @@ import { BackLink, DetailGrid, DetailItem, DetailLayout, SectionCard, Timeline }
 import { PageHeader } from "@/components/common/page-header";
 import { StatCard, StatCardGrid } from "@/components/common/stat-card";
 import { StatusBadge, humanise, toneForStatus } from "@/components/common/status-badge";
-import { SyntheticBadge } from "@/components/common/synthetic-badge";
 import { AuthorityActions, TerminateAgreementButton } from "@/components/commercial/agreement-actions";
 import { SendAgreementButton } from "@/components/commercial/negotiation-actions";
 import { CreateInvoiceButton } from "@/components/finance/invoice-actions";
@@ -140,7 +139,6 @@ export default async function AgreementPage(props: PageProps<"/agreements/[agree
             <>
               <StatusBadge tone={toneForStatus(a.status)}>{humanise(a.status)}</StatusBadge>
               <StatusBadge tone={authorityTone(a.authority_status)}>Authority {humanise(a.authority_status)}</StatusBadge>
-              <SyntheticBadge synthetic={a.is_synthetic} />
             </>
           }
           actions={

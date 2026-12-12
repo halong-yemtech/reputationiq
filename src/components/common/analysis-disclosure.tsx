@@ -37,11 +37,14 @@ export function AnalysisDisclosure({
   title,
   note,
   children,
+  panelClassName,
 }: {
   storageKey: string;
   title: ReactNode;
   note?: ReactNode;
   children: ReactNode;
+  /** Classes for the open panel, e.g. a maximum height on pages that fit the window. */
+  panelClassName?: string;
 }) {
   const key = `riq.analysis:${storageKey}`;
   const open = useSyncExternalStore(subscribe, () => read(key), () => false);
@@ -68,7 +71,7 @@ export function AnalysisDisclosure({
           <ChevronDownIcon className={cn("transition-transform", open && "rotate-180")} />
         </Button>
       </div>
-      <div id={panelId} hidden={!open}>
+      <div id={panelId} hidden={!open} className={panelClassName}>
         {open ? children : null}
       </div>
     </section>

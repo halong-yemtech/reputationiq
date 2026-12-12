@@ -37,25 +37,26 @@ export default async function StaffPage() {
             </Link>
           </Button>
         }
-      />
-      <StatCardGrid>
-        <StatCard label="Members" value={n(members.length)} icon={UsersIcon} tone="brand" hint="Everyone with a membership" />
-        <StatCard label="Active" value={n(active.length)} icon={UserCheckIcon} hint="Can sign in and work now" />
-        <StatCard
-          label="Suspended"
-          value={n(suspended)}
-          icon={UserXIcon}
-          tone={suspended > 0 ? "warning" : "default"}
-          hint="Access removed, record kept"
-        />
-        <StatCard
-          label="Owners and admins"
-          value={n(admins)}
-          icon={ShieldCheckIcon}
-          tone="info"
-          hint={`${n(owners)} active ${owners === 1 ? "owner" : "owners"}`}
-        />
-      </StatCardGrid>
+      >
+        <StatCardGrid>
+          <StatCard label="Members" value={n(members.length)} icon={UsersIcon} tone="brand" hint="Everyone with a membership" />
+          <StatCard label="Active" value={n(active.length)} icon={UserCheckIcon} hint="Can sign in and work now" />
+          <StatCard
+            label="Suspended"
+            value={n(suspended)}
+            icon={UserXIcon}
+            tone={suspended > 0 ? "warning" : "default"}
+            hint="Access removed, record kept"
+          />
+          <StatCard
+            label="Owners and admins"
+            value={n(admins)}
+            icon={ShieldCheckIcon}
+            tone="info"
+            hint={`${n(owners)} active ${owners === 1 ? "owner" : "owners"}`}
+          />
+        </StatCardGrid>
+      </PageHeader>
       <StaffManager
         organisationId={org.organisation_id}
         members={members}

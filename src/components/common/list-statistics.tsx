@@ -19,10 +19,14 @@ import {
   UsersIcon,
   type LucideIcon,
 } from "lucide-react";
+import { cache, type ReactNode } from "react";
 import { AnalysisDisclosure } from "@/components/common/analysis-disclosure";
+import { AnalysisSheet } from "@/components/common/analysis-sheet";
 import { BarList, ChartCard, Sparkline, TrendChart } from "@/components/common/charts";
+import { HeroBaseline, HeroTile, HeroTiles, HeroTilesSkeleton, HeroTilesUnavailable } from "@/components/common/hero-tiles";
 import { StatGridSkeleton } from "@/components/common/skeletons";
 import { StatCard, StatCardGrid, type StatTone } from "@/components/common/stat-card";
+import { StatStrip, StatStripSkeleton } from "@/components/common/stat-strip";
 import { humanise } from "@/components/common/status-badge";
 import {
   fetchListStatistics,
@@ -33,10 +37,12 @@ import {
   type StatBucket,
   type StatList,
 } from "@/lib/data/queries";
+import { STAGE_META } from "@/components/businesses/stage-badge";
 import { industryName } from "@/lib/discovery/reference";
 import { describeDomain } from "@/lib/events/catalog";
 import { formatValue, type ValueFormat } from "@/lib/format-value";
 import { createClient } from "@/lib/supabase/server";
+import { cn } from "@/lib/utils";
 
 /*
  * Statistics for everything a server-paged list's filters select (not just
@@ -81,6 +87,7 @@ const label = (key: string) => (key === "none" ? "Not set" : humanise(key));
 const stars = (key: string) => (key === "none" ? "Not set" : `${key} star${key === "1" ? "" : "s"}`);
 const industry = (key: string) => (key === "none" ? "Not set" : industryName(key));
 const domain = (key: string) => (key === "none" ? "Not set" : describeDomain(key));
+const stage = (key: string) => STAGE_META[key as keyof typeof STAGE_META]?.label ?? humanise(key);
 
 const PRESETS: Record<StatList, Preset> = {
   businesses: {
@@ -120,6 +127,7 @@ const PRESETS: Record<StatList, Preset> = {
     daily: { key: "first_seen_daily", title: "First seen", label: "Businesses" },
     breakdowns: [
       { title: "Rating", key: "rating.bands", label: (k) => `${k} stars`, ordered: true },
+      { title: "Stage", key: "by_stage", label: stage },
       { title: "State", key: "by_state", label: (k) => (k === "none" ? "Not set" : k) },
       { title: "Industry", key: "by_industry", label: industry },
       { title: "Business structure", key: "by_structure", label },
@@ -186,6 +194,7 @@ const PRESETS: Record<StatList, Preset> = {
       { title: "Score", key: "score_bands", label, ordered: true },
       { title: "Status", key: "by_status", label },
       { title: "Compliance", key: "by_compliance", label },
+      { title: "Stage", key: "by_stage", label: stage },
       { title: "State", key: "by_state", label: (k) => (k === "none" ? "Not set" : k) },
       { title: "Industry", key: "by_industry", label: industry },
     ],
@@ -313,6 +322,135 @@ function bucketsFor(stats: Stats, key: string): StatBucket[] {
  * the table never waits for it; if the statistics cannot be read it says so
  * and the list still works.
  */
+/** One statistics request per list and filters per page render, shared by the preload and the component. */
+const loadStatistics = cache(async (list: StatList, orgId: string, key: string): Promise<Stats> =>
+  fetchListStatistics(await createClient(), orgId, list, JSON.parse(key) as Record<string, unknown>),
+);
+
+/** Filters as a stable key: keys sorted, empty values dropped, so the preload and the component match. */
+function statisticsKey(filters: Record<string, unknown>): string {
+  return JSON.stringify(
+    Object.fromEntries(
+      Object.entries(filters)
+        .filter(([, v]) => v !== undefined && v !== null && v !== "")
+        .sort(([a], [b]) => a.localeCompare(b)),
+    ),
+  );
+}
+
+/**
+ * Starts a list's statistics request at the top of the page, so it runs while
+ * the page loads its rows instead of after them. Pass the same filters as
+ * <ListStatistics>; failures surface there.
+ */
+export function preloadListStatistics(list: StatList, orgId: string, filters: Record<string, unknown>): void {
+  loadStatistics(list, orgId, statisticsKey(filters)).catch(() => undefined);
+}
+
+/** The same statistics as data, shared with any preload or component in this request. */
+export function loadListStatistics(list: StatList, orgId: string, filters: Record<string, unknown>): Promise<Stats> {
+  return loadStatistics(list, orgId, statisticsKey(filters));
+}
+
+/** The scope sentence and the breakdown charts shared by every variant and by ListAnalysis. */
+function analysisParts(preset: Preset, stats: Stats, rows: string, filtered: boolean) {
+  const days = preset.daily ? statDays(stats, preset.daily.key) : [];
+  const total = days.reduce((sum, d) => sum + d.count, 0);
+  const charts = preset.breakdowns
+    .map((spec) => ({ spec, items: bars(bucketsFor(stats, spec.key), spec) }))
+    .filter((c) => c.items.length > 0);
+
+  const scope = (
+    <>
+      Statistics cover all {formatValue("count", stats.count)}
+      {stats.sampled ? "+" : ""} {filtered ? "matching " : ""}
+      {rows}, not just this page.
+    </>
+  );
+  const breakdowns = (wide: boolean) => (
+    <div className={wide ? "grid gap-4 lg:grid-cols-2 2xl:grid-cols-3" : "grid gap-4 md:grid-cols-2"}>
+      {preset.daily ? (
+        <ChartCard
+          title={`${preset.daily.title}, last 30 days`}
+          description={`${formatValue("count", total)} in the period`}
+          className={wide ? "lg:col-span-2 2xl:col-span-3" : "md:col-span-2"}
+          table={<DayTable days={days} label={preset.daily.label} />}
+        >
+          <TrendChart
+            data={days.map((d) => ({ date: d.day, value: d.count }))}
+            series={[{ key: "value", label: preset.daily.label }]}
+            kind="bar"
+            height={200}
+          />
+        </ChartCard>
+      ) : null}
+      {charts.map(({ spec, items }) => (
+        <ChartCard key={spec.key} title={`By ${spec.title.toLowerCase()}`} table={<BucketTable items={items} heading={spec.title} total={stats.count} />}>
+          <BarList items={items} />
+        </ChartCard>
+      ))}
+    </div>
+  );
+
+  return { scope, breakdowns };
+}
+
+function analysisSheet(
+  preset: Preset,
+  stats: Stats,
+  rows: string,
+  scope: ReactNode,
+  breakdowns: (wide: boolean) => ReactNode,
+  size: "default" | "sm" = "sm",
+) {
+  return (
+    <AnalysisSheet
+      size={size}
+      title={`Analysis: ${rows}`}
+      description={
+        <>
+          {scope}
+          {stats.sampled ? ` Breakdowns describe the newest ${formatValue("count", preset.cap)}.` : null}
+        </>
+      }
+    >
+      {breakdowns(false)}
+    </AnalysisSheet>
+  );
+}
+
+/**
+ * Just the Analysis button and its side panel, for pages that draw their own
+ * headline figures. Shares the statistics read with any preload in the request.
+ */
+export async function ListAnalysis({
+  list,
+  orgId,
+  filters,
+  filtered = false,
+  noun,
+  size = "default",
+}: {
+  list: StatList;
+  orgId: string;
+  filters: Record<string, unknown>;
+  filtered?: boolean;
+  noun?: string;
+  /** The button's size, to match the header's other actions. */
+  size?: "default" | "sm";
+}) {
+  const preset = PRESETS[list];
+  const rows = noun ?? preset.noun;
+  let stats: Stats;
+  try {
+    stats = await loadStatistics(list, orgId, statisticsKey(filters));
+  } catch {
+    return null;
+  }
+  const { scope, breakdowns } = analysisParts(preset, stats, rows, filtered);
+  return analysisSheet(preset, stats, rows, scope, breakdowns, size);
+}
+
 export async function ListStatistics({
   list,
   orgId,
@@ -320,6 +458,9 @@ export async function ListStatistics({
   filtered = false,
   cards = true,
   noun,
+  analysisClassName,
+  variant = "cards",
+  actions,
 }: {
   list: StatList;
   orgId: string;
@@ -331,21 +472,95 @@ export async function ListStatistics({
   cards?: boolean;
   /** What the rows are called on this page, when not the list's usual word. */
   noun?: string;
+  /** Classes for the open analysis panel (see AnalysisDisclosure). */
+  analysisClassName?: string;
+  /**
+   * cards: headline cards, then the breakdowns behind Show analysis.
+   * strip: one slim row of figures with the breakdowns in a side panel, for
+   * pages that give the height to their table.
+   * tiles: the strip's figures as small cards of their own, for a row above
+   * the table's panel.
+   * hero: the figures as the hero tiles of All Businesses, for PageHeader's
+   * children; put ListAnalysis in the header's actions for the breakdowns.
+   */
+  variant?: "cards" | "strip" | "tiles" | "hero";
+  /** Buttons at the right of the strip (strip variant), e.g. Clear filters. */
+  actions?: ReactNode;
 }) {
   const preset = PRESETS[list];
   const rows = noun ?? preset.noun;
   let stats: Stats;
   try {
-    stats = await fetchListStatistics(await createClient(), orgId, list, filters);
+    stats = await loadStatistics(list, orgId, statisticsKey(filters));
   } catch {
+    if (variant === "hero") return <HeroTilesUnavailable />;
+    if (variant !== "cards") {
+      return (
+        <div
+          className={cn(
+            "flex min-h-12 items-center justify-between gap-3 px-4 py-2 text-[13px] text-foreground-lighter",
+            variant === "tiles" && "rounded-xl border border-dashed",
+          )}
+        >
+          <p>Statistics for this list are unavailable right now. The list below is unaffected.</p>
+          {actions ? <div className="flex shrink-0 items-center gap-1.5">{actions}</div> : null}
+        </div>
+      );
+    }
     return <p className="rounded-lg border border-dashed px-4 py-3 text-[13px] text-foreground-lighter">Statistics for this list are unavailable right now. The list below is unaffected.</p>;
   }
 
-  const days = preset.daily ? statDays(stats, preset.daily.key) : [];
-  const total = days.reduce((sum, d) => sum + d.count, 0);
-  const charts = preset.breakdowns
-    .map((spec) => ({ spec, items: bars(bucketsFor(stats, spec.key), spec) }))
-    .filter((c) => c.items.length > 0);
+  if (variant === "hero") {
+    return (
+      <HeroTiles count={preset.cards.length}>
+        {preset.cards.map((card, i) => {
+          const days = card.spark ? statDays(stats, card.spark) : null;
+          const text = card.label.replace("{noun}", rows);
+          const recent = days?.reduce((sum, d) => sum + d.count, 0) ?? 0;
+          return (
+            <HeroTile
+              key={card.label}
+              icon={card.icon}
+              tone={card.tone}
+              // "Matching" only when filters narrow the list.
+              label={filtered ? text : text.replace(/^Matching (\w)/, (_, c: string) => c.toUpperCase())}
+              aside={days ? "30 days" : undefined}
+              value={`${formatValue(card.format ?? "count", card.value(stats))}${i === 0 && stats.sampled ? "+" : ""}`}
+              hint={card.hint?.(stats) ?? (days ? `${formatValue("count", recent)} in the last 30 days` : undefined)}
+              side={days ? recent > 0 ? <Sparkline values={days.map((d) => d.count)} /> : <HeroBaseline /> : undefined}
+            />
+          );
+        })}
+      </HeroTiles>
+    );
+  }
+
+  const { scope, breakdowns } = analysisParts(preset, stats, rows, filtered);
+
+  if (variant !== "cards") {
+    return (
+      <StatStrip
+        tiles={variant === "tiles"}
+        items={preset.cards.map((card) => {
+          const spark = card.spark ? statDays(stats, card.spark).map((d) => d.count) : null;
+          return {
+            label: card.label.replace("{noun}", rows),
+            icon: card.icon,
+            tone: card.tone,
+            value: formatValue(card.format ?? "count", card.value(stats)),
+            hint: card.hint?.(stats) ?? undefined,
+            chart: spark ? <Sparkline values={spark} /> : undefined,
+          };
+        })}
+        actions={
+          <>
+            {actions}
+            {analysisSheet(preset, stats, rows, scope, breakdowns)}
+          </>
+        }
+      />
+    );
+  }
 
   return (
     <div className="space-y-4">
@@ -369,37 +584,11 @@ export async function ListStatistics({
       ) : null}
       <AnalysisDisclosure
         storageKey={list}
-        title={
-          <>
-            Statistics cover all {formatValue("count", stats.count)}
-            {stats.sampled ? "+" : ""} {filtered ? "matching " : ""}
-            {rows}, not just this page.
-          </>
-        }
+        title={scope}
         note={stats.sampled ? `Breakdowns describe the newest ${formatValue("count", preset.cap)}.` : undefined}
+        panelClassName={analysisClassName}
       >
-        <div className="grid gap-4 lg:grid-cols-2 2xl:grid-cols-3">
-          {preset.daily ? (
-            <ChartCard
-              title={`${preset.daily.title}, last 30 days`}
-              description={`${formatValue("count", total)} in the period`}
-              className="lg:col-span-2 2xl:col-span-3"
-              table={<DayTable days={days} label={preset.daily.label} />}
-            >
-              <TrendChart
-                data={days.map((d) => ({ date: d.day, value: d.count }))}
-                series={[{ key: "value", label: preset.daily.label }]}
-                kind="bar"
-                height={200}
-              />
-            </ChartCard>
-          ) : null}
-          {charts.map(({ spec, items }) => (
-            <ChartCard key={spec.key} title={`By ${spec.title.toLowerCase()}`} table={<BucketTable items={items} heading={spec.title} total={stats.count} />}>
-              <BarList items={items} />
-            </ChartCard>
-          ))}
-        </div>
+        {breakdowns(true)}
       </AnalysisDisclosure>
     </div>
   );
@@ -450,7 +639,15 @@ function DayTable({ days, label: heading }: { days: { day: string; count: number
 }
 
 /** Suspense fallback shaped like the cards and the analysis line. */
-export function ListStatisticsSkeleton({ cards = true }: { cards?: boolean }) {
+export function ListStatisticsSkeleton({
+  cards = true,
+  variant = "cards",
+}: {
+  cards?: boolean;
+  variant?: "cards" | "strip" | "tiles" | "hero";
+}) {
+  if (variant === "hero") return <HeroTilesSkeleton />;
+  if (variant !== "cards") return <StatStripSkeleton tiles={variant === "tiles"} />;
   return (
     <div className="space-y-4" aria-busy="true" aria-label="Loading statistics">
       {cards ? <StatGridSkeleton /> : null}

@@ -41,45 +41,46 @@ export default async function AiSettingsPage() {
       <PageHeader
         title="AI Settings"
         description="How much the AI may do on its own. Whatever the mode, the AI never sets prices, terms or payment instructions, and customer emails are treated as data, never as instructions."
-      />
+      >
+        <StatCardGrid>
+          <StatCard
+            label="Model"
+            value={provider === "anthropic" ? "Claude" : "Simulated"}
+            icon={provider === "anthropic" ? BrainCircuitIcon : FlaskConicalIcon}
+            tone={provider === "anthropic" ? "brand" : "info"}
+            hint={provider === "anthropic" ? `${s.model} · ${humanise(s.effort)} effort` : "Deterministic stand-in, labelled synthetic"}
+          />
+          <StatCard
+            label="Autonomy mode"
+            value={humanise(s.autonomy_mode)}
+            icon={GaugeIcon}
+            tone={s.autonomy_mode === "manual" ? "default" : s.autonomy_mode === "supervised" ? "info" : "warning"}
+            hint={
+              s.changed_at ? (
+                <>
+                  Changed <DateTime value={s.changed_at} />
+                </>
+              ) : (
+                "Default setting"
+              )
+            }
+          />
+          <StatCard
+            label="Confidence threshold"
+            value={s.confidence_threshold.toFixed(2)}
+            icon={TargetIcon}
+            hint={s.autonomy_mode === "controlled" ? "Applies in controlled automation" : "Only used in controlled automation"}
+          />
+          <StatCard
+            label="Approved service facts"
+            value={activeFacts.toLocaleString("en-AU")}
+            icon={BookCheckIcon}
+            tone="brand"
+            hint={`${retiredFacts.toLocaleString("en-AU")} retired`}
+          />
+        </StatCardGrid>
+      </PageHeader>
 
-      <StatCardGrid>
-        <StatCard
-          label="Model"
-          value={provider === "anthropic" ? "Claude" : "Simulated"}
-          icon={provider === "anthropic" ? BrainCircuitIcon : FlaskConicalIcon}
-          tone={provider === "anthropic" ? "brand" : "info"}
-          hint={provider === "anthropic" ? `${s.model} · ${humanise(s.effort)} effort` : "Deterministic stand-in, labelled synthetic"}
-        />
-        <StatCard
-          label="Autonomy mode"
-          value={humanise(s.autonomy_mode)}
-          icon={GaugeIcon}
-          tone={s.autonomy_mode === "manual" ? "default" : s.autonomy_mode === "supervised" ? "info" : "warning"}
-          hint={
-            s.changed_at ? (
-              <>
-                Changed <DateTime value={s.changed_at} />
-              </>
-            ) : (
-              "Default setting"
-            )
-          }
-        />
-        <StatCard
-          label="Confidence threshold"
-          value={s.confidence_threshold.toFixed(2)}
-          icon={TargetIcon}
-          hint={s.autonomy_mode === "controlled" ? "Applies in controlled automation" : "Only used in controlled automation"}
-        />
-        <StatCard
-          label="Approved service facts"
-          value={activeFacts.toLocaleString("en-AU")}
-          icon={BookCheckIcon}
-          tone="brand"
-          hint={`${retiredFacts.toLocaleString("en-AU")} retired`}
-        />
-      </StatCardGrid>
 
       <Alert>
         {provider === "anthropic" ? <BrainCircuitIcon /> : <FlaskConicalIcon />}

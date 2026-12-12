@@ -76,11 +76,7 @@ export default async function ExecutiveDashboardPage(props: PageProps<"/dashboar
         description="Acquisition, sales, service delivery and finance at a glance. Counts are measured from records; expected revenue is a model estimate and labelled as one."
         meta={
           <>
-            {s.is_live ? (
-              <StatusBadge tone="ok">Live data</StatusBadge>
-            ) : (
-              <StatusBadge tone="info">Simulation: includes synthetic records</StatusBadge>
-            )}
+            {s.is_live ? <StatusBadge tone="ok">Live data</StatusBadge> : null}
             <span className="text-xs text-foreground-lighter">
               Updated <DateTime value={s.as_of} />
             </span>
@@ -93,79 +89,80 @@ export default async function ExecutiveDashboardPage(props: PageProps<"/dashboar
             options={TREND_WINDOWS.map((d) => ({ value: String(d), label: `${d} days`, href: `/dashboard?days=${d}` }))}
           />
         }
-      />
+      >
+        <StatCardGrid>
+          <StatCard
+            label="Businesses discovered"
+            value={n(discovered.value)}
+            icon={RadarIcon}
+            tone="brand"
+            change={{ value: discovered.change, label: period }}
+            chart={<Sparkline values={spark("businesses")} slot={0} />}
+            href="/businesses"
+          />
+          <StatCard
+            label="Reviews flagged for a dispute"
+            value={n(flagged.value)}
+            icon={StarIcon}
+            tone="rating"
+            change={{ value: flagged.change, label: period }}
+            hint={`${n(sum(current, "assessments"))} reviews assessed`}
+            href="/reviews/assessments?eligibility=potentially_eligible"
+          />
+          <StatCard
+            label="Emails sent"
+            value={n(sent.value)}
+            icon={SendIcon}
+            tone="info"
+            change={{ value: sent.change, label: period }}
+            hint={`${n(replies.value)} replies · ${sent.value ? Math.round((replies.value / sent.value) * 100) : 0}% reply rate`}
+            chart={<Sparkline values={spark("emails_sent")} slot={0} />}
+            href="/email/queue"
+          />
+          <StatCard
+            label="Verified removals"
+            value={n(removals.value)}
+            icon={TrophyIcon}
+            tone="brand"
+            change={{ value: removals.change, label: period }}
+            hint={`${n(cases.value)} cases submitted`}
+            chart={<Sparkline values={spark("removals")} slot={2} />}
+            href="/outcomes"
+          />
+          <StatCard
+            label="Invoiced (incl. GST)"
+            value={formatAudCents(invoiced.value)}
+            icon={ReceiptTextIcon}
+            change={{ value: invoiced.change, label: period }}
+            href="/invoices"
+          />
+          <StatCard
+            label="Collected"
+            value={formatAudCents(collected.value)}
+            icon={LandmarkIcon}
+            tone="brand"
+            change={{ value: collected.change, label: period }}
+            chart={<Sparkline values={spark("collected_cents")} slot={2} />}
+            href="/payments"
+          />
+          <StatCard
+            label="Receivables outstanding"
+            value={formatAudCents(s.receivables_cents)}
+            icon={HandCoinsIcon}
+            tone={s.receivables_cents > 0 ? "warning" : "default"}
+            hint="Issued invoices not yet paid"
+            href="/receivables"
+          />
+          <StatCard
+            label="Expected revenue (estimate)"
+            value={formatAudMicros(s.expected_revenue_micros)}
+            icon={WalletIcon}
+            hint="Open opportunities × modelled probabilities"
+            href="/opportunities"
+          />
+        </StatCardGrid>
+      </PageHeader>
 
-      <StatCardGrid>
-        <StatCard
-          label="Businesses discovered"
-          value={n(discovered.value)}
-          icon={RadarIcon}
-          tone="brand"
-          change={{ value: discovered.change, label: period }}
-          chart={<Sparkline values={spark("businesses")} slot={0} />}
-          href="/businesses"
-        />
-        <StatCard
-          label="Reviews flagged for a dispute"
-          value={n(flagged.value)}
-          icon={StarIcon}
-          tone="rating"
-          change={{ value: flagged.change, label: period }}
-          hint={`${n(sum(current, "assessments"))} reviews assessed`}
-          href="/reviews/assessments?eligibility=potentially_eligible"
-        />
-        <StatCard
-          label="Emails sent"
-          value={n(sent.value)}
-          icon={SendIcon}
-          tone="info"
-          change={{ value: sent.change, label: period }}
-          hint={`${n(replies.value)} replies · ${sent.value ? Math.round((replies.value / sent.value) * 100) : 0}% reply rate`}
-          chart={<Sparkline values={spark("emails_sent")} slot={0} />}
-          href="/email/queue"
-        />
-        <StatCard
-          label="Verified removals"
-          value={n(removals.value)}
-          icon={TrophyIcon}
-          tone="brand"
-          change={{ value: removals.change, label: period }}
-          hint={`${n(cases.value)} cases submitted`}
-          chart={<Sparkline values={spark("removals")} slot={2} />}
-          href="/outcomes"
-        />
-        <StatCard
-          label="Invoiced (incl. GST)"
-          value={formatAudCents(invoiced.value)}
-          icon={ReceiptTextIcon}
-          change={{ value: invoiced.change, label: period }}
-          href="/invoices"
-        />
-        <StatCard
-          label="Collected"
-          value={formatAudCents(collected.value)}
-          icon={LandmarkIcon}
-          tone="brand"
-          change={{ value: collected.change, label: period }}
-          chart={<Sparkline values={spark("collected_cents")} slot={2} />}
-          href="/payments"
-        />
-        <StatCard
-          label="Receivables outstanding"
-          value={formatAudCents(s.receivables_cents)}
-          icon={HandCoinsIcon}
-          tone={s.receivables_cents > 0 ? "warning" : "default"}
-          hint="Issued invoices not yet paid"
-          href="/receivables"
-        />
-        <StatCard
-          label="Expected revenue (estimate)"
-          value={formatAudMicros(s.expected_revenue_micros)}
-          icon={WalletIcon}
-          hint="Open opportunities × modelled probabilities"
-          href="/opportunities"
-        />
-      </StatCardGrid>
 
       <div className="grid gap-4 xl:grid-cols-2">
         <ChartCard

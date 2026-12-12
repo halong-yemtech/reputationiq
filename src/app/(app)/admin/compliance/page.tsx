@@ -9,7 +9,6 @@ import { PageHeader, SectionHeading } from "@/components/common/page-header";
 import { SegmentedLinks } from "@/components/common/segmented-links";
 import { StatCard, StatCardGrid } from "@/components/common/stat-card";
 import { StatusBadge, humanise } from "@/components/common/status-badge";
-import { SyntheticBadge } from "@/components/common/synthetic-badge";
 import { AddSuppressionForm, OutreachPolicyForm, RemoveSuppressionButton } from "@/components/outreach/admin-forms";
 import { fetchOutreachPolicy, fetchProfileNames, fetchSuppressions } from "@/lib/data/queries";
 import { createClient } from "@/lib/supabase/server";
@@ -65,7 +64,6 @@ export default async function CompliancePage(props: PageProps<"/admin/compliance
             <span className="font-mono text-xs break-all text-foreground">{s.value}</span>
             {s.kind === "domain" ? <StatusBadge tone="info">Domain</StatusBadge> : null}
             {s.removed_at ? <StatusBadge tone="neutral">Removed</StatusBadge> : null}
-            <SyntheticBadge synthetic={s.is_synthetic} />
           </div>
           {s.removed_at ? (
             <div className="mt-0.5 text-xs text-foreground-lighter">
@@ -100,26 +98,27 @@ export default async function CompliancePage(props: PageProps<"/admin/compliance
       <PageHeader
         title="Compliance"
         description="Outreach consent policy and the suppression list. Suppressed addresses never receive commercial email; removing a recipient's own request needs new express consent."
-      />
+      >
+        <StatCardGrid>
+          <StatCard
+            label={viewLabel}
+            value={`${n(inView)}${inView >= LIST_LIMIT ? "+" : ""}`}
+            icon={ShieldBanIcon}
+            tone="brand"
+            hint={inView >= LIST_LIMIT ? `Showing the latest ${LIST_LIMIT}` : "In this view"}
+          />
+          <StatCard label="Domains" value={n(domains)} icon={GlobeIcon} hint="Whole-domain entries" />
+          <StatCard label="Added automatically" value={n(automatic)} icon={BotIcon} hint="Unsubscribes, bounces, complaints, declines" />
+          <StatCard
+            label="Inferred consent from publication"
+            value={policy.allow_conspicuous_publication ? "Allowed" : "Off"}
+            icon={ScaleIcon}
+            tone={policy.allow_conspicuous_publication ? "warning" : "default"}
+            hint={policy.legal_review_reference ? `Legal review ${policy.legal_review_reference}` : "No legal review recorded"}
+          />
+        </StatCardGrid>
+      </PageHeader>
 
-      <StatCardGrid>
-        <StatCard
-          label={viewLabel}
-          value={`${n(inView)}${inView >= LIST_LIMIT ? "+" : ""}`}
-          icon={ShieldBanIcon}
-          tone="brand"
-          hint={inView >= LIST_LIMIT ? `Showing the latest ${LIST_LIMIT}` : "In this view"}
-        />
-        <StatCard label="Domains" value={n(domains)} icon={GlobeIcon} hint="Whole-domain entries" />
-        <StatCard label="Added automatically" value={n(automatic)} icon={BotIcon} hint="Unsubscribes, bounces, complaints, declines" />
-        <StatCard
-          label="Inferred consent from publication"
-          value={policy.allow_conspicuous_publication ? "Allowed" : "Off"}
-          icon={ScaleIcon}
-          tone={policy.allow_conspicuous_publication ? "warning" : "default"}
-          hint={policy.legal_review_reference ? `Legal review ${policy.legal_review_reference}` : "No legal review recorded"}
-        />
-      </StatCardGrid>
 
       <SectionCard
         title="Consent policy"

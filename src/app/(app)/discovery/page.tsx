@@ -19,7 +19,6 @@ import { LiveRefresh } from "@/components/common/live-refresh";
 import { PageHeader, SectionHeading } from "@/components/common/page-header";
 import { StatCard, StatCardGrid } from "@/components/common/stat-card";
 import { StatusBadge, humanise, toneForStatus } from "@/components/common/status-badge";
-import { SyntheticBadge } from "@/components/common/synthetic-badge";
 import { hasActiveRun, RunsTable } from "@/components/discovery/runs-table";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -96,7 +95,6 @@ export default async function DiscoveryPage() {
               <Link href={`/discovery/${c.id}`} className="font-medium text-foreground hover:text-brand-link hover:underline">
                 {c.name}
               </Link>
-              <SyntheticBadge synthetic={c.is_synthetic} />
             </div>
             {c.description ? <p className="mt-0.5 line-clamp-1 text-xs text-foreground-lighter">{c.description}</p> : null}
           </div>
@@ -152,7 +150,40 @@ export default async function DiscoveryPage() {
             {newCampaign}
           </>
         }
-      />
+      >
+        <StatCardGrid>
+          <StatCard
+            label="Active campaigns"
+            value={n(activeCampaigns)}
+            icon={RadarIcon}
+            tone="brand"
+            hint={`${n(campaigns.length)} not archived · ${n(drafts)} draft${drafts === 1 ? "" : "s"}`}
+          />
+          <StatCard
+            label="Runs in progress"
+            value={n(inProgress)}
+            icon={LoaderCircleIcon}
+            tone={inProgress > 0 ? "info" : "default"}
+            hint={latest}
+            href="/acquisition-jobs?filter=active"
+          />
+          <StatCard
+            label="Runs needing attention"
+            value={n(attention)}
+            icon={TriangleAlertIcon}
+            tone={attention > 0 ? "warning" : "default"}
+            hint="Paused or failed"
+            href="/acquisition-jobs?filter=attention"
+          />
+          <StatCard
+            label="New businesses found"
+            value={n(found)}
+            icon={Building2Icon}
+            hint={`${n(pages)} pages · ${formatAudMicros(spend)} spent · ${latest.toLowerCase()}`}
+            href="/businesses"
+          />
+        </StatCardGrid>
+      </PageHeader>
       {approved.length === 0 ? (
         <Alert>
           <PlugZapIcon />
@@ -169,38 +200,6 @@ export default async function DiscoveryPage() {
         </Alert>
       ) : null}
 
-      <StatCardGrid>
-        <StatCard
-          label="Active campaigns"
-          value={n(activeCampaigns)}
-          icon={RadarIcon}
-          tone="brand"
-          hint={`${n(campaigns.length)} not archived · ${n(drafts)} draft${drafts === 1 ? "" : "s"}`}
-        />
-        <StatCard
-          label="Runs in progress"
-          value={n(inProgress)}
-          icon={LoaderCircleIcon}
-          tone={inProgress > 0 ? "info" : "default"}
-          hint={latest}
-          href="/acquisition-jobs?filter=active"
-        />
-        <StatCard
-          label="Runs needing attention"
-          value={n(attention)}
-          icon={TriangleAlertIcon}
-          tone={attention > 0 ? "warning" : "default"}
-          hint="Paused or failed"
-          href="/acquisition-jobs?filter=attention"
-        />
-        <StatCard
-          label="New businesses found"
-          value={n(found)}
-          icon={Building2Icon}
-          hint={`${n(pages)} pages · ${formatAudMicros(spend)} spent · ${latest.toLowerCase()}`}
-          href="/businesses"
-        />
-      </StatCardGrid>
 
       <section className="space-y-3">
         <SectionHeading title="Campaigns" description="Archived campaigns are hidden. Their businesses remain in All Businesses." />

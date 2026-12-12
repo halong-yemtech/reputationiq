@@ -18,7 +18,6 @@ import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader, SectionHeading } from "@/components/common/page-header";
 import { StatCard, StatCardGrid } from "@/components/common/stat-card";
 import { StatusBadge, humanise, toneForStatus } from "@/components/common/status-badge";
-import { SyntheticBadge } from "@/components/common/synthetic-badge";
 import { TermsEditor, TermsStatusActions } from "@/components/commercial/terms-editor";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -79,7 +78,6 @@ export default async function AgreementsPage() {
           <Link href={`/agreements/${a.id}`} className="font-medium text-brand-link tabular-nums hover:underline">
             A-{a.agreement_number}
           </Link>
-          <SyntheticBadge synthetic={a.is_synthetic} />
         </span>
       ),
       business: <div className="max-w-64 whitespace-normal text-foreground">{a.business_name}</div>,
@@ -110,7 +108,26 @@ export default async function AgreementsPage() {
             <StatusBadge tone="warning">No approved terms</StatusBadge>
           )
         }
-      />
+      >
+        <StatCardGrid>
+          <StatCard
+            label="Agreements"
+            value={n(rows.length)}
+            icon={FileSignatureIcon}
+            tone="brand"
+            hint={rows.length >= 200 ? "Showing the latest 200" : "Every status"}
+          />
+          <StatCard label="Awaiting acceptance" value={n(awaiting)} icon={MailIcon} tone="info" hint="Link sent, not yet accepted" />
+          <StatCard
+            label="Authority to verify"
+            value={n(toVerify)}
+            icon={ShieldAlertIcon}
+            tone={toVerify > 0 ? "warning" : "default"}
+            hint="Accepted; no work until verified"
+          />
+          <StatCard label="Active" value={n(active)} icon={BadgeCheckIcon} tone="brand" hint="Authority verified" />
+        </StatCardGrid>
+      </PageHeader>
       {!approved ? (
         <Alert>
           <TriangleAlertIcon className="text-warning" />
@@ -120,24 +137,6 @@ export default async function AgreementsPage() {
           </AlertDescription>
         </Alert>
       ) : null}
-      <StatCardGrid>
-        <StatCard
-          label="Agreements"
-          value={n(rows.length)}
-          icon={FileSignatureIcon}
-          tone="brand"
-          hint={rows.length >= 200 ? "Showing the latest 200" : "Every status"}
-        />
-        <StatCard label="Awaiting acceptance" value={n(awaiting)} icon={MailIcon} tone="info" hint="Link sent, not yet accepted" />
-        <StatCard
-          label="Authority to verify"
-          value={n(toVerify)}
-          icon={ShieldAlertIcon}
-          tone={toVerify > 0 ? "warning" : "default"}
-          hint="Accepted; no work until verified"
-        />
-        <StatCard label="Active" value={n(active)} icon={BadgeCheckIcon} tone="brand" hint="Authority verified" />
-      </StatCardGrid>
       <DataTable
         noun="agreements"
         searchPlaceholder="Agreement number, business or signer"

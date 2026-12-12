@@ -35,27 +35,28 @@ export default async function PipelinePage() {
       <PageHeader
         title="Sales Pipeline"
         description="From qualified lead to client. Counts are live; open quote value is the sum of current quotes including GST, an estimate since customers pay only for verified removals."
-      />
-      <StatCardGrid className="xl:grid-cols-5">
-        <StatCard label="Qualified leads" value={n(p.qualified_leads)} icon={UserPlusIcon} tone="brand" href="/leads" />
-        <StatCard label="In an email sequence" value={n(p.in_sequence)} icon={MailIcon} tone="info" href="/email/campaigns" />
-        <StatCard
-          label="Open negotiations"
-          value={n(openNegotiations)}
-          icon={HandshakeIcon}
-          tone={(p.negotiations.escalated ?? 0) > 0 ? "warning" : "default"}
-          hint={`${n(p.negotiations.escalated ?? 0)} escalated`}
-          href="/negotiations"
-        />
-        <StatCard
-          label="Open quote value"
-          value={formatAud(p.open_quote_value_cents)}
-          icon={BadgeDollarSignIcon}
-          hint="Estimate, incl. GST"
-          href="/quotations?status=sent"
-        />
-        <StatCard label="Clients" value={n(p.clients)} icon={UsersRoundIcon} tone="brand" href="/clients" />
-      </StatCardGrid>
+      >
+        <StatCardGrid className="xl:grid-cols-5">
+          <StatCard label="Qualified leads" value={n(p.qualified_leads)} icon={UserPlusIcon} tone="brand" href="/leads" />
+          <StatCard label="In an email sequence" value={n(p.in_sequence)} icon={MailIcon} tone="info" href="/email/campaigns" />
+          <StatCard
+            label="Open negotiations"
+            value={n(openNegotiations)}
+            icon={HandshakeIcon}
+            tone={(p.negotiations.escalated ?? 0) > 0 ? "warning" : "default"}
+            hint={`${n(p.negotiations.escalated ?? 0)} escalated`}
+            href="/negotiations"
+          />
+          <StatCard
+            label="Open quote value"
+            value={formatAud(p.open_quote_value_cents)}
+            icon={BadgeDollarSignIcon}
+            hint="Estimate, incl. GST"
+            href="/quotations?status=sent"
+          />
+          <StatCard label="Clients" value={n(p.clients)} icon={UsersRoundIcon} tone="brand" href="/clients" />
+        </StatCardGrid>
+      </PageHeader>
       <div className="grid gap-4 lg:grid-cols-2">
         <ChartCard
           title="Negotiations by status"

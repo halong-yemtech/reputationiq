@@ -28,7 +28,6 @@ import { LiveRefresh } from "@/components/common/live-refresh";
 import { PageHeader, SectionHeading } from "@/components/common/page-header";
 import { StatCard, StatCardGrid } from "@/components/common/stat-card";
 import { StatusBadge, humanise, toneForStatus } from "@/components/common/status-badge";
-import { SyntheticBadge } from "@/components/common/synthetic-badge";
 import { CampaignActions } from "@/components/discovery/campaign-actions";
 import { hasActiveRun, RunsTable } from "@/components/discovery/runs-table";
 import { Badge } from "@/components/ui/badge";
@@ -93,7 +92,6 @@ export default async function CampaignPage(props: PageProps<"/discovery/[campaig
         meta={
           <>
             <StatusBadge tone={toneForStatus(campaign.status)}>{humanise(campaign.status)}</StatusBadge>
-            <SyntheticBadge synthetic={campaign.is_synthetic} />
             <Badge variant="outline">
               <LayersIcon /> {segmentCount(c)} segments
             </Badge>
@@ -101,20 +99,21 @@ export default async function CampaignPage(props: PageProps<"/discovery/[campaig
           </>
         }
         actions={canManage ? <CampaignActions campaign={campaign} hasActiveRun={active} /> : null}
-      />
+      >
+        <StatCardGrid>
+          <StatCard
+            label="Runs"
+            value={`${n(runs.length)}${runs.length >= RUN_LIMIT ? "+" : ""}`}
+            icon={HistoryIcon}
+            tone="brand"
+            hint={active ? "One in progress" : runs.length >= RUN_LIMIT ? `Figures cover the latest ${RUN_LIMIT}` : "Since the campaign was created"}
+          />
+          <StatCard label="New businesses" value={n(found)} icon={Building2Icon} hint={`${n(matched)} matched existing records · ${runsLabel.toLowerCase()}`} />
+          <StatCard label="Pages fetched" value={n(pages)} icon={FileStackIcon} hint={`Up to ${campaign.max_pages_per_segment} per segment each run`} />
+          <StatCard label="Provider spend" value={formatAudMicros(spend)} icon={CircleDollarSignIcon} hint={`${formatAudMicros(campaign.run_budget_micros)} budget per run`} />
+        </StatCardGrid>
+      </PageHeader>
 
-      <StatCardGrid>
-        <StatCard
-          label="Runs"
-          value={`${n(runs.length)}${runs.length >= RUN_LIMIT ? "+" : ""}`}
-          icon={HistoryIcon}
-          tone="brand"
-          hint={active ? "One in progress" : runs.length >= RUN_LIMIT ? `Figures cover the latest ${RUN_LIMIT}` : "Since the campaign was created"}
-        />
-        <StatCard label="New businesses" value={n(found)} icon={Building2Icon} hint={`${n(matched)} matched existing records · ${runsLabel.toLowerCase()}`} />
-        <StatCard label="Pages fetched" value={n(pages)} icon={FileStackIcon} hint={`Up to ${campaign.max_pages_per_segment} per segment each run`} />
-        <StatCard label="Provider spend" value={formatAudMicros(spend)} icon={CircleDollarSignIcon} hint={`${formatAudMicros(campaign.run_budget_micros)} budget per run`} />
-      </StatCardGrid>
 
       <DetailLayout
         main={

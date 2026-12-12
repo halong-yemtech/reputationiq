@@ -15,18 +15,17 @@ import { AccessDenied } from "@/components/common/access-denied";
 import { DataTable, type DataRow } from "@/components/common/data-table";
 import { DateTime } from "@/components/common/date-time";
 import { EmptyState } from "@/components/common/empty-state";
-import { ListStatistics, ListStatisticsSkeleton } from "@/components/common/list-statistics";
+import { ListAnalysis, preloadListStatistics } from "@/components/common/list-statistics";
+import { FillPage, ListPanel } from "@/components/common/list-panel";
 import { ListToolbar } from "@/components/common/list-toolbar";
 import { PageHeader } from "@/components/common/page-header";
 import { Pager } from "@/components/common/pager";
 import { StatCard, StatCardGrid } from "@/components/common/stat-card";
 import { StatusBadge, humanise, toneForStatus } from "@/components/common/status-badge";
-import { SyntheticBadge } from "@/components/common/synthetic-badge";
 import { ViewTabs } from "@/components/common/view-tabs";
 import { BulkAnalysisDialog } from "@/components/reviews/analysis-controls";
 import { AssessmentsTable } from "@/components/reviews/assessments-table";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import {
   decodeAssessmentCursor,
   encodeAssessmentCursor,
@@ -81,6 +80,12 @@ export default async function ReviewQueuePage(props: PageProps<"/reviews/queue">
     cursor: decodeAssessmentCursor(parsed.cursor),
   };
 
+  preloadListStatistics("assessments", org.organisation_id, {
+    queue: "verification",
+    classification: filters.classification,
+    eligibility: filters.eligibility,
+    synthetic: filters.synthetic,
+  });
   const client = await createClient();
   const [queue, retrievals] = await Promise.all([
     // The retrievals view only needs the queue's total, so it reads a single row.
@@ -106,8 +111,15 @@ export default async function ReviewQueuePage(props: PageProps<"/reviews/queue">
   const returned = retrievals.reduce((s, r) => s + r.reviews_returned, 0);
   const latest = `Latest ${n(retrievals.length)} retrievals`;
 
+  const statFilters = {
+    queue: "verification",
+    classification: filters.classification,
+    eligibility: filters.eligibility,
+    synthetic: filters.synthetic,
+  };
+
   return (
-    <>
+    <FillPage when={view === "queue"}>
       <PageHeader
         title="Review Analysis Queue"
         description="Flags from the assessor wait here for a person. Confirming a potential violation is what makes a business eligible for a dispute; nothing is reported automatically."
@@ -118,29 +130,35 @@ export default async function ReviewQueuePage(props: PageProps<"/reviews/queue">
                 <StarIcon /> All assessments
               </Link>
             </Button>
+            {view === "queue" ? (
+              <Suspense key={JSON.stringify(statFilters)} fallback={null}>
+                <ListAnalysis list="assessments" orgId={org.organisation_id} filtered={filtering} filters={statFilters} />
+              </Suspense>
+            ) : null}
             {can(org, "reviews.analyse") ? <BulkAnalysisDialog organisationId={org.organisation_id} /> : null}
           </>
         }
-      />
+      >
+        <StatCardGrid>
+          <StatCard
+            label="Awaiting verification"
+            value={awaitingLabel}
+            icon={StarIcon}
+            tone="rating"
+            hint={filtering ? "Matching these filters" : "Flags waiting for a person"}
+          />
+          <StatCard label="Retrievals in progress" value={n(inProgress)} icon={LoaderCircleIcon} tone={inProgress > 0 ? "info" : "default"} hint={latest} />
+          <StatCard
+            label="Failed retrievals"
+            value={n(failed)}
+            icon={TriangleAlertIcon}
+            tone={failed > 0 ? "critical" : "default"}
+            hint={`${n(samples)} returned a sample only`}
+          />
+          <StatCard label="Retrieval cost" value={formatAudMicros(cost)} icon={CircleDollarSignIcon} hint={`${n(returned)} reviews returned · ${latest.toLowerCase()}`} />
+        </StatCardGrid>
+      </PageHeader>
 
-      <StatCardGrid>
-        <StatCard
-          label="Awaiting verification"
-          value={awaitingLabel}
-          icon={StarIcon}
-          tone="rating"
-          hint={filtering ? "Matching these filters" : "Flags waiting for a person"}
-        />
-        <StatCard label="Retrievals in progress" value={n(inProgress)} icon={LoaderCircleIcon} tone={inProgress > 0 ? "info" : "default"} hint={latest} />
-        <StatCard
-          label="Failed retrievals"
-          value={n(failed)}
-          icon={TriangleAlertIcon}
-          tone={failed > 0 ? "critical" : "default"}
-          hint={`${n(samples)} returned a sample only`}
-        />
-        <StatCard label="Retrieval cost" value={formatAudMicros(cost)} icon={CircleDollarSignIcon} hint={`${n(returned)} reviews returned · ${latest.toLowerCase()}`} />
-      </StatCardGrid>
 
       <ViewTabs
         label="Queue views"
@@ -153,86 +171,74 @@ export default async function ReviewQueuePage(props: PageProps<"/reviews/queue">
 
       {view === "queue" ? (
         <>
-          <ListToolbar
-            searchParam={null}
-            filters={[
-              {
-                param: "classification",
-                label: "Classification",
-                allLabel: "All classifications",
-                className: "w-60",
-                options: CLASSIFICATIONS.map((c) => ({ value: c, label: CLASSIFICATION_INFO[c].label })),
-              },
-              {
-                param: "eligibility",
-                label: "Eligibility",
-                allLabel: "Any eligibility",
-                className: "w-56",
-                options: [
-                  { value: "potentially_eligible", label: "Potential violation" },
-                  { value: "needs_review", label: "Needs legal or records review" },
-                ],
-              },
-              {
-                param: "synthetic",
-                label: "Record type",
-                allLabel: "Real and synthetic",
-                options: [
-                  { value: "real", label: "Real only" },
-                  { value: "synthetic", label: "Synthetic only" },
-                ],
-              },
-            ]}
-          />
-          <Suspense
-            key={JSON.stringify([filters.classification, filters.eligibility, filters.synthetic])}
-            fallback={<ListStatisticsSkeleton cards={false} />}
+          <ListPanel
+        fill
+            label="Flagged reviews"
+            toolbar={
+              <ListToolbar
+                searchParam={null}
+                filters={[
+                  {
+                    param: "classification",
+                    label: "Classification",
+                    allLabel: "All classifications",
+                    className: "w-60",
+                    options: CLASSIFICATIONS.map((c) => ({ value: c, label: CLASSIFICATION_INFO[c].label })),
+                  },
+                  {
+                    param: "eligibility",
+                    label: "Eligibility",
+                    allLabel: "Any eligibility",
+                    className: "w-56",
+                    options: [
+                      { value: "potentially_eligible", label: "Potential violation" },
+                      { value: "needs_review", label: "Needs legal or records review" },
+                    ],
+                  },
+                  {
+                    param: "synthetic",
+                    label: "Record type",
+                    allLabel: "Real and synthetic",
+                    options: [
+                      { value: "real", label: "Real only" },
+                      { value: "synthetic", label: "Synthetic only" },
+                    ],
+                  },
+                ]}
+              />
+            }
+            footer={
+              <Pager
+                total={queue.total}
+                capped={queue.total_capped}
+                pageSize={QUEUE_PAGE_SIZE}
+                shown={queue.rows.length}
+                nextHref={nextHref}
+                noun="flagged reviews"
+              />
+            }
           >
-            <ListStatistics
-              list="assessments"
-              orgId={org.organisation_id}
-              filtered={filtering}
-              cards={false}
-              filters={{
-                queue: "verification",
-                classification: filters.classification,
-                eligibility: filters.eligibility,
-                synthetic: filters.synthetic,
-              }}
-            />
-          </Suspense>
-          <Card>
-            <CardContent>
-              {queue.rows.length === 0 ? (
-                <EmptyState
-                  icon={filtering ? ListChecksIcon : ShieldCheckIcon}
-                  title={filtering ? "No flagged reviews match these filters" : "Nothing to verify"}
-                  description={
-                    filtering
-                      ? "Remove a filter to see more."
-                      : "New flags from the assessor appear here for a person to confirm or correct."
-                  }
-                  action={
-                    <Button variant="outline" asChild>
-                      <Link href="/reviews/assessments">
-                        <StarIcon /> All assessments
-                      </Link>
-                    </Button>
-                  }
-                />
-              ) : (
-                <AssessmentsTable rows={queue.rows} canVerify={canVerify} />
-              )}
-            </CardContent>
-          </Card>
-          <Pager
-            total={queue.total}
-            capped={queue.total_capped}
-            pageSize={QUEUE_PAGE_SIZE}
-            shown={queue.rows.length}
-            nextHref={nextHref}
-            noun="flagged reviews"
-          />
+            {queue.rows.length === 0 ? (
+              <EmptyState
+                icon={filtering ? ListChecksIcon : ShieldCheckIcon}
+                title={filtering ? "No flagged reviews match these filters" : "Nothing to verify"}
+                description={
+                  filtering
+                    ? "Remove a filter to see more."
+                    : "New flags from the assessor appear here for a person to confirm or correct."
+                }
+                action={
+                  <Button variant="outline" asChild>
+                    <Link href="/reviews/assessments">
+                      <StarIcon /> All assessments
+                    </Link>
+                  </Button>
+                }
+              />
+            ) : (
+              <AssessmentsTable rows={queue.rows} canVerify={canVerify} />
+            )}
+          </ListPanel>
         </>
       ) : (
         <>
@@ -244,7 +250,7 @@ export default async function ReviewQueuePage(props: PageProps<"/reviews/queue">
           <RetrievalsTable retrievals={retrievals} />
         </>
       )}
-    </>
+    </FillPage>
   );
 }
 
@@ -269,7 +275,6 @@ function RetrievalsTable({ retrievals }: { retrievals: RetrievalListRow[] }) {
             <Link href={`/businesses/${r.business_id}`} className="font-medium text-foreground hover:text-brand-link hover:underline">
               {r.business?.display_name ?? "Business"}
             </Link>
-            <SyntheticBadge synthetic={r.is_synthetic} />
           </div>
           <div className="text-xs text-foreground-lighter">
             {humanise(r.trigger)} · <span className="font-mono">{r.provider_key}</span>

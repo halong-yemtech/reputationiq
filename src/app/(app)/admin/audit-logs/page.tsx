@@ -3,12 +3,19 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { AuditLogTable } from "@/components/admin/audit-log-table";
 import { AccessDenied } from "@/components/common/access-denied";
-import { ListStatistics, ListStatisticsSkeleton } from "@/components/common/list-statistics";
+import {
+  ListAnalysis,
+  ListStatistics,
+  ListStatisticsSkeleton,
+  loadListStatistics,
+  preloadListStatistics,
+} from "@/components/common/list-statistics";
 import { ListToolbar, type ToolbarFilter } from "@/components/common/list-toolbar";
+import { FillPage } from "@/components/common/list-panel";
 import { PageHeader } from "@/components/common/page-header";
 import { ToolbarSkeleton } from "@/components/common/skeletons";
 import { StatusBadge, humanise } from "@/components/common/status-badge";
-import { fetchAuditLogs, fetchListStatistics, fetchProfileNames, statBuckets, type AuditFilters } from "@/lib/data/queries";
+import { fetchAuditLogs, fetchStaffNames, statBuckets, type AuditFilters } from "@/lib/data/queries";
 import { ACTOR_TYPES } from "@/lib/events/envelope";
 import { createClient } from "@/lib/supabase/server";
 import { auditFiltersSchema } from "@/lib/validation/schemas";
@@ -33,14 +40,19 @@ export default async function AuditLogsPage(props: PageProps<"/admin/audit-logs"
   const filters: AuditFilters = Object.fromEntries(Object.entries(parsed).filter(([, v]) => v !== undefined));
   const filtering = Boolean(filters.action || filters.entity_type || filters.actor_type);
 
+  preloadListStatistics("audit", org.organisation_id, {});
+  preloadListStatistics("audit", org.organisation_id, {
+    action: filters.action,
+    entity_type: filters.entity_type,
+    actor_type: filters.actor_type,
+  });
   const supabase = await createClient();
-  const rows = await fetchAuditLogs(supabase, org.organisation_id, undefined, filters);
-  const names = await fetchProfileNames(
-    supabase,
-    rows.filter((r) => r.actor_type === "user" && r.actor_id).map((r) => r.actor_id as string),
-  );
+  const [rows, names] = await Promise.all([
+    fetchAuditLogs(supabase, org.organisation_id, undefined, filters),
+    fetchStaffNames(supabase).catch(() => new Map<string, string>()),
+  ]);
   return (
-    <>
+    <FillPage>
       <PageHeader
         title="Audit Logs"
         description="Append-only record of every privileged change: who, when, why, and the before and after state. The database rejects edits and deletions."
@@ -50,20 +62,28 @@ export default async function AuditLogsPage(props: PageProps<"/admin/audit-logs"
             Append-only
           </StatusBadge>
         }
+        actions={
+          <Suspense key={JSON.stringify([filters.action, filters.entity_type, filters.actor_type])} fallback={null}>
+            <ListAnalysis list="audit" orgId={org.organisation_id} filtered={filtering} filters={{ action: filters.action, entity_type: filters.entity_type, actor_type: filters.actor_type }} />
+          </Suspense>
+        }
+      >
+        <Suspense key={JSON.stringify([filters.action, filters.entity_type, filters.actor_type])} fallback={<ListStatisticsSkeleton variant="hero" />}>
+          <ListStatistics list="audit" orgId={org.organisation_id} filtered={filtering} filters={{ action: filters.action, entity_type: filters.entity_type, actor_type: filters.actor_type }} variant="hero" />
+        </Suspense>
+      </PageHeader>
+      <AuditLogTable
+        organisationId={org.organisation_id}
+        initialRows={rows}
+        actorNames={Object.fromEntries(names)}
+        filters={filters}
+        toolbar={
+          <Suspense fallback={<ToolbarSkeleton />}>
+            <AuditToolbar orgId={org.organisation_id} selected={filters} />
+          </Suspense>
+        }
       />
-      <Suspense fallback={<ToolbarSkeleton />}>
-        <AuditToolbar orgId={org.organisation_id} selected={filters} />
-      </Suspense>
-      <Suspense key={JSON.stringify([filters.action, filters.entity_type, filters.actor_type])} fallback={<ListStatisticsSkeleton />}>
-        <ListStatistics
-          list="audit"
-          orgId={org.organisation_id}
-          filtered={filtering}
-          filters={{ action: filters.action, entity_type: filters.entity_type, actor_type: filters.actor_type }}
-        />
-      </Suspense>
-      <AuditLogTable organisationId={org.organisation_id} initialRows={rows} actorNames={Object.fromEntries(names)} filters={filters} />
-    </>
+    </FillPage>
   );
 }
 
@@ -76,7 +96,7 @@ async function AuditToolbar({ orgId, selected }: { orgId: string; selected: Audi
   let actions: string[] = [];
   let entities: string[] = [];
   try {
-    const stats = await fetchListStatistics(await createClient(), orgId, "audit", {});
+    const stats = await loadListStatistics("audit", orgId, {});
     actions = statBuckets(stats, "by_action").map((b) => b.key);
     entities = statBuckets(stats, "by_entity_type").map((b) => b.key);
   } catch {

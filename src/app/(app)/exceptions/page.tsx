@@ -39,25 +39,26 @@ export default async function ExceptionsPage() {
             </Button>
           ) : null
         }
-      />
-      <StatCardGrid>
-        <StatCard
-          label="Open"
-          value={n(open)}
-          icon={CircleAlertIcon}
-          tone={open > 0 ? "warning" : "default"}
-          hint={rows.length >= 200 ? "Counting the latest 200 active" : "Waiting for someone to look"}
-        />
-        <StatCard label="Acknowledged" value={n(acknowledged)} icon={EyeIcon} tone="info" hint="Seen, not yet resolved" />
-        <StatCard
-          label="Critical or error"
-          value={n(severe)}
-          icon={OctagonAlertIcon}
-          tone={severe > 0 ? "critical" : "default"}
-          hint={`${n(critical)} critical among active exceptions`}
-        />
-        <StatCard label="Occurrences" value={n(occurrences)} icon={RepeatIcon} hint="Repeats grouped into the active exceptions" />
-      </StatCardGrid>
+      >
+        <StatCardGrid>
+          <StatCard
+            label="Open"
+            value={n(open)}
+            icon={CircleAlertIcon}
+            tone={open > 0 ? "warning" : "default"}
+            hint={rows.length >= 200 ? "Counting the latest 200 active" : "Waiting for someone to look"}
+          />
+          <StatCard label="Acknowledged" value={n(acknowledged)} icon={EyeIcon} tone="info" hint="Seen, not yet resolved" />
+          <StatCard
+            label="Critical or error"
+            value={n(severe)}
+            icon={OctagonAlertIcon}
+            tone={severe > 0 ? "critical" : "default"}
+            hint={`${n(critical)} critical among active exceptions`}
+          />
+          <StatCard label="Occurrences" value={n(occurrences)} icon={RepeatIcon} hint="Repeats grouped into the active exceptions" />
+        </StatCardGrid>
+      </PageHeader>
       <ExceptionsList organisationId={org.organisation_id} initialRows={rows} canManage={can(org, "exceptions.manage")} />
     </>
   );

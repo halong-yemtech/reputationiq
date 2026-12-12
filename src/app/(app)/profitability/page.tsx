@@ -99,39 +99,40 @@ export default async function ProfitabilityPage(props: PageProps<"/profitability
             options={PERIODS.map((m) => ({ value: String(m), label: `${m} months`, href: m === 12 ? "/profitability" : `/profitability?months=${m}` }))}
           />
         }
-      />
-      <StatCardGrid>
-        <StatCard
-          label="Invoiced (ex GST)"
-          value={formatAudCents(total.invoiced)}
-          icon={ReceiptTextIcon}
-          tone="brand"
-          hint={`GST ${formatAudCents(total.gst)}, held as a liability`}
-          chart={<Sparkline values={p.months.map((m) => m.invoiced_ex_gst_cents)} slot={2} />}
-        />
-        <StatCard
-          label="Collected (ex GST)"
-          value={formatAudCents(total.collected)}
-          icon={LandmarkIcon}
-          tone="info"
-          hint={collectedShare === null ? "Nothing invoiced in this period" : `${collectedShare}% of the amount invoiced`}
-          chart={<Sparkline values={p.months.map((m) => m.collected_ex_gst_cents)} slot={0} />}
-        />
-        <StatCard
-          label="Measured costs"
-          value={formatAudMicros(total.costs)}
-          icon={CreditCardIcon}
-          hint="Provider calls, AI, email and staff time"
-          chart={<Sparkline values={p.months.map((m) => m.costs_micros)} slot={1} />}
-        />
-        <StatCard
-          label="Cash contribution"
-          value={<span className={cn(contribution < 0 && "text-destructive")}>{formatAudCents(contribution)}</span>}
-          icon={contribution < 0 ? TrendingDownIcon : TrendingUpIcon}
-          tone={contribution < 0 ? "critical" : "brand"}
-          hint={contribution < 0 ? "Loss: collected ex GST − measured costs" : "Collected ex GST − measured costs"}
-        />
-      </StatCardGrid>
+      >
+        <StatCardGrid>
+          <StatCard
+            label="Invoiced (ex GST)"
+            value={formatAudCents(total.invoiced)}
+            icon={ReceiptTextIcon}
+            tone="brand"
+            hint={`GST ${formatAudCents(total.gst)}, held as a liability`}
+            chart={<Sparkline values={p.months.map((m) => m.invoiced_ex_gst_cents)} slot={2} />}
+          />
+          <StatCard
+            label="Collected (ex GST)"
+            value={formatAudCents(total.collected)}
+            icon={LandmarkIcon}
+            tone="info"
+            hint={collectedShare === null ? "Nothing invoiced in this period" : `${collectedShare}% of the amount invoiced`}
+            chart={<Sparkline values={p.months.map((m) => m.collected_ex_gst_cents)} slot={0} />}
+          />
+          <StatCard
+            label="Measured costs"
+            value={formatAudMicros(total.costs)}
+            icon={CreditCardIcon}
+            hint="Provider calls, AI, email and staff time"
+            chart={<Sparkline values={p.months.map((m) => m.costs_micros)} slot={1} />}
+          />
+          <StatCard
+            label="Cash contribution"
+            value={<span className={cn(contribution < 0 && "text-destructive")}>{formatAudCents(contribution)}</span>}
+            icon={contribution < 0 ? TrendingDownIcon : TrendingUpIcon}
+            tone={contribution < 0 ? "critical" : "brand"}
+            hint={contribution < 0 ? "Loss: collected ex GST − measured costs" : "Collected ex GST − measured costs"}
+          />
+        </StatCardGrid>
+      </PageHeader>
 
       <div className="grid gap-4 xl:grid-cols-3">
         <ChartCard

@@ -24,7 +24,6 @@ import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader, SectionHeading } from "@/components/common/page-header";
 import { StatCard, StatCardGrid } from "@/components/common/stat-card";
 import { StatusBadge, humanise, toneForStatus } from "@/components/common/status-badge";
-import { SyntheticBadge } from "@/components/common/synthetic-badge";
 import { CampaignActions } from "@/components/outreach/campaign-actions";
 import { CampaignForm } from "@/components/outreach/campaign-form";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -132,7 +131,6 @@ export default async function CampaignPage(props: PageProps<"/email/campaigns/[c
           meta={
             <>
               <StatusBadge tone={toneForStatus(c.status)}>{humanise(c.status)}</StatusBadge>
-              <SyntheticBadge synthetic={c.is_synthetic} />
               {c.approved_at ? (
                 <span className="text-xs text-foreground-lighter">
                   Approved <DateTime value={c.approved_at} />

@@ -17,7 +17,6 @@ import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader } from "@/components/common/page-header";
 import { StatCard, StatCardGrid } from "@/components/common/stat-card";
 import { StatusBadge, humanise, toneForStatus } from "@/components/common/status-badge";
-import { SyntheticBadge } from "@/components/common/synthetic-badge";
 import { IdentityDialog, IdentityStatusActions } from "@/components/outreach/admin-forms";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { fetchSendingIdentities } from "@/lib/data/queries";
@@ -83,7 +82,6 @@ export default async function EmailSettingsPage() {
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-medium text-foreground">{i.label}</span>
-              <SyntheticBadge synthetic={i.is_synthetic} />
             </div>
             <div className="font-mono text-xs break-all">
               {i.from_name} &lt;{i.from_address}&gt;
@@ -150,7 +148,26 @@ export default async function EmailSettingsPage() {
         title="Email Settings"
         description="Approved sending identities. Only the simulated provider exists: no real email can be sent until you select a provider, its terms are reviewed and live sending is explicitly approved."
         actions={<IdentityDialog organisationId={org.organisation_id} />}
-      />
+      >
+        <StatCardGrid>
+          <StatCard label="Sending identities" value={n(identities.length)} icon={AtSignIcon} hint={`${n(suspended)} suspended`} />
+          <StatCard
+            label="Approved to send"
+            value={n(approved.length)}
+            icon={BadgeCheckIcon}
+            tone={approved.length > 0 ? "brand" : "default"}
+            hint="Campaigns can use these"
+          />
+          <StatCard
+            label="Pending verification"
+            value={n(pending)}
+            icon={ClockIcon}
+            tone={pending > 0 ? "warning" : "default"}
+            hint="Approve before they can send"
+          />
+          <StatCard label="Daily sending limit" value={n(dailyCapacity)} icon={GaugeIcon} hint="Across approved identities" />
+        </StatCardGrid>
+      </PageHeader>
       {!unsubscribeReady || !webhookReady ? (
         <Alert>
           <TriangleAlertIcon className="text-warning" />
@@ -164,24 +181,6 @@ export default async function EmailSettingsPage() {
         </Alert>
       ) : null}
 
-      <StatCardGrid>
-        <StatCard label="Sending identities" value={n(identities.length)} icon={AtSignIcon} hint={`${n(suspended)} suspended`} />
-        <StatCard
-          label="Approved to send"
-          value={n(approved.length)}
-          icon={BadgeCheckIcon}
-          tone={approved.length > 0 ? "brand" : "default"}
-          hint="Campaigns can use these"
-        />
-        <StatCard
-          label="Pending verification"
-          value={n(pending)}
-          icon={ClockIcon}
-          tone={pending > 0 ? "warning" : "default"}
-          hint="Approve before they can send"
-        />
-        <StatCard label="Daily sending limit" value={n(dailyCapacity)} icon={GaugeIcon} hint="Across approved identities" />
-      </StatCardGrid>
 
       <SectionCard title="Delivery configuration" icon={SettingsIcon} description="Server settings that commercial email depends on.">
         <DetailGrid columns={2}>

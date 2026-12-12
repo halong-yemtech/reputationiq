@@ -1,21 +1,15 @@
 import { CalendarClockIcon, MapPinIcon, UserRoundIcon } from "lucide-react";
 import Link from "next/link";
 import { DateTime } from "@/components/common/date-time";
+import { NameAvatar } from "@/components/common/name-avatar";
 import { SortableHead } from "@/components/common/sortable-head";
 import { StatusBadge, humanise, toneForStatus } from "@/components/common/status-badge";
-import { SyntheticBadge } from "@/components/common/synthetic-badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { OpportunityListRow } from "@/lib/data/queries";
 import { industryName } from "@/lib/discovery/reference";
 import { formatAudMicros } from "@/lib/money";
+import { cn } from "@/lib/utils";
 import { ComplianceBadge, ScoreFlags, ScoreMeter } from "./score-display";
-
-const initials = (name: string) =>
-  name
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((w) => w[0]?.toUpperCase())
-    .join("");
 
 export function OpportunitiesTable({
   rows,
@@ -37,7 +31,7 @@ export function OpportunitiesTable({
           <SortableHead sort="value" defaultSort={leads ? "due" : "score"} toggle={false} align="right">
             Expected value
           </SortableHead>
-          <TableHead className="hidden md:table-cell">Cases</TableHead>
+          <TableHead className={cn("hidden md:table-cell", leads && "md:hidden 2xl:table-cell")}>Cases</TableHead>
           <TableHead>Compliance</TableHead>
           {leads ? (
             <>
@@ -54,20 +48,14 @@ export function OpportunitiesTable({
       <TableBody>
         {rows.map((o) => (
           <TableRow key={o.id}>
-            <TableCell className="max-w-72 whitespace-normal align-top">
+            <TableCell className="max-w-72 min-w-52 whitespace-normal align-top">
               <div className="flex items-start gap-3">
-                <span
-                  aria-hidden
-                  className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-surface-200 text-[11px] font-semibold text-foreground-light"
-                >
-                  {initials(o.business.display_name)}
-                </span>
+                <NameAvatar name={o.business.display_name} />
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <Link href={`/opportunities/${o.id}`} className="font-medium text-foreground hover:text-brand-link hover:underline">
                       {o.business.display_name}
                     </Link>
-                    <SyntheticBadge synthetic={o.is_synthetic} />
                   </div>
                   <div className="text-xs text-foreground-lighter">{industryName(o.industry_key)}</div>
                   {o.business.suburb || o.state ? (
@@ -82,7 +70,7 @@ export function OpportunitiesTable({
             <TableCell className="align-top">
               <ScoreMeter score={o.score} />
               {o.score_flags.length > 0 ? (
-                <div className="mt-1.5 max-w-52">
+                <div className="mt-1.5 max-w-56 min-w-44 whitespace-normal">
                   <ScoreFlags flags={o.score_flags} />
                 </div>
               ) : null}
@@ -92,15 +80,22 @@ export function OpportunitiesTable({
               {o.expected_cases !== null ? (
                 <div className="text-xs text-foreground-lighter">{o.expected_cases.toFixed(2)} expected cases</div>
               ) : null}
+              {/* Leads make room for owner and next action: the case counts move here below 2xl. */}
+              {leads ? (
+                <div className="text-xs text-foreground-lighter 2xl:hidden">
+                  <span className="tabular-nums">{o.confirmed_count}</span> confirmed
+                  {o.dataset === "sample" ? <span className="text-warning"> · sample</span> : null}
+                </div>
+              ) : null}
             </TableCell>
-            <TableCell className="hidden align-top text-sm md:table-cell">
+            <TableCell className={cn("hidden align-top text-sm md:table-cell", leads && "md:hidden 2xl:table-cell")}>
               <span className="tabular-nums">{o.confirmed_count}</span> confirmed
               <div className="text-xs text-foreground-lighter">
                 <span className="tabular-nums">{o.flagged_count}</span> awaiting a person
               </div>
               {o.dataset === "sample" ? <div className="text-xs text-warning">From a review sample</div> : null}
             </TableCell>
-            <TableCell className="max-w-64 whitespace-normal align-top">
+            <TableCell className="max-w-64 min-w-44 whitespace-normal align-top">
               <ComplianceBadge status={o.compliance_status} />
               {o.compliance_reasons[0] ? (
                 <div className="mt-1 text-xs text-foreground-lighter">{o.compliance_reasons[0]}</div>
@@ -110,9 +105,9 @@ export function OpportunitiesTable({
               <>
                 <TableCell className="hidden align-top lg:table-cell">
                   {o.owner_id ? (
-                    <span className="inline-flex items-center gap-1.5">
-                      <UserRoundIcon className="size-3.5 text-foreground-lighter" aria-hidden />
-                      {ownerNames.get(o.owner_id) ?? "Member"}
+                    <span className="flex max-w-36 items-center gap-1.5" title={ownerNames.get(o.owner_id) ?? "Member"}>
+                      <UserRoundIcon className="size-3.5 shrink-0 text-foreground-lighter" aria-hidden />
+                      <span className="truncate">{ownerNames.get(o.owner_id) ?? "Member"}</span>
                     </span>
                   ) : (
                     <span className="text-foreground-lighter">Unassigned</span>

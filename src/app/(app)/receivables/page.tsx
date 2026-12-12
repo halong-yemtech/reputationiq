@@ -65,33 +65,34 @@ export default async function ReceivablesPage() {
       <PageHeader
         title="Accounts Receivable"
         description={`Money owed on issued invoices as of ${formatIsoDate(r.as_of)}, by how long it is overdue. Disputed invoices are shown separately and receive no reminders.`}
-      />
-      <StatCardGrid>
-        <StatCard
-          label="Outstanding"
-          value={formatAudCents(r.outstanding_cents)}
-          icon={HandCoinsIcon}
-          tone={r.outstanding_cents > 0 ? "brand" : "default"}
-          hint={`${n(r.by_client.length)} client${r.by_client.length === 1 ? "" : "s"} owe money`}
-        />
-        <StatCard label="Open invoices" value={n(r.invoices)} icon={ReceiptTextIcon} hint="Issued and not yet paid" href="/invoices" />
-        <StatCard
-          label="Overdue"
-          value={formatAudCents(overdue)}
-          icon={ClockAlertIcon}
-          tone={overdue > 0 ? "critical" : "default"}
-          hint={`${formatAudCents(r.buckets.days_90_plus)} over 90 days`}
-          href="/invoices?view=overdue"
-        />
-        <StatCard
-          label="Disputed"
-          value={formatAudCents(r.disputed_cents)}
-          icon={MessageSquareWarningIcon}
-          tone={r.disputed_cents > 0 ? "warning" : "default"}
-          hint="No reminders while disputed"
-          href="/invoices?view=disputed"
-        />
-      </StatCardGrid>
+      >
+        <StatCardGrid>
+          <StatCard
+            label="Outstanding"
+            value={formatAudCents(r.outstanding_cents)}
+            icon={HandCoinsIcon}
+            tone={r.outstanding_cents > 0 ? "brand" : "default"}
+            hint={`${n(r.by_client.length)} client${r.by_client.length === 1 ? "" : "s"} owe money`}
+          />
+          <StatCard label="Open invoices" value={n(r.invoices)} icon={ReceiptTextIcon} hint="Issued and not yet paid" href="/invoices" />
+          <StatCard
+            label="Overdue"
+            value={formatAudCents(overdue)}
+            icon={ClockAlertIcon}
+            tone={overdue > 0 ? "critical" : "default"}
+            hint={`${formatAudCents(r.buckets.days_90_plus)} over 90 days`}
+            href="/invoices?view=overdue"
+          />
+          <StatCard
+            label="Disputed"
+            value={formatAudCents(r.disputed_cents)}
+            icon={MessageSquareWarningIcon}
+            tone={r.disputed_cents > 0 ? "warning" : "default"}
+            hint="No reminders while disputed"
+            href="/invoices?view=disputed"
+          />
+        </StatCardGrid>
+      </PageHeader>
 
       <div className="grid gap-4 xl:grid-cols-2">
         <ChartCard title="Aging" description="Outstanding incl. GST, by how long it is overdue" table={<AmountTable rows={buckets} label="Age" />}>

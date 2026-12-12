@@ -23,7 +23,6 @@ import { LiveRefresh } from "@/components/common/live-refresh";
 import { PageHeader, SectionHeading } from "@/components/common/page-header";
 import { StatCard, StatCardGrid } from "@/components/common/stat-card";
 import { StatusBadge, humanise, toneForStatus } from "@/components/common/status-badge";
-import { SyntheticBadge } from "@/components/common/synthetic-badge";
 import { RunControls } from "@/components/discovery/run-controls";
 import { hasActiveRun, runNote } from "@/components/discovery/runs-table";
 import { ProviderRequestsTable } from "@/components/providers/provider-requests-table";
@@ -165,42 +164,42 @@ export default async function RunPage(props: PageProps<"/discovery/runs/[runId]"
         meta={
           <>
             <StatusBadge tone={toneForStatus(run.status)}>{humanise(run.status)}</StatusBadge>
-            <SyntheticBadge synthetic={run.is_synthetic} />
             {note ? <span className="text-xs text-foreground-light">{note}</span> : null}
           </>
         }
         actions={can(org, "discovery.manage") ? <RunControls run={run} /> : null}
-      />
+      >
+        <StatCardGrid>
+          <StatCard
+            label="Segments"
+            value={`${n(run.segments_completed)} / ${n(run.segments_total)}`}
+            icon={LayersIcon}
+            tone="brand"
+            hint={`${pct(run.segments_completed, run.segments_total)} complete`}
+          />
+          <StatCard label="Pages" value={n(run.pages_fetched)} icon={FileStackIcon} hint={`${n(requests.length)}${requests.length >= 100 ? "+" : ""} provider requests`} />
+          <StatCard label="Seen" value={n(run.businesses_seen)} icon={EyeIcon} hint="Businesses returned by the provider" />
+          <StatCard label="New" value={n(run.businesses_new)} icon={Building2Icon} tone="brand" hint={`${pct(run.businesses_new, run.businesses_seen)} of those seen`} />
+          <StatCard label="Matched existing" value={n(run.businesses_matched)} icon={Link2Icon} hint="Linked to records already held" />
+          <StatCard label="Filtered out" value={n(run.businesses_filtered)} icon={FilterXIcon} hint="Outside the campaign's filters, not stored" />
+          <StatCard
+            label="Possible duplicates"
+            value={n(run.candidates_created)}
+            icon={CopyIcon}
+            tone={run.candidates_created > 0 ? "warning" : "default"}
+            hint="Waiting for a person to decide"
+            href={run.candidates_created > 0 ? "/businesses/duplicates" : undefined}
+          />
+          <StatCard
+            label="Cost / budget"
+            value={formatAudMicros(run.cost_micros)}
+            icon={CircleDollarSignIcon}
+            tone={budgetShare >= 0.9 ? "warning" : "default"}
+            hint={`of ${formatAudMicros(run.budget_micros)} budget (${pct(run.cost_micros, run.budget_micros)})`}
+          />
+        </StatCardGrid>
+      </PageHeader>
 
-      <StatCardGrid>
-        <StatCard
-          label="Segments"
-          value={`${n(run.segments_completed)} / ${n(run.segments_total)}`}
-          icon={LayersIcon}
-          tone="brand"
-          hint={`${pct(run.segments_completed, run.segments_total)} complete`}
-        />
-        <StatCard label="Pages" value={n(run.pages_fetched)} icon={FileStackIcon} hint={`${n(requests.length)}${requests.length >= 100 ? "+" : ""} provider requests`} />
-        <StatCard label="Seen" value={n(run.businesses_seen)} icon={EyeIcon} hint="Businesses returned by the provider" />
-        <StatCard label="New" value={n(run.businesses_new)} icon={Building2Icon} tone="brand" hint={`${pct(run.businesses_new, run.businesses_seen)} of those seen`} />
-        <StatCard label="Matched existing" value={n(run.businesses_matched)} icon={Link2Icon} hint="Linked to records already held" />
-        <StatCard label="Filtered out" value={n(run.businesses_filtered)} icon={FilterXIcon} hint="Outside the campaign's filters, not stored" />
-        <StatCard
-          label="Possible duplicates"
-          value={n(run.candidates_created)}
-          icon={CopyIcon}
-          tone={run.candidates_created > 0 ? "warning" : "default"}
-          hint="Waiting for a person to decide"
-          href={run.candidates_created > 0 ? "/businesses/duplicates" : undefined}
-        />
-        <StatCard
-          label="Cost / budget"
-          value={formatAudMicros(run.cost_micros)}
-          icon={CircleDollarSignIcon}
-          tone={budgetShare >= 0.9 ? "warning" : "default"}
-          hint={`of ${formatAudMicros(run.budget_micros)} budget (${pct(run.cost_micros, run.budget_micros)})`}
-        />
-      </StatCardGrid>
 
       {run.businesses_seen > 0 ? (
         <div className="grid gap-4 xl:grid-cols-2">

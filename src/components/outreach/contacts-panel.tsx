@@ -9,7 +9,6 @@ import { DataTable, type DataRow } from "@/components/common/data-table";
 import { DateTime } from "@/components/common/date-time";
 import { ReasonDialog } from "@/components/common/reason-dialog";
 import { StatusBadge, humanise } from "@/components/common/status-badge";
-import { SyntheticBadge } from "@/components/common/synthetic-badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -414,7 +413,6 @@ export function ContactsPanel({
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-mono text-xs">{c.value}</span>
-              <SyntheticBadge synthetic={c.is_synthetic} />
               {c.status !== "active" ? <StatusBadge tone="neutral">{humanise(c.status)}</StatusBadge> : null}
               {c.is_harvested ? <StatusBadge tone="critical">Harvested</StatusBadge> : null}
             </div>

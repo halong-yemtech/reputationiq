@@ -32,7 +32,6 @@ import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader, SectionHeading } from "@/components/common/page-header";
 import { StatCard, StatCardGrid } from "@/components/common/stat-card";
 import { StatusBadge, humanise, toneForStatus } from "@/components/common/status-badge";
-import { SyntheticBadge } from "@/components/common/synthetic-badge";
 import { formatIsoDate } from "@/components/finance/format";
 import { InvoiceActions } from "@/components/finance/invoice-actions";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -114,7 +113,6 @@ export default async function InvoicePage(props: PageProps<"/invoices/[invoiceId
             <StatusBadge tone={toneForStatus(invoice.status)}>{humanise(invoice.status)}</StatusBadge>
             {invoice.reminders_paused ? <StatusBadge tone="neutral">Reminders paused</StatusBadge> : null}
             {invoice.payment_arrangement ? <StatusBadge tone="info">Arrangement</StatusBadge> : null}
-            <SyntheticBadge synthetic={invoice.is_synthetic} />
           </>
         }
         actions={

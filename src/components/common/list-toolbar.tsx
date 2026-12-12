@@ -101,18 +101,18 @@ export function ListToolbar({
     (searchParam ? urlQuery !== "" : false);
 
   return (
-    <div className={cn("flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between", className)}>
+    <div className={cn("flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between", className)}>
       <div className="flex flex-1 flex-wrap items-center gap-2">
         {searchParam ? (
-          <div className="relative w-full sm:w-72">
-            <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-foreground-lighter" aria-hidden />
+          <div className="relative w-full sm:w-64">
+            <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-foreground-lighter" aria-hidden />
             <Input
               type="search"
               value={text}
               onChange={(e) => setText(e.target.value)}
               placeholder={searchPlaceholder ?? "Search"}
               aria-label={searchPlaceholder ?? "Search"}
-              className="h-9 pr-8 pl-8"
+              className={cn("h-8 pr-8 pl-8 text-[13px]", urlQuery && "border-brand/50 bg-brand/5")}
               maxLength={200}
             />
             {pending ? (
@@ -141,7 +141,7 @@ export function ListToolbar({
             >
               <SelectTrigger
                 aria-label={f.label}
-                className={cn("w-auto min-w-36 data-[size=default]:h-9", value !== (f.defaultValue ?? ANY) && "border-brand/50 bg-brand/5", f.className)}
+                className={cn("w-auto min-w-36 text-[13px]", value !== (f.defaultValue ?? ANY) && "border-brand/50 bg-brand/5 text-brand-link", f.className)}
               >
                 <SelectValue />
               </SelectTrigger>
@@ -160,7 +160,7 @@ export function ListToolbar({
           <Button
             variant="ghost"
             size="sm"
-            className="h-9 text-foreground-lighter"
+            className="h-8 text-foreground-lighter"
             onClick={() => {
               setText("");
               setPushed("");

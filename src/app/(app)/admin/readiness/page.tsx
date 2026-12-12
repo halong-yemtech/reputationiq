@@ -105,7 +105,26 @@ export default async function ReadinessPage() {
             </span>
           </>
         }
-      />
+      >
+        <StatCardGrid>
+          <StatCard label="Checks" value={n(checks.length)} icon={ClipboardListIcon} hint={`Across ${n(areas.length)} areas`} />
+          <StatCard label="Ready" value={n(ready)} icon={CircleCheckBigIcon} tone="brand" hint="Passing now" />
+          <StatCard
+            label="Needs review"
+            value={n(review)}
+            icon={TriangleAlertIcon}
+            tone={review > 0 ? "warning" : "default"}
+            hint="Not blocking, but check before go-live"
+          />
+          <StatCard
+            label="Blocking"
+            value={n(blocking)}
+            icon={CircleXIcon}
+            tone={blocking > 0 ? "critical" : "default"}
+            hint={blocking > 0 ? "Must be resolved first" : "Nothing blocks go-live approval"}
+          />
+        </StatCardGrid>
+      </PageHeader>
       {blocking > 0 ? (
         <Alert variant="destructive">
           <CircleXIcon />
@@ -125,24 +144,6 @@ export default async function ReadinessPage() {
         </Alert>
       )}
 
-      <StatCardGrid>
-        <StatCard label="Checks" value={n(checks.length)} icon={ClipboardListIcon} hint={`Across ${n(areas.length)} areas`} />
-        <StatCard label="Ready" value={n(ready)} icon={CircleCheckBigIcon} tone="brand" hint="Passing now" />
-        <StatCard
-          label="Needs review"
-          value={n(review)}
-          icon={TriangleAlertIcon}
-          tone={review > 0 ? "warning" : "default"}
-          hint="Not blocking, but check before go-live"
-        />
-        <StatCard
-          label="Blocking"
-          value={n(blocking)}
-          icon={CircleXIcon}
-          tone={blocking > 0 ? "critical" : "default"}
-          hint={blocking > 0 ? "Must be resolved first" : "Nothing blocks go-live approval"}
-        />
-      </StatCardGrid>
 
       <div className="grid gap-4 lg:grid-cols-2 lg:gap-6">
         {areas.map((area) => {

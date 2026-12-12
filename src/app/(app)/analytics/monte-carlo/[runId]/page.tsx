@@ -26,7 +26,6 @@ import { LiveRefresh } from "@/components/common/live-refresh";
 import { PageHeader } from "@/components/common/page-header";
 import { StatCard, StatCardGrid } from "@/components/common/stat-card";
 import { humanise, StatusBadge, toneForStatus } from "@/components/common/status-badge";
-import { SyntheticBadge } from "@/components/common/synthetic-badge";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Spinner } from "@/components/ui/spinner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -96,7 +95,6 @@ export default async function ForecastRunPage(props: PageProps<"/analytics/monte
         meta={
           <>
             <StatusBadge tone={toneForStatus(run.status)}>{humanise(run.status)}</StatusBadge>
-            <SyntheticBadge synthetic={run.is_synthetic} />
             <span className="text-xs text-foreground-lighter">
               Requested <DateTime value={run.created_at} />
             </span>

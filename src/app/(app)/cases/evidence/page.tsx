@@ -10,7 +10,6 @@ import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader } from "@/components/common/page-header";
 import { StatCard, StatCardGrid } from "@/components/common/stat-card";
 import { StatusBadge, humanise, toneForStatus } from "@/components/common/status-badge";
-import { SyntheticBadge } from "@/components/common/synthetic-badge";
 import { ViewTabs } from "@/components/common/view-tabs";
 import { Button } from "@/components/ui/button";
 import { fetchCaseEvidence, fetchProfileNames } from "@/lib/data/queries";
@@ -85,7 +84,6 @@ export default async function EvidencePage(props: PageProps<"/cases/evidence">) 
             <Link href={`/cases/${e.case_id}`} className="font-medium text-brand-link tabular-nums hover:underline">
               {e.case_number ? `C-${e.case_number}` : "Case"}
             </Link>
-            <SyntheticBadge synthetic={e.is_synthetic} />
           </span>
           <div className="max-w-48 truncate text-xs text-foreground-lighter">{e.business_name}</div>
         </div>
@@ -157,39 +155,40 @@ export default async function EvidencePage(props: PageProps<"/cases/evidence">) 
             </Link>
           </Button>
         }
-      />
+      >
+        <StatCardGrid>
+          <StatCard
+            label={`${humanise(status)} items`}
+            value={n(rows.length)}
+            icon={PaperclipIcon}
+            tone="brand"
+            hint={rows.length >= 200 ? "Showing the latest 200" : "Newest first"}
+          />
+          <StatCard label="Cases" value={n(cases)} icon={FolderOpenIcon} hint="With evidence in this view" />
+          {status === "pending" ? (
+            <StatCard
+              label="Ready for you to verify"
+              value={canVerify ? n(forMe) : "—"}
+              icon={UserCheckIcon}
+              tone={canVerify && forMe > 0 ? "warning" : "default"}
+              hint={canVerify ? "Added by someone else" : "Needs permission to verify evidence"}
+            />
+          ) : (
+            <StatCard label={`${humanise(status)} by you`} value={n(reviewedByMe)} icon={UserCheckIcon} hint="Your second-person checks" />
+          )}
+          <StatCard
+            label="Added by you"
+            value={n(mine)}
+            icon={UserPenIcon}
+            hint={status === "pending" ? "Someone else verifies these" : "In this view"}
+          />
+        </StatCardGrid>
+      </PageHeader>
       <ViewTabs
         label="Evidence status"
         value={status}
         tabs={STATUSES.map((s) => ({ value: s, label: TABS[s].label, icon: TABS[s].icon, href: s === "pending" ? "/cases/evidence" : `/cases/evidence?status=${s}` }))}
       />
-      <StatCardGrid>
-        <StatCard
-          label={`${humanise(status)} items`}
-          value={n(rows.length)}
-          icon={PaperclipIcon}
-          tone="brand"
-          hint={rows.length >= 200 ? "Showing the latest 200" : "Newest first"}
-        />
-        <StatCard label="Cases" value={n(cases)} icon={FolderOpenIcon} hint="With evidence in this view" />
-        {status === "pending" ? (
-          <StatCard
-            label="Ready for you to verify"
-            value={canVerify ? n(forMe) : "—"}
-            icon={UserCheckIcon}
-            tone={canVerify && forMe > 0 ? "warning" : "default"}
-            hint={canVerify ? "Added by someone else" : "Needs permission to verify evidence"}
-          />
-        ) : (
-          <StatCard label={`${humanise(status)} by you`} value={n(reviewedByMe)} icon={UserCheckIcon} hint="Your second-person checks" />
-        )}
-        <StatCard
-          label="Added by you"
-          value={n(mine)}
-          icon={UserPenIcon}
-          hint={status === "pending" ? "Someone else verifies these" : "In this view"}
-        />
-      </StatCardGrid>
       <DataTable
         noun="items"
         searchPlaceholder="Case number, business or description"

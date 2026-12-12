@@ -6,7 +6,6 @@ import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader } from "@/components/common/page-header";
 import { SegmentedLinks } from "@/components/common/segmented-links";
 import { StatCard, StatCardGrid } from "@/components/common/stat-card";
-import { StatusBadge } from "@/components/common/status-badge";
 import { MoneyBarList } from "@/components/finance/breakdown";
 import { MoneyColumnsChart } from "@/components/finance/charts";
 import { formatIsoDate } from "@/components/finance/format";
@@ -66,30 +65,31 @@ export default async function ExpensesPage(props: PageProps<"/expenses">) {
             options={PERIODS.map((p) => ({ value: String(p), label: `${p} days`, href: p === 30 ? "/expenses" : `/expenses?days=${p}` }))}
           />
         }
-      />
-      <StatCardGrid>
-        <StatCard
-          label={`Total, last ${e.days} days`}
-          value={formatAudMicros(e.total_micros)}
-          icon={CreditCardIcon}
-          tone="brand"
-          hint={`${n(events)} recorded event${events === 1 ? "" : "s"}`}
-        />
-        <StatCard label="Real costs" value={formatAudMicros(real)} icon={ReceiptIcon} hint="Excluding simulated calls" />
-        <StatCard
-          label="Of which simulated"
-          value={formatAudMicros(e.synthetic_micros)}
-          icon={FlaskConicalIcon}
-          tone="info"
-          hint="Recorded and labelled, not charged"
-        />
-        <StatCard
-          label="Daily average"
-          value={formatAudMicros(dailyAverage)}
-          icon={CalendarDaysIcon}
-          hint={topCategory ? `Largest: ${topCategory.name}` : "No costs in this period"}
-        />
-      </StatCardGrid>
+      >
+        <StatCardGrid>
+          <StatCard
+            label={`Total, last ${e.days} days`}
+            value={formatAudMicros(e.total_micros)}
+            icon={CreditCardIcon}
+            tone="brand"
+            hint={`${n(events)} recorded event${events === 1 ? "" : "s"}`}
+          />
+          <StatCard label="Real costs" value={formatAudMicros(real)} icon={ReceiptIcon} hint="Excluding simulated calls" />
+          <StatCard
+            label="Of which simulated"
+            value={formatAudMicros(e.synthetic_micros)}
+            icon={FlaskConicalIcon}
+            tone="info"
+            hint="Recorded and labelled, not charged"
+          />
+          <StatCard
+            label="Daily average"
+            value={formatAudMicros(dailyAverage)}
+            icon={CalendarDaysIcon}
+            hint={topCategory ? `Largest: ${topCategory.name}` : "No costs in this period"}
+          />
+        </StatCardGrid>
+      </PageHeader>
 
       <ChartCard
         title="By day"
@@ -142,7 +142,6 @@ export default async function ExpensesPage(props: PageProps<"/expenses">) {
                       <TableCell>
                         <span className="inline-flex flex-wrap items-center gap-2">
                           {c.name}
-                          {c.synthetic ? <StatusBadge tone="info">Simulated</StatusBadge> : null}
                         </span>
                         {c.estimated_micros !== null && c.estimated_micros !== c.amount_micros ? (
                           <div className="text-xs text-foreground-lighter">Estimated {formatAudMicros(c.estimated_micros)}</div>
@@ -168,7 +167,6 @@ export default async function ExpensesPage(props: PageProps<"/expenses">) {
                 label: (
                   <>
                     <span className="truncate">{c.name}</span>
-                    {c.synthetic ? <StatusBadge tone="info">Simulated</StatusBadge> : null}
                   </>
                 ),
                 value: c.amount_micros,

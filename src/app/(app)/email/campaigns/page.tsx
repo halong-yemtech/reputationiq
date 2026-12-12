@@ -8,7 +8,6 @@ import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader } from "@/components/common/page-header";
 import { StatCard, StatCardGrid } from "@/components/common/stat-card";
 import { StatusBadge, humanise, toneForStatus } from "@/components/common/status-badge";
-import { SyntheticBadge } from "@/components/common/synthetic-badge";
 import { Button } from "@/components/ui/button";
 import { fetchEmailCampaigns } from "@/lib/data/queries";
 import { formatAudMicros } from "@/lib/money";
@@ -47,7 +46,6 @@ export default async function CampaignsPage() {
             <Link href={`/email/campaigns/${c.id}`} className="font-medium text-foreground hover:text-brand-link hover:underline">
               {c.name}
             </Link>
-            <SyntheticBadge synthetic={c.is_synthetic} />
           </div>
           {c.description ? <div className="line-clamp-1 text-xs text-foreground-lighter">{c.description}</div> : null}
         </div>
@@ -82,32 +80,33 @@ export default async function CampaignsPage() {
             </Button>
           ) : null
         }
-      />
-      <StatCardGrid>
-        <StatCard label="Campaigns" value={n(campaigns.length)} icon={MegaphoneIcon} tone="brand" hint={`${n(count("draft"))} in draft`} />
-        <StatCard
-          label="Active"
-          value={n(active)}
-          icon={SendIcon}
-          tone="info"
-          hint={`Up to ${n(dailyCapacity)} emails a day`}
-          href="/email/queue"
-        />
-        <StatCard
-          label="Awaiting approval"
-          value={n(pending)}
-          icon={ClockIcon}
-          tone={pending > 0 ? "warning" : "default"}
-          hint="Needs an administrator"
-        />
-        <StatCard
-          label="Paused"
-          value={n(paused)}
-          icon={PauseCircleIcon}
-          tone={paused > 0 ? "warning" : "default"}
-          hint="Resuming needs the approval to still match"
-        />
-      </StatCardGrid>
+      >
+        <StatCardGrid>
+          <StatCard label="Campaigns" value={n(campaigns.length)} icon={MegaphoneIcon} tone="brand" hint={`${n(count("draft"))} in draft`} />
+          <StatCard
+            label="Active"
+            value={n(active)}
+            icon={SendIcon}
+            tone="info"
+            hint={`Up to ${n(dailyCapacity)} emails a day`}
+            href="/email/queue"
+          />
+          <StatCard
+            label="Awaiting approval"
+            value={n(pending)}
+            icon={ClockIcon}
+            tone={pending > 0 ? "warning" : "default"}
+            hint="Needs an administrator"
+          />
+          <StatCard
+            label="Paused"
+            value={n(paused)}
+            icon={PauseCircleIcon}
+            tone={paused > 0 ? "warning" : "default"}
+            hint="Resuming needs the approval to still match"
+          />
+        </StatCardGrid>
+      </PageHeader>
       <DataTable
         noun="campaigns"
         searchPlaceholder="Campaign name or description"

@@ -4,12 +4,12 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { ActivityFeed } from "@/components/activity/activity-feed";
 import { AccessDenied } from "@/components/common/access-denied";
-import { ListStatistics, ListStatisticsSkeleton } from "@/components/common/list-statistics";
+import { ListAnalysis, ListStatistics, ListStatisticsSkeleton, preloadListStatistics } from "@/components/common/list-statistics";
 import { ListToolbar } from "@/components/common/list-toolbar";
 import { PageHeader } from "@/components/common/page-header";
 import { humanise } from "@/components/common/status-badge";
 import { Button } from "@/components/ui/button";
-import { fetchActivity, fetchProfileNames, type ActivityFilters } from "@/lib/data/queries";
+import { fetchActivity, fetchStaffNames, type ActivityFilters } from "@/lib/data/queries";
 import { describeDomain, EVENT_DOMAINS, EVENT_ENTITY_TYPES } from "@/lib/events/catalog";
 import { ACTOR_TYPES } from "@/lib/events/envelope";
 import { createClient } from "@/lib/supabase/server";
@@ -35,12 +35,16 @@ export default async function ActivityPage(props: PageProps<"/activity">) {
   const filters: ActivityFilters = Object.fromEntries(Object.entries(parsed).filter(([, v]) => v !== undefined));
   const filtering = Boolean(filters.domain || filters.entity_type || filters.actor_type);
 
+  preloadListStatistics("activity", org.organisation_id, {
+    domain: filters.domain,
+    entity_type: filters.entity_type,
+    actor_type: filters.actor_type,
+  });
   const supabase = await createClient();
-  const rows = await fetchActivity(supabase, org.organisation_id, undefined, filters);
-  const names = await fetchProfileNames(
-    supabase,
-    rows.filter((r) => r.actor_type === "user" && r.actor_id).map((r) => r.actor_id as string),
-  );
+  const [rows, names] = await Promise.all([
+    fetchActivity(supabase, org.organisation_id, undefined, filters),
+    fetchStaffNames(supabase).catch(() => new Map<string, string>()),
+  ]);
 
   return (
     <>
@@ -49,6 +53,9 @@ export default async function ActivityPage(props: PageProps<"/activity">) {
         description="Every domain event the system has recorded. Events are append-only and carry a correlation id linking related steps."
         actions={
           <>
+            <Suspense key={JSON.stringify([filters.domain, filters.entity_type, filters.actor_type])} fallback={null}>
+              <ListAnalysis list="activity" orgId={org.organisation_id} filtered={filtering} filters={{ domain: filters.domain, entity_type: filters.entity_type, actor_type: filters.actor_type }} />
+            </Suspense>
             {can(org, "exceptions.read") ? (
               <Button variant="outline" asChild>
                 <Link href="/exceptions">
@@ -65,7 +72,11 @@ export default async function ActivityPage(props: PageProps<"/activity">) {
             ) : null}
           </>
         }
-      />
+      >
+        <Suspense key={JSON.stringify([filters.domain, filters.entity_type, filters.actor_type])} fallback={<ListStatisticsSkeleton variant="hero" />}>
+          <ListStatistics list="activity" orgId={org.organisation_id} filtered={filtering} filters={{ domain: filters.domain, entity_type: filters.entity_type, actor_type: filters.actor_type }} variant="hero" />
+        </Suspense>
+      </PageHeader>
       <ListToolbar
         searchParam={null}
         filters={[
@@ -89,14 +100,6 @@ export default async function ActivityPage(props: PageProps<"/activity">) {
           },
         ]}
       />
-      <Suspense key={JSON.stringify([filters.domain, filters.entity_type, filters.actor_type])} fallback={<ListStatisticsSkeleton />}>
-        <ListStatistics
-          list="activity"
-          orgId={org.organisation_id}
-          filtered={filtering}
-          filters={{ domain: filters.domain, entity_type: filters.entity_type, actor_type: filters.actor_type }}
-        />
-      </Suspense>
       <ActivityFeed organisationId={org.organisation_id} initialRows={rows} actorNames={Object.fromEntries(names)} filters={filters} />
     </>
   );

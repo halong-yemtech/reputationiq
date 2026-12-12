@@ -79,7 +79,19 @@ export default async function AcquisitionJobsPage(props: PageProps<"/acquisition
             </Link>
           </Button>
         }
-      />
+      >
+        <StatCardGrid>
+          <StatCard label="Runs in this view" value={inView} icon={HistoryIcon} tone="brand" hint={scope} />
+          <StatCard label="Pages fetched" value={n(pages)} icon={FileStackIcon} hint="One background job per page" />
+          <StatCard label="New businesses" value={n(found)} icon={Building2Icon} hint={`${n(matched)} matched existing records`} />
+          <StatCard
+            label="Provider spend"
+            value={formatAudMicros(spend)}
+            icon={CircleDollarSignIcon}
+            hint={`of ${formatAudMicros(budget)} budgeted for these runs`}
+          />
+        </StatCardGrid>
+      </PageHeader>
       <ViewTabs
         label="Filter runs"
         value={filterKey}
@@ -90,17 +102,6 @@ export default async function AcquisitionJobsPage(props: PageProps<"/acquisition
           href: key === "all" ? "/acquisition-jobs" : `/acquisition-jobs?filter=${key}`,
         }))}
       />
-      <StatCardGrid>
-        <StatCard label="Runs in this view" value={inView} icon={HistoryIcon} tone="brand" hint={scope} />
-        <StatCard label="Pages fetched" value={n(pages)} icon={FileStackIcon} hint="One background job per page" />
-        <StatCard label="New businesses" value={n(found)} icon={Building2Icon} hint={`${n(matched)} matched existing records`} />
-        <StatCard
-          label="Provider spend"
-          value={formatAudMicros(spend)}
-          icon={CircleDollarSignIcon}
-          hint={`of ${formatAudMicros(budget)} budgeted for these runs`}
-        />
-      </StatCardGrid>
       <section className="space-y-3">
         <SectionHeading title="Discovery runs" description={`The ${RUN_LIMIT} most recent runs matching the filter.`} />
         <RunsTable runs={runs} campaignNames={campaignNames} canManage={can(org, "discovery.manage")} emptyText="No runs match." />

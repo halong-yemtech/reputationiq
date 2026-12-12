@@ -87,38 +87,39 @@ export default async function CoveragePage() {
             </Link>
           </Button>
         }
-      />
-      <StatCardGrid>
-        <StatCard
-          label="Active businesses"
-          value={n(total.businesses)}
-          icon={Building2Icon}
-          tone="brand"
-          hint={
-            <>
-              {total.synthetic > 0 ? `${n(total.synthetic)} synthetic. ` : ""}
-              {coverage.unassigned > 0 ? `${coverage.unassigned} without a state or industry are not shown.` : ""}
-              {total.synthetic === 0 && coverage.unassigned === 0 ? "Across every state and industry" : ""}
-            </>
-          }
-          href="/businesses"
-        />
-        <StatCard
-          label="Segments swept"
-          value={`${n(share.swept)} of ${n(share.total)}`}
-          icon={LayersIcon}
-          tone="info"
-          hint={`${share.total > 0 ? Math.round((share.swept / share.total) * 100) : 0}% of state × industry segments`}
-        />
-        <StatCard label="Sweeps" value={n(total.sweeps)} icon={RefreshCwIcon} hint="Sweeps in total" />
-        <StatCard
-          label="Most recent sweep"
-          value={total.lastSweptAt ? <DateTime value={total.lastSweptAt} /> : "Never"}
-          icon={CalendarClockIcon}
-          hint="Discovery campaigns fill gaps"
-          href="/discovery"
-        />
-      </StatCardGrid>
+      >
+        <StatCardGrid>
+          <StatCard
+            label="Active businesses"
+            value={n(total.businesses)}
+            icon={Building2Icon}
+            tone="brand"
+            hint={
+              <>
+                {total.synthetic > 0 ? `${n(total.synthetic)} synthetic. ` : ""}
+                {coverage.unassigned > 0 ? `${coverage.unassigned} without a state or industry are not shown.` : ""}
+                {total.synthetic === 0 && coverage.unassigned === 0 ? "Across every state and industry" : ""}
+              </>
+            }
+            href="/businesses"
+          />
+          <StatCard
+            label="Segments swept"
+            value={`${n(share.swept)} of ${n(share.total)}`}
+            icon={LayersIcon}
+            tone="info"
+            hint={`${share.total > 0 ? Math.round((share.swept / share.total) * 100) : 0}% of state × industry segments`}
+          />
+          <StatCard label="Sweeps" value={n(total.sweeps)} icon={RefreshCwIcon} hint="Sweeps in total" />
+          <StatCard
+            label="Most recent sweep"
+            value={total.lastSweptAt ? <DateTime value={total.lastSweptAt} /> : "Never"}
+            icon={CalendarClockIcon}
+            hint="Discovery campaigns fill gaps"
+            href="/discovery"
+          />
+        </StatCardGrid>
+      </PageHeader>
 
       <div className="grid gap-4 xl:grid-cols-2">
         <ChartCard

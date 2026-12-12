@@ -132,7 +132,43 @@ export default async function BankingSettingsPage() {
       <PageHeader
         title="Banking Settings"
         description={`The bank account printed on invoices. A change is proposed by one administrator and approved by another, both verified with a second factor, and takes effect ${settings.delay_hours === 0 ? "on approval" : `${settings.delay_hours} hours after approval`}. Issued invoices keep the details they were issued with.`}
-      />
+      >
+        <StatCardGrid>
+          <StatCard
+            label="Active details"
+            value={active ? `Version ${active.version}` : "None"}
+            icon={LandmarkIcon}
+            tone={active ? "brand" : "critical"}
+            hint={active ? active.bank_name : "Invoices cannot be issued"}
+          />
+          <StatCard
+            label="Changes waiting"
+            value={waiting.length.toLocaleString("en-AU")}
+            icon={FileClockIcon}
+            tone={waiting.length > 0 ? "warning" : "default"}
+            hint={
+              waiting.some((v) => v.status === "proposed")
+                ? "A proposal needs a second administrator"
+                : waiting.length > 0
+                  ? "Approved, waiting to take effect"
+                  : "Nothing to approve"
+            }
+          />
+          <StatCard
+            label="Your second factor"
+            value={verified ? "Verified" : "Not verified"}
+            icon={verified ? ShieldCheckIcon : ShieldQuestionIcon}
+            tone={verified ? "brand" : "warning"}
+            hint={verified ? "This session can propose and approve" : "Verify below to propose or approve"}
+          />
+          <StatCard
+            label="Delay before a change applies"
+            value={settings.delay_hours === 0 ? "None" : `${settings.delay_hours} h`}
+            icon={TimerIcon}
+            hint={settings.delay_hours === 0 ? "Takes effect on approval" : "Counted from approval"}
+          />
+        </StatCardGrid>
+      </PageHeader>
       <Alert>
         <ShieldAlertIcon className="text-warning" />
         <AlertTitle>Bank details never change because of an email</AlertTitle>
@@ -142,41 +178,6 @@ export default async function BankingSettingsPage() {
         </AlertDescription>
       </Alert>
 
-      <StatCardGrid>
-        <StatCard
-          label="Active details"
-          value={active ? `Version ${active.version}` : "None"}
-          icon={LandmarkIcon}
-          tone={active ? "brand" : "critical"}
-          hint={active ? active.bank_name : "Invoices cannot be issued"}
-        />
-        <StatCard
-          label="Changes waiting"
-          value={waiting.length.toLocaleString("en-AU")}
-          icon={FileClockIcon}
-          tone={waiting.length > 0 ? "warning" : "default"}
-          hint={
-            waiting.some((v) => v.status === "proposed")
-              ? "A proposal needs a second administrator"
-              : waiting.length > 0
-                ? "Approved, waiting to take effect"
-                : "Nothing to approve"
-          }
-        />
-        <StatCard
-          label="Your second factor"
-          value={verified ? "Verified" : "Not verified"}
-          icon={verified ? ShieldCheckIcon : ShieldQuestionIcon}
-          tone={verified ? "brand" : "warning"}
-          hint={verified ? "This session can propose and approve" : "Verify below to propose or approve"}
-        />
-        <StatCard
-          label="Delay before a change applies"
-          value={settings.delay_hours === 0 ? "None" : `${settings.delay_hours} h`}
-          icon={TimerIcon}
-          hint={settings.delay_hours === 0 ? "Takes effect on approval" : "Counted from approval"}
-        />
-      </StatCardGrid>
 
       <SectionCard title="Second factor" icon={KeyRoundIcon}>
         <MfaPanel sessionAal={settings.session_aal} />

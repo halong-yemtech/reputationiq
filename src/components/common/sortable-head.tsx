@@ -26,8 +26,14 @@ export function SortableHead({
   toggle = true,
   align = "left",
   className,
+  extra,
+  col,
 }: {
   children: ReactNode;
+  /** Column key for TablePreferences (`data-col`), when the column can be hidden. */
+  col?: string;
+  /** Controls after the column name in the same cell, such as a search box or a filter menu. */
+  extra?: ReactNode;
   /** The `sort` value for this column; omit when the list has one order. */
   sort?: string;
   /** The list's order when the URL has no `sort`. */
@@ -64,20 +70,24 @@ export function SortableHead({
 
   if (active && !toggle) {
     return (
-      <TableHead aria-sort={dir === "asc" ? "ascending" : "descending"} className={cn(align === "right" && "text-right", className)}>
-        <span className={cn("inline-flex items-center gap-1 text-foreground", align === "right" && "flex-row-reverse")} title={description}>
-          {children}
-          <Icon className="size-3.5 shrink-0" aria-hidden />
-        </span>
+      <TableHead data-col={col} aria-sort={dir === "asc" ? "ascending" : "descending"} className={cn(align === "right" && "text-right", className)}>
+        <WithExtra extra={extra}>
+          <span className={cn("inline-flex items-center gap-1 text-foreground", align === "right" && "flex-row-reverse")} title={description}>
+            {children}
+            <Icon className="size-3.5 shrink-0" aria-hidden />
+          </span>
+        </WithExtra>
       </TableHead>
     );
   }
 
   return (
     <TableHead
+      data-col={col}
       aria-sort={active ? (dir === "asc" ? "ascending" : "descending") : "none"}
       className={cn(align === "right" && "text-right", className)}
     >
+      <WithExtra extra={extra}>
       <Link
         href={qs ? `${pathname}?${qs}` : pathname}
         scroll={false}
@@ -93,6 +103,17 @@ export function SortableHead({
         <Icon className={cn("size-3.5 shrink-0", !active && "opacity-50")} aria-hidden />
         <span className="sr-only">{description}</span>
       </Link>
+      </WithExtra>
     </TableHead>
+  );
+}
+
+function WithExtra({ extra, children }: { extra?: ReactNode; children: ReactNode }) {
+  if (!extra) return children;
+  return (
+    <div className="flex items-center gap-2">
+      <span className="shrink-0">{children}</span>
+      {extra}
+    </div>
   );
 }

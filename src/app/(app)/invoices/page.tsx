@@ -7,7 +7,6 @@ import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader } from "@/components/common/page-header";
 import { StatCard, StatCardGrid, type StatTone } from "@/components/common/stat-card";
 import { StatusBadge, humanise, toneForStatus } from "@/components/common/status-badge";
-import { SyntheticBadge } from "@/components/common/synthetic-badge";
 import { ViewTabs } from "@/components/common/view-tabs";
 import { formatIsoDate } from "@/components/finance/format";
 import { fetchInvoices, OPEN_INVOICE_STATUSES } from "@/lib/data/queries";
@@ -116,7 +115,6 @@ export default async function InvoicesPage(props: PageProps<"/invoices">) {
               <Link href={`/invoices/${i.id}`} className="font-medium text-brand-link tabular-nums hover:underline">
                 {i.number_label ?? "Draft"}
               </Link>
-              <SyntheticBadge synthetic={i.is_synthetic} />
             </span>
             {i.payment_reference ? <div className="font-mono text-[11px] text-foreground-lighter">{i.payment_reference}</div> : null}
           </div>
@@ -152,17 +150,18 @@ export default async function InvoicesPage(props: PageProps<"/invoices">) {
       <PageHeader
         title="Invoices"
         description="One invoice per agreement and billing cycle, drafted automatically when a removal is verified. Issuing numbers the invoice, freezes the approved bank details onto it and emails it from an approved template. Invoices are paid only from bank statement evidence."
-      />
+      >
+        <StatCardGrid>
+          {stats.map((s) => (
+            <StatCard key={s.label} label={s.label} value={s.value} icon={s.icon} tone={s.tone} hint={s.hint} />
+          ))}
+        </StatCardGrid>
+      </PageHeader>
       <ViewTabs
         label="Invoice views"
         value={view}
         tabs={(Object.keys(VIEWS) as View[]).map((v) => ({ value: v, label: VIEWS[v].label, href: v === "open" ? "/invoices" : `/invoices?view=${v}` }))}
       />
-      <StatCardGrid>
-        {stats.map((s) => (
-          <StatCard key={s.label} label={s.label} value={s.value} icon={s.icon} tone={s.tone} hint={s.hint} />
-        ))}
-      </StatCardGrid>
       <DataTable
         noun="invoices"
         searchPlaceholder="Invoice number, client or reference"

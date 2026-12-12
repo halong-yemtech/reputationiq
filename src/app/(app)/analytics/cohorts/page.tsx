@@ -9,7 +9,6 @@ import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader } from "@/components/common/page-header";
 import { StatCard, StatCardGrid } from "@/components/common/stat-card";
 import { StatusBadge } from "@/components/common/status-badge";
-import { SyntheticBadge } from "@/components/common/synthetic-badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { FUNNEL_METRIC_INFO, monthLabel, pct, rateText, rateWithInterval } from "@/lib/analytics/labels";
@@ -55,7 +54,7 @@ export default async function CohortsPage(props: PageProps<"/analytics/cohorts">
         title="Cohort Analysis"
         description="Units grouped by the month they entered a stage. A cohort is compared on successes within the same horizon, so older cohorts do not look better just for having had more time. Cohorts are mature once every unit has had the full horizon."
       />
-      <AnalyticsToolbar aside={<SyntheticBadge synthetic={c.is_synthetic} />}>
+      <AnalyticsToolbar>
         <OptionLinks
           label="Stage"
           options={FUNNEL_METRICS.map((m) => ({ value: m, label: FUNNEL_METRIC_INFO[m].label }))}

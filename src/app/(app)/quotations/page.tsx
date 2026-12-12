@@ -20,7 +20,6 @@ import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader } from "@/components/common/page-header";
 import { StatCard, StatCardGrid } from "@/components/common/stat-card";
 import { StatusBadge, humanise, toneForStatus } from "@/components/common/status-badge";
-import { SyntheticBadge } from "@/components/common/synthetic-badge";
 import { ViewTabs } from "@/components/common/view-tabs";
 import { formatAud } from "@/lib/commercial/pricing";
 import { fetchQuotations } from "@/lib/data/queries";
@@ -79,7 +78,6 @@ export default async function QuotationsPage(props: PageProps<"/quotations">) {
         <div>
           <span className="inline-flex items-center gap-2">
             <span className="font-medium text-foreground tabular-nums">Q-{q.quote_number}</span>
-            <SyntheticBadge synthetic={q.is_synthetic} />
           </span>
           <div className="text-xs text-foreground-lighter">
             {q.source === "ai" ? "AI (approved option)" : "Staff"}
@@ -124,7 +122,26 @@ export default async function QuotationsPage(props: PageProps<"/quotations">) {
       <PageHeader
         title="Quotations"
         description="Every quote sent, with the pricing version it used. Amounts are estimates: customers pay only for reviews whose removal is verified."
-      />
+      >
+        <StatCardGrid>
+          <StatCard
+            label="Quotes"
+            value={n(rows.length)}
+            icon={BadgeDollarSignIcon}
+            tone="brand"
+            hint={rows.length >= 200 ? "Showing the latest 200" : `${n(fromAi)} from AI-approved options`}
+          />
+          <StatCard label="Quoted value" value={formatAud(total)} icon={CircleDollarSignIcon} tone="info" hint="Estimate, incl. GST" />
+          <StatCard label="Accepted" value={n(accepted.length)} icon={BadgeCheckIcon} tone="brand" hint={`${formatAud(acceptedValue)} incl. GST`} />
+          <StatCard
+            label="Special prices"
+            value={n(special)}
+            icon={SparklesIcon}
+            tone={special > 0 ? "warning" : "default"}
+            hint="Outside the computed options"
+          />
+        </StatCardGrid>
+      </PageHeader>
       <ViewTabs
         label="Quotation status"
         value={status}
@@ -135,24 +152,6 @@ export default async function QuotationsPage(props: PageProps<"/quotations">) {
           href: s === "all" ? "/quotations" : `/quotations?status=${s}`,
         }))}
       />
-      <StatCardGrid>
-        <StatCard
-          label="Quotes"
-          value={n(rows.length)}
-          icon={BadgeDollarSignIcon}
-          tone="brand"
-          hint={rows.length >= 200 ? "Showing the latest 200" : `${n(fromAi)} from AI-approved options`}
-        />
-        <StatCard label="Quoted value" value={formatAud(total)} icon={CircleDollarSignIcon} tone="info" hint="Estimate, incl. GST" />
-        <StatCard label="Accepted" value={n(accepted.length)} icon={BadgeCheckIcon} tone="brand" hint={`${formatAud(acceptedValue)} incl. GST`} />
-        <StatCard
-          label="Special prices"
-          value={n(special)}
-          icon={SparklesIcon}
-          tone={special > 0 ? "warning" : "default"}
-          hint="Outside the computed options"
-        />
-      </StatCardGrid>
       <DataTable
         noun="quotes"
         searchPlaceholder="Quote number or business"

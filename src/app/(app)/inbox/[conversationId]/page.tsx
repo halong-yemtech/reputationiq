@@ -20,7 +20,6 @@ import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader } from "@/components/common/page-header";
 import { RatingPopover } from "@/components/reviews/rating-popover";
 import { StatusBadge, humanise, toneForStatus } from "@/components/common/status-badge";
-import { SyntheticBadge } from "@/components/common/synthetic-badge";
 import { StartNegotiationButton } from "@/components/commercial/negotiation-actions";
 import { ConversationThread } from "@/components/inbox/conversation-thread";
 import { ComplianceBadge } from "@/components/opportunities/score-display";
@@ -86,7 +85,6 @@ export default async function ConversationPage(props: PageProps<"/inbox/[convers
               <StatusBadge tone={c.status === "needs_attention" ? "warning" : toneForStatus(c.status)}>
                 {c.status === "needs_attention" ? "Needs a person" : humanise(c.status)}
               </StatusBadge>
-              <SyntheticBadge synthetic={c.is_synthetic} />
               <span className="inline-flex items-center gap-1.5 font-mono text-xs text-foreground-lighter">
                 <MailIcon className="size-3" aria-hidden />
                 {c.contact_address}

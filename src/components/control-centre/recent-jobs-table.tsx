@@ -6,7 +6,6 @@ import { DateTime } from "@/components/common/date-time";
 import { SectionCard } from "@/components/common/detail";
 import { EmptyState } from "@/components/common/empty-state";
 import { StatusBadge, humanise, toneForStatus } from "@/components/common/status-badge";
-import { SyntheticBadge } from "@/components/common/synthetic-badge";
 import type { JobRow } from "@/lib/data/queries";
 
 const options = (values: Iterable<string>, label: (v: string) => string = humanise) =>
@@ -48,7 +47,6 @@ export function RecentJobsTable({
       handler: (
         <span className="inline-flex items-center gap-1.5">
           <span className="font-mono text-xs text-foreground">{r.handler_key}</span>
-          <SyntheticBadge synthetic={r.is_synthetic} />
         </span>
       ),
       status: (

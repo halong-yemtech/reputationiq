@@ -7,7 +7,6 @@ import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader } from "@/components/common/page-header";
 import { StatCard, StatCardGrid } from "@/components/common/stat-card";
 import { StatusBadge, humanise, toneForStatus } from "@/components/common/status-badge";
-import { SyntheticBadge } from "@/components/common/synthetic-badge";
 import { CredentialForm, ProviderStatusActions } from "@/components/providers/provider-admin-actions";
 import { ProviderForm } from "@/components/providers/provider-form";
 import { ProviderRequestsTable } from "@/components/providers/provider-requests-table";
@@ -61,7 +60,6 @@ export default async function ProviderPage(props: PageProps<"/admin/integrations
           meta={
             <>
               <StatusBadge tone={toneForStatus(provider.status)}>{humanise(provider.status)}</StatusBadge>
-              <SyntheticBadge synthetic={provider.is_synthetic || provider.kind === "mock"} />
             </>
           }
           actions={<ProviderStatusActions provider={provider} />}

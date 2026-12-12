@@ -10,7 +10,6 @@ import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader } from "@/components/common/page-header";
 import { StatCard, StatCardGrid } from "@/components/common/stat-card";
 import { humanise, StatusBadge, toneForStatus } from "@/components/common/status-badge";
-import { SyntheticBadge } from "@/components/common/synthetic-badge";
 import { Button } from "@/components/ui/button";
 import { EXPERIMENT_METRIC_LABELS, pct } from "@/lib/analytics/labels";
 import { fetchExperimentChoices, fetchExperiments } from "@/lib/data/queries";
@@ -71,7 +70,6 @@ export default async function ExperimentsPage() {
           <Link href={`/analytics/experiments/${e.id}`} className="font-medium text-brand-link hover:underline">
             {e.name}
           </Link>
-          <SyntheticBadge synthetic={e.is_synthetic} />
         </span>
       ),
       campaign: e.campaign_name ? <span className="text-foreground-light">{e.campaign_name}</span> : "—",
@@ -110,31 +108,32 @@ export default async function ExperimentsPage() {
             </Button>
           ) : null
         }
-      />
-      <StatCardGrid>
-        <StatCard
-          label="Running"
-          value={n(running)}
-          icon={PlayIcon}
-          tone={running > 0 ? "info" : "default"}
-          hint="Assigning prospects to arms now"
-        />
-        <StatCard label="Drafts" value={n(drafts)} icon={FilePenLineIcon} hint="Registered, not started" />
-        <StatCard
-          label="Completed"
-          value={n(completed)}
-          icon={CircleCheckIcon}
-          tone={completed > 0 ? "brand" : "default"}
-          hint="Planned sample and duration reached"
-        />
-        <StatCard
-          label="Stopped or cancelled"
-          value={n(endedEarly)}
-          icon={CircleStopIcon}
-          tone={endedEarly > 0 ? "warning" : "default"}
-          hint="Inconclusive by design: no winner declared"
-        />
-      </StatCardGrid>
+      >
+        <StatCardGrid>
+          <StatCard
+            label="Running"
+            value={n(running)}
+            icon={PlayIcon}
+            tone={running > 0 ? "info" : "default"}
+            hint="Assigning prospects to arms now"
+          />
+          <StatCard label="Drafts" value={n(drafts)} icon={FilePenLineIcon} hint="Registered, not started" />
+          <StatCard
+            label="Completed"
+            value={n(completed)}
+            icon={CircleCheckIcon}
+            tone={completed > 0 ? "brand" : "default"}
+            hint="Planned sample and duration reached"
+          />
+          <StatCard
+            label="Stopped or cancelled"
+            value={n(endedEarly)}
+            icon={CircleStopIcon}
+            tone={endedEarly > 0 ? "warning" : "default"}
+            hint="Inconclusive by design: no winner declared"
+          />
+        </StatCardGrid>
+      </PageHeader>
       <DataTable
         noun="experiments"
         searchPlaceholder="Experiment, campaign or metric"

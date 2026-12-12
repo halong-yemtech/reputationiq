@@ -6,7 +6,6 @@ import { useMemo } from "react";
 import { DateTime } from "@/components/common/date-time";
 import { SectionCard, Timeline } from "@/components/common/detail";
 import { EmptyState } from "@/components/common/empty-state";
-import { SyntheticBadge } from "@/components/common/synthetic-badge";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { ACTIVITY_PAGE_SIZE, fetchActivity, queryKeys, type ActivityFilters, type ActivityRow } from "@/lib/data/queries";
@@ -97,7 +96,6 @@ export function ActivityFeed({
                   <div className="flex flex-col gap-1 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
                     <span className="flex min-w-0 flex-wrap items-center gap-2">
                       <span className="font-medium text-foreground">{describeEventType(e.event_type)}</span>
-                      <SyntheticBadge synthetic={e.is_synthetic} />
                     </span>
                     <span className="shrink-0 text-xs text-foreground-lighter">
                       <DateTime value={e.recorded_at} />

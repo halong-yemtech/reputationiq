@@ -9,7 +9,6 @@ import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader } from "@/components/common/page-header";
 import { StatCard, StatCardGrid } from "@/components/common/stat-card";
 import { StatusBadge } from "@/components/common/status-badge";
-import { SyntheticBadge } from "@/components/common/synthetic-badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { DURATION_INFO, outcomeLabel, pct } from "@/lib/analytics/labels";
 import { DURATION_KINDS, fetchDurations, type DurationKind } from "@/lib/data/queries";
@@ -99,7 +98,7 @@ export default async function StatisticalReportsPage(props: PageProps<"/analytic
         title="Statistical Reports"
         description="How long each step takes, measured without ignoring the units still in progress: open units are censored, and competing outcomes (an unsubscribe instead of a reply) are kept apart with cumulative incidence rather than treated as failures or dropped."
       />
-      <AnalyticsToolbar aside={<SyntheticBadge synthetic={d.is_synthetic} />}>
+      <AnalyticsToolbar>
         <OptionLinks
           label="Interval"
           options={DURATION_KINDS.map((k) => ({ value: k, label: DURATION_INFO[k].label }))}

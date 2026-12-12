@@ -3,6 +3,8 @@
 @import "shadcn/tailwind.css";
 
 @custom-variant dark (&:is(.dark *));
+/* Screens big enough for a page marked data-page-fill to fit the window and scroll inside itself. */
+@custom-variant page-fit (@media (width >= 64rem) and (height >= 40rem));
 
 /*
  * Theme: dark-first, cool slate neutrals with a green brand accent, soft
@@ -253,4 +255,64 @@
   .animate-nav-progress {
     animation: nav-progress 1.1s ease-in-out infinite;
   }
+}
+
+/*
+ * A business with a low rating (below 3.5): a warning stripe at the start of
+ * the row and a faint warning tint. Always paired with a "Low rating" label.
+ * Before the selected-row rules, so a selected row's ring wins.
+ */
+tr[data-low="true"] > td {
+  background-color: color-mix(in srgb, var(--warning) 6%, var(--card));
+}
+tr[data-low="true"]:hover > td {
+  background-color: color-mix(in srgb, var(--warning) 10%, var(--card));
+}
+tr[data-low="true"] > td:first-child {
+  box-shadow:
+    inset 3px 0 0 var(--warning),
+    inset -1px 0 0 var(--border);
+}
+
+/* Compact rows (TablePreferences). */
+[data-density="compact"] td[data-slot="table-cell"] {
+  padding-top: 0.3rem;
+  padding-bottom: 0.3rem;
+}
+[data-density="compact"] [data-secondary] {
+  display: none;
+}
+
+/*
+ * A selected table row (SelectableRow): rows cannot draw a border in a
+ * separated-border table, so each cell draws its share of a ring around the
+ * whole row. Unlayered, so it wins over a cell's own background and shadow
+ * (sticky cells keep an opaque background). The first cell keeps the pinned
+ * column's hairline on its right.
+ */
+tr[data-selected="true"] > td {
+  background-color: color-mix(in srgb, var(--brand) 9%, var(--card));
+  box-shadow:
+    inset 0 2px 0 var(--ring),
+    inset 0 -2px 0 var(--ring);
+}
+tr[data-selected="true"] > td:first-child {
+  box-shadow:
+    inset 2px 0 0 var(--ring),
+    inset 0 2px 0 var(--ring),
+    inset 0 -2px 0 var(--ring),
+    inset -1px 0 0 var(--border);
+}
+tr[data-selected="true"] > td:last-child {
+  box-shadow:
+    inset -2px 0 0 var(--ring),
+    inset 0 2px 0 var(--ring),
+    inset 0 -2px 0 var(--ring);
+}
+
+/* Overview cards (All Businesses): a soft brand glow at the top left and a cooler one at the right. */
+@utility bg-hero-glow {
+  background-image:
+    radial-gradient(52rem 15rem at 0% 0%, color-mix(in srgb, var(--brand) 14%, transparent), transparent 70%),
+    radial-gradient(40rem 13rem at 100% 0%, color-mix(in srgb, var(--viz-1) 10%, transparent), transparent 70%);
 }

@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 
 export type StatTone = "default" | "brand" | "info" | "warning" | "critical" | "rating";
 
-const TONES: Record<StatTone, string> = {
+export const STAT_TONES: Record<StatTone, string> = {
   default: "bg-surface-200 text-foreground-light",
   brand: "bg-brand/12 text-brand-link",
   info: "bg-info/12 text-info",
@@ -43,27 +43,23 @@ export function StatCard({
 }) {
   const body = (
     <>
-      <div className="flex items-start justify-between gap-3">
-        <p className="text-[13px] font-medium text-foreground-lighter">{label}</p>
+      <div className="flex items-center gap-2">
         {Icon ? (
-          <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-lg", TONES[tone])} aria-hidden>
-            <Icon className="size-4" />
+          <span className={cn("flex size-6 shrink-0 items-center justify-center rounded-md", STAT_TONES[tone])} aria-hidden>
+            <Icon className="size-3.5" />
           </span>
         ) : null}
+        <p className="truncate text-xs font-medium text-foreground-light">{label}</p>
       </div>
-      <div className="mt-1 flex items-end justify-between gap-3">
-        <div className="min-w-0">
-          <p className="truncate text-2xl font-semibold tracking-tight text-foreground tabular-nums">{value}</p>
-          {change ? <Change {...change} /> : null}
-          {hint ? <div className="mt-1 text-xs text-foreground-lighter">{hint}</div> : null}
-        </div>
-        {chart ? <div className="h-9 w-20 shrink-0">{chart}</div> : null}
-      </div>
+      <p className="mt-2 truncate text-2xl leading-7 font-semibold tracking-tight text-foreground tabular-nums">{value}</p>
+      {change ? <Change {...change} /> : null}
+      {hint ? <div className="mt-0.5 text-[11px] text-foreground-lighter">{hint}</div> : null}
+      {chart ? <div className="mt-auto h-10 w-full pt-2">{chart}</div> : null}
     </>
   );
   const classes = cn(
-    "group/stat relative flex flex-col rounded-xl border bg-card p-4 shadow-card transition-colors",
-    href && "hover:border-border-strong",
+    "group/stat relative flex min-w-0 flex-col rounded-xl border bg-card p-3.5 shadow-card transition-[border-color,box-shadow] in-data-hero:bg-card/75 in-data-hero:backdrop-blur-sm",
+    href && "hover:border-border-strong hover:shadow-md",
     className,
   );
   if (href) {
@@ -102,5 +98,5 @@ function Change({ value, label, goodWhen = "up" }: { value: number | null; label
 
 /** Responsive grid for stat cards. */
 export function StatCardGrid({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cn("grid gap-3 sm:grid-cols-2 xl:grid-cols-4", className)}>{children}</div>;
+  return <div className={cn("grid gap-2.5 sm:grid-cols-2 xl:grid-cols-4", className)}>{children}</div>;
 }
