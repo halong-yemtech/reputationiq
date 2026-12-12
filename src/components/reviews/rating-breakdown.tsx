@@ -68,36 +68,47 @@ function comparison(ind: ReviewIndicators, math: RatingMath): string {
  * the calculation that produces the average, and how it relates to the
  * listing's figure.
  */
+/** The listed rating (or the retrieved reviews' average) with its stars and where it comes from. */
+export function RatingHeadline({ indicators: ind, compact = false }: { indicators: ReviewIndicators; compact?: boolean }) {
+  const math = ratingMath(ind);
+  const headline = ind.reported_rating ?? math.average;
+  return (
+    <div className="flex items-center gap-3">
+      <span className={cn("font-semibold tracking-tight text-foreground tabular-nums", compact ? "text-3xl" : "text-4xl")}>
+        {headline !== null ? headline.toFixed(1) : "—"}
+      </span>
+      <div className="min-w-0 space-y-0.5">
+        <StarRating value={headline} showValue={false} size="md" />
+        <p className="text-xs text-foreground-lighter">
+          {ind.reported_rating !== null
+            ? `Listed rating · ${n(ind.reported_review_count ?? 0)} reviews${ind.reported_provider_key ? ` · via ${ind.reported_provider_key}` : ""}`
+            : `Average of ${n(math.reviews)} retrieved reviews`}
+        </p>
+      </div>
+    </div>
+  );
+}
+
 export function RatingBreakdown({
   indicators: ind,
   compact = false,
+  headline = true,
   className,
 }: {
   indicators: ReviewIndicators;
   /** Tighter layout for popovers. */
   compact?: boolean;
+  /** Leave out the rating at the top, when it is shown elsewhere. */
+  headline?: boolean;
   className?: string;
 }) {
   const math = ratingMath(ind);
-  const headline = ind.reported_rating ?? math.average;
   const max = Math.max(1, ...math.rows.map((r) => r.count));
   const terms = math.rows.map((r) => `${r.stars} × ${n(r.count)}`).join(" + ");
 
   return (
     <div className={cn("space-y-4", className)}>
-      <div className="flex items-center gap-3">
-        <span className={cn("font-semibold tracking-tight text-foreground tabular-nums", compact ? "text-3xl" : "text-4xl")}>
-          {headline !== null ? headline.toFixed(1) : "—"}
-        </span>
-        <div className="min-w-0 space-y-0.5">
-          <StarRating value={headline} showValue={false} size="md" />
-          <p className="text-xs text-foreground-lighter">
-            {ind.reported_rating !== null
-              ? `Listed rating · ${n(ind.reported_review_count ?? 0)} reviews${ind.reported_provider_key ? ` · via ${ind.reported_provider_key}` : ""}`
-              : `Average of ${n(math.reviews)} retrieved reviews`}
-          </p>
-        </div>
-      </div>
+      {headline ? <RatingHeadline indicators={ind} compact={compact} /> : null}
 
       {math.reviews > 0 ? (
         <>

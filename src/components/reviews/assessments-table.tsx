@@ -3,7 +3,6 @@ import Link from "next/link";
 import { DateTime } from "@/components/common/date-time";
 import { SortableHead } from "@/components/common/sortable-head";
 import { humanise } from "@/components/common/status-badge";
-import { SyntheticBadge } from "@/components/common/synthetic-badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { AssessmentListRow } from "@/lib/data/queries";
 import { ReviewExcerpt, type ExcerptReview } from "./review-excerpt";
@@ -44,7 +43,7 @@ export function AssessmentsTable({ rows, canVerify }: { rows: AssessmentListRow[
           const review: ExcerptReview = verify ?? { rating: a.rating, text: a.text, evidence: a.evidence };
           return (
             <TableRow key={a.id}>
-              <TableCell className="max-w-56 align-top whitespace-normal">
+              <TableCell className="max-w-56 min-w-44 align-top whitespace-normal">
                 <Link href={`/businesses/${a.business.id}`} className="font-medium text-foreground hover:text-brand-link hover:underline">
                   {a.business.display_name}
                 </Link>
@@ -58,7 +57,6 @@ export function AssessmentsTable({ rows, canVerify }: { rows: AssessmentListRow[
                   review={review}
                   meta={
                     <>
-                      <SyntheticBadge synthetic={a.is_synthetic} />
                       <span className="text-xs text-foreground-lighter">{a.review_age_days} days old</span>
                     </>
                   }

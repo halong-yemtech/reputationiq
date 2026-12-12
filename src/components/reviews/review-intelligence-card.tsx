@@ -19,7 +19,6 @@ import { SectionCard } from "@/components/common/detail";
 import { EmptyState } from "@/components/common/empty-state";
 import { SectionHeading } from "@/components/common/page-header";
 import { StatusBadge, humanise, toneForStatus } from "@/components/common/status-badge";
-import { SyntheticBadge } from "@/components/common/synthetic-badge";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import type { BusinessReviewIntelligence, ReviewIndicators } from "@/lib/data/queries";
@@ -252,7 +251,6 @@ function ReviewsTable({ reviews, canVerify }: { reviews: StoredReview[]; canVeri
               review={review}
               meta={
                 <>
-                  <SyntheticBadge synthetic={r.is_synthetic} />
                   {r.last_observation === "not_returned" ? <StatusBadge tone="neutral">Not returned by the last retrieval</StatusBadge> : null}
                   {r.author_label ? (
                     <span className="inline-flex items-center gap-1 text-xs text-foreground-lighter">
