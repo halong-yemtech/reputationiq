@@ -15,7 +15,7 @@ Nothing here switches anything on. Going live is a sequence of separate, recorde
 
 ## 2. Hosted project: changes to apply
 
-Apply the migrations not yet on the hosted project with `supabase db push --remote` from the approved commit (`DEPLOYMENT.md` §4.1; never the SQL editor). As of Phase 9 these are:
+Apply migrations with `supabase db push --remote` from the approved commit (`DEPLOYMENT.md` §4.1; never the SQL editor). The development project has every migration through `20261211002000` applied and recorded in its history (2026-12-11). A new project needs all of them. The most recent are:
 
 | Migration | Contents |
 | --- | --- |
@@ -25,6 +25,9 @@ Apply the migrations not yet on the hosted project with `supabase db push --remo
 | `20261211001700_finance.sql` | Invoices, bank details (maker–checker with MFA), statements, reconciliation, reminders |
 | `20261211001800_analytics.sql` | Funnel, cohorts, durations, experiments, forecasts, profitability |
 | `20261211001900_readiness.sql` | Synthetic labelling of statements and self-tests in simulation; readiness checks |
+| `20261211002000_sync_corrected_functions.sql` | Restates two functions corrected in place after the development project had applied them |
+
+A migration that a project has already applied must never be edited; correct it with a new migration. Two were edited in place, so the development project kept the earlier text of two functions until `20261211002000`. The drift was found by comparing a fingerprint of every function, constraint, trigger, index, policy, column, grant and schedule with a database built from this repository. Repeat that comparison after any manual change to a project.
 
 Preview with `--dry-run` first. Afterwards, run the security advisors and compare the exposed functions with the allowlist in `tests/db/security-posture.test.ts`.
 

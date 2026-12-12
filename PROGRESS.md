@@ -549,6 +549,21 @@ Specification §38–41. Work is on branch `feat/p9-readiness`.
 - The cross-tenant sweep proves refusal, not the absence of every logic flaw. RPCs that act only on the caller are allowlisted by name, and a new RPC with such a scope must be added to that list deliberately.
 - The simulation is deterministic in its scenario draws, but job ordering and generated ids vary, so counts differ slightly between runs. The invariants and refusals must hold on every run.
 
+## Hosted development project: drift fix and seed data (2026-12-11)
+
+- **Drift found and fixed.** A fingerprint of every function, constraint, trigger, index, policy, column, grant, schedule and reference row was compared with a database built from this repository. Two functions differed, because their migrations had been corrected in place after the project applied them:
+  - `private.classification_eligibility` mapped "insufficient information" to `needs_review`, so the project rejected the assessor's own output;
+  - `private.protect_marketing_consent` failed with "malformed array literal" when a merge moved a consent record.
+
+  `20261211002000_sync_corrected_functions.sql` restates both. With the owner's approval it was applied through the Management API, and the comparison now shows no differences.
+- **Migration history recorded.** With the owner's approval, `20261211000900` to `20261211002000` were recorded as applied. They had been run in the SQL editor, so a future `db push` would have re-run them.
+- **Seed data.** `pnpm seed:hosted` (`scripts/seed-hosted.mts`) loads the synthetic organisation described in `docs/DEPLOYMENT.md` §2, and `--remove` deletes it. Load, verification, reads as the owner under row-level security, and removal were each run against the project.
+- **Engine:**
+  - Bulk review analysis now repeats until every business is analysed; one request takes at most 200.
+  - The synthetic provider's daily spending limit is lifted, because the accelerated clock cannot reach tomorrow.
+  - Staff merge true duplicates (the mock's ground truth), add notes to qualified leads, and record the outreach policy.
+  - A `seed` scenario was added: 4 states × 5 industries × 100 businesses.
+
 ## Next
 
 Phases 1–9 are complete in simulation. What remains is outside the code: apply migrations `20261211001400` to `20261211001900` to the hosted project, enable MFA (TOTP) in Supabase Auth, run the staging rehearsal, and take the go-live decisions in `docs/PRODUCTION_READINESS.md` §7.
