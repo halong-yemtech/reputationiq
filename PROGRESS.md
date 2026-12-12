@@ -678,6 +678,7 @@ Specification §38–41. Work is on branch `feat/p9-readiness`.
   - Names for activity, audit logs, opportunities and leads come from one parallel read of the people you can see (`fetchStaffNames`), not a read that waits for the list.
   - The signed-in person's context (`get_my_context`) is kept in memory for a minute. It is cleared when memberships change.
   - Measured from this machine (about 170 ms to Sydney per round trip): the businesses page went from four waves of database calls to one. The list and its statistics now run side by side, about 0.55 s each.
+- **Fixed: `/login`, `/onboarding`, `/agree/…` and `/u/…` returned 404 in `next dev`.** Next 16.5 turns on strict route matching. The drawer's catch-all (`(app)/@drawer/[...catchAll]`) also matches those URLs, and the `(app)` layout's implicit `children` slot had no default file, so Next dropped those routes. `src/app/(app)/default.tsx` (calls `notFound()`) completes them; the production build did not report the problem.
 - **Slow queries (migration `20261212000500_query_performance.sql`).** Measured on the hosted project with `EXPLAIN ANALYZE`:
   - five indexes: the verification queue, a covering index for dashboard trends, the current-review check, activity statistics, and open outbox rows;
   - the assessments, activity and audit statistics make one pass with `GROUPING SETS` instead of 8–11 scans of spilled copies (assessments about 0.7 s to 0.3 s warm, and far less cold);
