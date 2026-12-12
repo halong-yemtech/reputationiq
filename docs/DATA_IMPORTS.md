@@ -157,15 +157,12 @@ An invalid override is ignored and the default used. A capability takes at most 
 
 These are separate, explicit owner decisions (`COMPLIANCE.md` §11):
 
-1. Legal review of:
-   - the OpenStreetMap and ABR licences for our use;
-   - the Google Maps Platform terms (findings so far are below);
-   - the privacy notice.
+1. **Legal review: done (owner, 2026-12-12).** It covered the OpenStreetMap and ABR licences, the Google Maps Platform terms and the privacy notice. The outcome is below.
 2. A Google Cloud project with billing alerts. Then an API key restricted to the Places API (New) and the Places Aggregate API, entered by the owner in Integration Settings (never in chat or files).
 3. Approved hosts `places.googleapis.com` and `areainsights.googleapis.com`.
 4. Two `http` provider configurations:
    - **Places:** `find_place_ids`, `check_place_match` and `sweep_place_ids` for `discovery`, `get_live_listing` for `display`, and `store_place_ids` on.
-   - **Aggregate:** `count_places` and `find_rated_places` for `analysis`, with `may_store` only if the legal review allows it, a retention of at most 30 days, and `store_place_ids` on. The built-in place types apply unless overridden.
+   - **Aggregate:** `count_places` and `find_rated_places` for `analysis`, with `may_store` on (the legal review allows it), a retention period, and `store_place_ids` on. The database keeps counts and flags at most 30 days, whatever the retention. The built-in place types apply unless overridden.
 5. A probe call, the organisation set to `live`, `LIVE_SIDE_EFFECTS_ENABLED=true`, and the `provider_calls` switch resumed.
 6. Approval for the first real import, and separately for the first live Google call.
 
@@ -173,6 +170,13 @@ These are separate, explicit owner decisions (`COMPLIANCE.md` §11):
 - **Place IDs** may be stored indefinitely (Places API and Places Aggregate API policies). This covers `known_places` and place links.
 - **Aggregate API counts** ("POI Count") may be cached for 30 consecutive days, only to calculate the customer's own values, and must then be deleted. Counts and flags are therefore never kept longer than 30 days, whatever retention a capability allows.
 - **Attribution:** Aggregate API results used as a standalone metric, or as an input to our values, must be attributed to Google Maps. The Market Map and Place Sweeps pages show "Google Maps" for real data.
-- **The low-rated flag** is not mentioned. The policies allow caching Google Maps Content "only as expressly permitted", and the terms forbid creating content from it. A flag recording that a place's rating was at or below a threshold may fall under that, so it needs the legal review. Until then, leave `may_store` off for live `find_rated_places`; the finder then refuses to start.
-- **Pre-GA limit:** the March 2025 terms list the Places Aggregate API as a Pre-GA offering for "a pre-production environment for testing purposes only". Check whether the current terms still say this. If they do, neither the market map nor the finder may use it for real work.
+- **The low-rated flag** is not mentioned. The policies allow caching Google Maps Content "only as expressly permitted", and the terms forbid creating content from it. A flag recording that a place's rating was at or below a threshold may fall under that, so it went to the legal review, which allowed it (below).
+- **Pre-GA limit:** the March 2025 terms list the Places Aggregate API as a Pre-GA offering for "a pre-production environment for testing purposes only". The legal review found that the current terms allow production use (below).
 - **Other limits** in the same section: Aggregate results must not drive decisions about individuals on housing, employment, credit or insurance, and our values must not stand in for, or allow reverse engineering of, the counts. Neither applies to how we use them.
+
+**Legal review outcome (owner, 2026-12-12).**
+- **Places Aggregate API:** the current Service Specific Terms allow production use, so the market map and the low-rated finder may use it for real work once the other gates are passed.
+- **Place IDs** may be kept indefinitely (`known_places`, place links).
+- **Low-rated flags** may be kept indefinitely. The database still deletes counts and flags after at most 30 days (`private.aggregate_retention_days`), because the archived terms limit cached Aggregate results to 30 days. Keeping flags longer needs a migration and a separate owner decision.
+- **OpenStreetMap (ODbL) and ABR (CC BY 3.0 AU)** data may be used internally in the CRM, with attribution.
+- **The privacy notice** for business contact data from these sources is cleared.

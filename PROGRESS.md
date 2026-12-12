@@ -790,12 +790,12 @@ Goal: build the business list for Perth from open data, link each business to it
 
 ### Not yet verified
 - `pnpm test` passed on 2026-12-12 (43 files, 548 tests), and CI passed on the pull request. `event-contracts.test.ts` now drives every POC event through one scenario: an OpenStreetMap import, Google links, a market map and a low-rated sweep. `pnpm test:e2e` was not run. The new RPCs have no dedicated DB tests yet, and the new queries (place links, market map, place sweeps) have no read-model contract tests.
-- The pages have not been opened in a browser. The low-rated list's embedded query (flags → known places → businesses) has not run through PostgREST.
+- The owner reviewed the pages in a browser on 2026-12-12. The ten POC page queries, including the low-rated list's embedded query (flags → known places → businesses), ran without errors against the hosted project (read-only, with no data yet), so they have not yet run with real rows.
 - **Applied to the hosted project on 2026-12-12** with `supabase db push --remote`: migrations `20261212000600` to `20261212000900`, 31 in all, none pending. A read-only check found the Perth market area, both sweep capabilities on the existing provider configurations, the two `place_sweep` events and the three new job handlers. The new tables are empty.
 - **No real data and no live Google call.** The Google adapters follow Google's published API reference but have never run against the service.
 
 ### Owner gates before real data (`COMPLIANCE.md` §11, gate 8)
-1. Legal review: the OpenStreetMap (ODbL) and ABR (CC BY 3.0 AU) licences for our use; the current Google Maps Platform Service Specific Terms, in particular whether the Places Aggregate API is still limited to pre-production testing and whether low-rated flags may be kept (`DATA_IMPORTS.md` §8).
+1. **Legal review: done (owner, 2026-12-12).** Cleared: the OpenStreetMap (ODbL) and ABR (CC BY 3.0 AU) data for internal use, the privacy notice, place IDs kept indefinitely, and production use of the Places Aggregate API. Low-rated flags may be kept indefinitely, but the database still deletes them after 30 days (see below and `DATA_IMPORTS.md` §8).
 2. A Google Cloud project with billing alerts, and an API key restricted to the Places API (New) and the Places Aggregate API, entered by the owner in Integration Settings.
 3. Approved hosts `places.googleapis.com` and `areainsights.googleapis.com`; `http` provider configurations with reviewed licence fields and `types.<industry>` parameters; a probe.
 4. The organisation set to `live`, `LIVE_SIDE_EFFECTS_ENABLED=true`, and `provider_calls` resumed.
@@ -805,8 +805,9 @@ Goal: build the business list for Perth from open data, link each business to it
 - **ABN matching** is strict: the same postcode and a matching name, with exactly one candidate. ABNs registered at a head-office postcode will not match a branch.
 - **The market map** has one area (Perth). Counts are of rated listings only; unrated listings are not counted.
 - **Without live mode,** the market map and live listings show synthetic data, labelled as such.
+- **Low-rated flags** are deleted after at most 30 days, like market counts, although the legal review allows keeping them indefinitely. The cap (`private.aggregate_retention_days`) follows the archived terms' 30-day limit for cached Aggregate results; keeping flags longer needs a migration and a separate owner decision.
 - **The rating drawer** has no live-listing tab. Imported businesses have no stored rating, so the drawer does not open for them. The live listing is on the business page.
 
 ## Next
 
-Phases 1–9 and the Perth data POC are complete in simulation. For the POC (including place sweeps): the DB tests pass and the migrations are applied to the hosted project (2026-12-12). What remains is a review in the browser, then the owner gates above. Otherwise, what remains is outside the code: enable MFA (TOTP) in Supabase Auth, run the staging rehearsal, and take the go-live decisions in `docs/PRODUCTION_READINESS.md` §7.
+Phases 1–9 and the Perth data POC are complete in simulation. For the POC (including place sweeps): the DB tests pass, the migrations are applied to the hosted project, and the owner's browser review and legal review are done (all 2026-12-12). What remains are owner gates 2 to 5 above: the Google Cloud project and API key, the approved hosts and `http` provider configurations, live mode, and the approvals for the first real import and the first live Google call. Otherwise, what remains is outside the code: enable MFA (TOTP) in Supabase Auth, run the staging rehearsal, and take the go-live decisions in `docs/PRODUCTION_READINESS.md` §7.
