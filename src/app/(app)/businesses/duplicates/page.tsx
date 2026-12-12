@@ -21,7 +21,6 @@ import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader } from "@/components/common/page-header";
 import { StatCard, StatCardGrid } from "@/components/common/stat-card";
 import { humanise } from "@/components/common/status-badge";
-import { SyntheticBadge } from "@/components/common/synthetic-badge";
 import { ViewTabs } from "@/components/common/view-tabs";
 import { CandidateActions } from "@/components/businesses/candidate-actions";
 import { MatchSignals } from "@/components/businesses/match-signals";
@@ -73,7 +72,6 @@ function Summary({ business, role }: { business: BusinessSummary; role: string }
         <Link href={`/businesses/${business.id}`} className="font-medium text-foreground hover:text-brand-link hover:underline">
           {business.display_name}
         </Link>
-        <SyntheticBadge synthetic={business.is_synthetic} />
       </div>
       <div className="flex items-start gap-1 text-xs text-foreground-light">
         <MapPinIcon className="mt-px size-3 shrink-0 text-foreground-lighter" aria-hidden />
@@ -166,7 +164,20 @@ export default async function DuplicatesPage(props: PageProps<"/businesses/dupli
         icon={CopyIcon}
         title="Possible duplicates"
         description="Records that look alike but did not meet the automatic-link threshold. Deterministic matches (same provider listing, ABN, phone or website with the same name) are linked automatically and never appear here."
-      />
+      >
+        <StatCardGrid>
+          <StatCard
+            label="Pairs"
+            value={`${n(rows.length)}${rows.length >= 100 ? "+" : ""}`}
+            icon={CopyIcon}
+            tone={status === "pending" && rows.length > 0 ? "warning" : "brand"}
+            hint={rows.length >= 100 ? "Showing the first 100" : STATUS_TABS[status].label}
+          />
+          <StatCard label="Same ABN" value={n(sameAbn)} icon={LandmarkIcon} hint="Pairs sharing a business number" />
+          <StatCard label="Same phone" value={n(samePhone)} icon={PhoneIcon} hint="Pairs sharing a phone number" />
+          <StatCard label="Same website" value={n(sameWebsite)} icon={GlobeIcon} hint="Pairs sharing a website domain" />
+        </StatCardGrid>
+      </PageHeader>
       <ViewTabs
         label="Filter by decision"
         value={status}
@@ -177,18 +188,6 @@ export default async function DuplicatesPage(props: PageProps<"/businesses/dupli
           href: s === "pending" ? "/businesses/duplicates" : `/businesses/duplicates?status=${s}`,
         }))}
       />
-      <StatCardGrid>
-        <StatCard
-          label="Pairs"
-          value={`${n(rows.length)}${rows.length >= 100 ? "+" : ""}`}
-          icon={CopyIcon}
-          tone={status === "pending" && rows.length > 0 ? "warning" : "brand"}
-          hint={rows.length >= 100 ? "Showing the first 100" : STATUS_TABS[status].label}
-        />
-        <StatCard label="Same ABN" value={n(sameAbn)} icon={LandmarkIcon} hint="Pairs sharing a business number" />
-        <StatCard label="Same phone" value={n(samePhone)} icon={PhoneIcon} hint="Pairs sharing a phone number" />
-        <StatCard label="Same website" value={n(sameWebsite)} icon={GlobeIcon} hint="Pairs sharing a website domain" />
-      </StatCardGrid>
       <DataTable
         noun="pairs"
         searchPlaceholder="Name, suburb, phone, website or ABN"

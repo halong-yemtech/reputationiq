@@ -27,7 +27,6 @@ import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader, SectionHeading } from "@/components/common/page-header";
 import { StarRating } from "@/components/common/star-rating";
 import { StatusBadge, humanise, toneForStatus } from "@/components/common/status-badge";
-import { SyntheticBadge } from "@/components/common/synthetic-badge";
 import { BusinessRecordActions } from "@/components/businesses/business-record-actions";
 import { CandidateActions } from "@/components/businesses/candidate-actions";
 import { MatchSignals } from "@/components/businesses/match-signals";
@@ -129,7 +128,6 @@ export default async function BusinessPage(props: PageProps<"/businesses/[busine
             <Link href={`/businesses/${c.other.id}`} className="font-medium text-foreground hover:text-brand-link hover:underline">
               {c.other.display_name}
             </Link>
-            <SyntheticBadge synthetic={c.other.is_synthetic} />
           </div>
           <div className="mt-0.5 flex items-center gap-1 text-xs text-foreground-lighter">
             <MapPinIcon className="size-3 shrink-0" aria-hidden />
@@ -177,7 +175,6 @@ export default async function BusinessPage(props: PageProps<"/businesses/[busine
         <div>
           <div className="flex items-center gap-2">
             <span className="font-mono text-xs">{s.provider_key}</span>
-            <SyntheticBadge synthetic={s.is_synthetic} />
           </div>
           <div className="text-xs text-foreground-lighter">{humanise(s.capability)}</div>
         </div>
@@ -210,11 +207,10 @@ export default async function BusinessPage(props: PageProps<"/businesses/[busine
         meta={
           <>
             <StatusBadge tone={toneForStatus(b.status)}>{humanise(b.status)}</StatusBadge>
-            <SyntheticBadge synthetic={b.is_synthetic} />
             <Badge variant="outline">{humanise(b.structure)}</Badge>
             {rated ? (
               <span className="inline-flex items-center gap-1.5">
-                <RatingPopover businessId={b.id} rating={rated.rating} count={rated.review_count} provider={rated.provider_key} />
+                <RatingPopover businessId={b.id} name={b.display_name} rating={rated.rating} count={rated.review_count} provider={rated.provider_key} />
                 <span className="text-xs text-foreground-lighter">via {rated.provider_key}</span>
               </span>
             ) : null}

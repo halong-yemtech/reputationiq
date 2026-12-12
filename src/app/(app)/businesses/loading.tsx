@@ -1,5 +1,5 @@
-import { ListPageSkeleton } from "@/components/common/skeletons";
+import { FillPageSkeleton } from "@/components/common/skeletons";
 
 export default function Loading() {
-  return <ListPageSkeleton stats />;
+  return <FillPageSkeleton />;
 }
