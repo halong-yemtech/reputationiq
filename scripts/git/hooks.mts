@@ -14,6 +14,7 @@ import {
   checkCommitMessage,
   checkIdentity,
   checkPullRequest,
+  checkPullRequestTarget,
   checkTagName,
   cleanMessage,
   forbiddenPath,
@@ -173,7 +174,7 @@ function prePush(remote: string | undefined, url: string | undefined): void {
         });
         continue;
       }
-      // Creating main on an empty remote (the initial import) is allowed.
+      // Creating a long-lived branch the remote does not have yet is allowed: main at the first import, staging and develop once.
     } else {
       violations.push(...checkBranchName(branch));
     }
@@ -207,6 +208,7 @@ function ci(): void {
 
   if (env.GITHUB_EVENT_NAME === "pull_request") {
     if (env.HEAD_REF) violations.push(...checkBranchName(env.HEAD_REF));
+    if (env.HEAD_REF && env.BASE_REF) violations.push(...checkPullRequestTarget(env.HEAD_REF, env.BASE_REF));
     violations.push(...checkPullRequest(env.PR_TITLE ?? "", env.PR_BODY ?? ""));
   }
 

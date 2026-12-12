@@ -67,7 +67,25 @@ export const COMMIT_SCOPES = [
 export const MAX_HEADER_LENGTH = 72;
 export const MAX_BODY_LINE_LENGTH = 100;
 export const MAX_BRANCH_LENGTH = 60;
-export const PROTECTED_BRANCHES = ["main"] as const;
+/**
+ * Long-lived branches. They change only by merging a pull request, are never
+ * force-pushed or deleted, and are never committed to directly:
+ * - develop: integration; every unit of work is squash-merged here;
+ * - staging: release candidates, merged from develop;
+ * - main: releases, merged from staging.
+ */
+export const PROTECTED_BRANCHES = ["main", "staging", "develop"] as const;
+
+/**
+ * The branches a pull request into staging or main may come from. A fix/
+ * branch may also go straight to either as a hotfix (then merge main back
+ * into develop). Pull requests into develop may come from any work branch,
+ * or from staging or main to bring a hotfix back.
+ */
+export const PULL_REQUEST_SOURCES: Readonly<Record<string, readonly string[]>> = {
+  staging: ["develop"],
+  main: ["staging"],
+};
 
 /**
  * Commit messages, pull request text, branch names and identities must not
@@ -120,6 +138,18 @@ export function checkBranchName(branch: string): Violation[] {
   return [...violations, ...forbiddenContent(branch, `Branch "${branch}"`)];
 }
 
+/** Promotions follow develop → staging → main (see PULL_REQUEST_SOURCES). */
+export function checkPullRequestTarget(head: string, base: string): Violation[] {
+  const sources = PULL_REQUEST_SOURCES[base];
+  if (!sources || sources.includes(head) || head.startsWith("fix/")) return [];
+  return [
+    {
+      rule: "pull-request-target",
+      message: `Pull requests into ${base} come from ${sources.join(" or ")}, or from a fix/ branch for a hotfix; "${head}" cannot. Open it into develop instead.`,
+    },
+  ];
+}
+
 /** Release tags only: `vMAJOR.MINOR.PATCH`. */
 export function checkTagName(tag: string): Violation[] {
   return /^v\d+\.\d+\.\d+$/.test(tag)
@@ -169,7 +199,7 @@ export function checkCommitMessage(message: string, options: MessageOptions = {}
   if (/^Revert ".+"$/.test(header)) return violations;
   if (/^(fixup|squash|amend)! /.test(header)) {
     if (!options.allowAutosquash) {
-      add("autosquash", "fixup!/squash! commits must be squashed (git rebase -i --autosquash main) before they are merged.");
+      add("autosquash", "fixup!/squash! commits must be squashed (git rebase -i --autosquash develop) before they are merged.");
     }
     return violations;
   }
