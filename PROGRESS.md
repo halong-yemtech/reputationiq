@@ -451,9 +451,7 @@ Work was on branch `feat/p5-negotiation`.
 - Bank detail changes are not yet emailed to owners and admins; they appear in the audit log and activity feed.
 - No credit notes: a wrong invoice is disputed, cancelled and reissued.
 
-## Phase 8: Quantitative analytics ✅ (code complete, simulation only; see "Not yet verified")
-
-Work is on branch `feat/p8-analytics`.
+## Phase 8: Quantitative analytics ✅ (code complete, simulation only; merged to `main` in PR #6)
 
 ### Delivered
 
@@ -499,6 +497,58 @@ Work is on branch `feat/p8-analytics`.
 - Model validation metrics exist as a library; there is no model registry or drift job yet.
 - Statistical reports read the newest 20,000 units per interval.
 
-## Next: Phase 9 (simulation, security, performance and readiness)
+## Phase 9: Simulation, security, performance and readiness ✅ (simulation only; see "Not yet verified")
 
-1. A full synthetic end-to-end simulation, security and performance testing and production readiness (specification §38–41).
+Specification §38–41. Work is on branch `feat/p9-readiness`.
+
+### Delivered
+
+**End-to-end simulation** (`tests/simulation/engine.ts`, `src/lib/simulation/scenario.ts`, `pnpm simulate`):
+- One call runs a synthetic organisation through every stage as staff and prospects would: setup with three people; configuration (sending identity, approved templates, pricing, legally reviewed terms, supervised AI, bank details by maker–checker with MFA, a service fact); discovery with API failures, duplicates and an optional provider outage; review analysis with checker verification; qualification; consented outreach; an A/B subject-line experiment; delivery with bounces, complaints and duplicate webhooks; prospects who ask the price, counteroffer and accept; agreements with authority checks; cases with evidence, four-eyes approval, submission, Google decisions and appeals; invoices; statements with on-time, late and unpaid payers, an unrelated deposit and re-imported files; reminders and escalation; completion; statistics, the experiment's results, a forecast and the pipeline self-test.
+- A strict scenario schema with seven presets (`baseline`, `full`, `low_delivery`, `hostile_market`, `unreliable_providers`, `tough_google`, `slow_payers`), every rate overridable with `--set`. Payment behaviour is stratified so the proportions hold with few invoices.
+- Staff actions the system refuses are reported, not hidden. Ten invariants are checked at the end; the CLI exits 1 if any fails (`docs/TESTING.md` §5).
+- The accelerated clock moves due dates back and makes queued work due. Limits counted per real minute (provider requests, emails) are raised for the simulated organisation, because an accelerated clock cannot stretch them.
+
+**Security sweep** (`tests/db/simulation-and-security.test.ts`): after a compact simulation, a member of another organisation calls all 128 user-executable RPCs. Each `uuid` argument is filled with a real victim record of the matching kind, and each action argument is tried with common verbs until validation passes. Every RPC refused with `42501`, apart from four that act only on the caller. That member and `anon` saw no victim rows in any of the tenant tables.
+
+**Performance** (`scripts/perf.mts`, `pnpm perf`): read paths as a signed-in owner at 20,000 businesses, plan checks for the hot list queries, job throughput and Monte Carlo timing (`docs/TESTING.md` §5).
+
+**Go-live readiness:**
+- `public.get_readiness_checks` (`organisation.manage`) runs 19 database checks across safety, access, commercial, email and integrations. Anything it cannot verify fails, including MFA where the Auth tables are absent.
+- The **Administration → Go-live Readiness** page adds the server-configuration and live-side-effect checks from the environment.
+- `docs/PRODUCTION_READINESS.md` holds the migrations to apply, the meaning and fix of each check, the rehearsal, security, monitoring, backups, incident steps and the go-live approval record.
+
+### Found and fixed by the simulation
+
+- Bank statements imported while an organisation is in simulation were stored as real money (`is_synthetic = false`) and reconciled synthetic invoices. They are now labelled synthetic, as are their transactions, events and reconciliation jobs (`20261211001900_readiness.sql`).
+- The pipeline self-test's workflow execution was not labelled synthetic. A self-test is now always synthetic (same migration).
+- Engine issues the simulation exposed, fixed in the engine:
+  - The provider's circuit breaker stays open in real time after an outage, so staff now reset it, as the runbook says.
+  - AI reply drafts wait for approval, so the simulation approves them.
+  - Rate limits are counted per real minute, so they are raised for the simulated organisation (see "Delivered").
+  - A bounded drain left review analysis half finished at 150 businesses, so drains now run until nothing is claimable.
+  - Google submissions are capped at 20 per rolling 24 hours. When a simulated day's quota is used, the clock now moves to the next day, so the cap stays enforced instead of refusing the rest.
+
+### Checked (2026-12-11)
+
+| Check | Result |
+| --- | --- |
+| `pnpm simulate --preset full` | ✅ 84 s. 150 businesses, 80 qualified, 134 emails, 10 agreements, 19 cases (13 removed) over 2 simulated days, 8 invoices (7 paid, 1 escalated). No refused actions; every invariant held |
+| `simulation-and-security.test.ts` | ✅ 7 passed in about 18 s (simulation, invariants, RPC sweep, RLS sweep, readiness) |
+| `pnpm perf` (20,000 businesses, 1,000 jobs) | ✅ recorded in `docs/TESTING.md` §5 |
+
+### Not yet verified
+
+- **Staging:** nothing in this phase has run against a Supabase project. Readiness checks that read Vault, Cron and Auth MFA have run only against the test shims (Cron) or their absence (Vault, MFA).
+- **The readiness page in a browser:** it compiles and builds but has not been viewed against data.
+- **The hosted Supabase project:** migrations `20261211001400` to `20261211001900` are not applied (`docs/PRODUCTION_READINESS.md` §2).
+
+### Known limitations and decisions
+
+- Performance figures are PGlite on one connection, not Supabase capacity. The funnel, cohorts and unit economics recompute every unit on each call (about 0.5 s for the funnel at 20,000 opportunities) and will need a daily snapshot past roughly 100,000 units.
+- The cross-tenant sweep proves refusal, not the absence of every logic flaw. RPCs that act only on the caller are allowlisted by name, and a new RPC with such a scope must be added to that list deliberately.
+- The simulation is deterministic in its scenario draws, but job ordering and generated ids vary, so counts differ slightly between runs. The invariants and refusals must hold on every run.
+
+## Next
+
+Phases 1–9 are complete in simulation. What remains is outside the code: apply migrations `20261211001400` to `20261211001900` to the hosted project, enable MFA (TOTP) in Supabase Auth, run the staging rehearsal, and take the go-live decisions in `docs/PRODUCTION_READINESS.md` §7.
