@@ -25,6 +25,12 @@ export const CAPABILITIES = [
   "refresh_business",
   "get_provider_usage",
   "get_provider_health",
+  "find_place_ids",
+  "check_place_match",
+  "get_live_listing",
+  "count_places",
+  "sweep_place_ids",
+  "find_rated_places",
 ] as const;
 export type Capability = (typeof CAPABILITIES)[number];
 
@@ -165,6 +171,129 @@ export interface SearchQuery {
   page_token: string | null;
 }
 
+/**
+ * Google place IDs (and the equivalent IDs of a test provider). The one
+ * Google value that may be stored indefinitely.
+ */
+export const placeIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,300}$/);
+
+/** What a business is looked up by: its own record, never provider data. */
+export interface PlaceQuery {
+  name: string;
+  street: string | null;
+  suburb: string | null;
+  state: string | null;
+  postcode: string | null;
+  latitude: number | null;
+  longitude: number | null;
+}
+
+/** find_place_ids: candidates in the provider's relevance order (IDs only). */
+export const placeCandidatesSchema = z.object({ place_ids: z.array(placeIdSchema).max(20) });
+export type PlaceCandidates = z.infer<typeof placeCandidatesSchema>;
+
+/**
+ * check_place_match: a verdict on one candidate and our own yes/no checks.
+ * Adapters compare the provider's address with the query in memory and
+ * return only this, so the provider's address never reaches the database.
+ */
+export const placeMatchSchema = z.object({
+  verdict: z.enum(["match", "mismatch", "unsure"]),
+  same_postcode: z.boolean().nullable(),
+  same_street_number: z.boolean().nullable(),
+  same_street: z.boolean().nullable(),
+  distance_band: z.enum(["under_100m", "under_500m", "over_500m"]).nullable(),
+});
+export type PlaceMatch = z.infer<typeof placeMatchSchema>;
+
+/** One review as the listing shows it, with the author attribution the provider requires. */
+export const liveReviewSchema = z.object({
+  author_name: z.string().max(200),
+  author_url: z.url().max(500).nullable(),
+  rating: z.number().int().min(1).max(5),
+  text: z.string().max(10000).nullable(),
+  relative_time: z.string().max(80).nullable(),
+  published_at: z.string().max(40).nullable(),
+});
+export type LiveReview = z.infer<typeof liveReviewSchema>;
+
+/**
+ * get_live_listing: shown to staff when they ask, with attribution, and
+ * never stored (Google allows at most five reviews, by relevance).
+ */
+export const liveListingSchema = z.object({
+  place_id: placeIdSchema,
+  name: z.string().max(300).nullable(),
+  rating: z.number().min(1).max(5).nullable(),
+  review_count: z.number().int().min(0).nullable(),
+  maps_url: z.url().max(500).nullable(),
+  reviews: z.array(liveReviewSchema).max(5),
+  /** Provider-required attribution lines, shown with the listing. */
+  attributions: z.array(z.object({ text: z.string().max(200), url: z.url().max(500).nullable() })).max(10),
+  is_synthetic: z.boolean(),
+});
+export type LiveListing = z.infer<typeof liveListingSchema>;
+
+/** count_places: listings in an area of one industry and rating band. */
+export interface AreaCountQuery {
+  area: { key: string; latitude: number; longitude: number; radius_m: number; population_estimate: number | null };
+  industry_key: string;
+  /** Inclusive rating bounds of the band. */
+  min_rating: number;
+  max_rating: number;
+  /** Live providers: the provider's place types for the industry (from the capability's request parameters). */
+  included_types: string[];
+}
+
+export const placeCountSchema = z.object({ count: z.number().int().min(0).max(2_147_483_647) });
+export type PlaceCount = z.infer<typeof placeCountSchema>;
+
+/** A latitude/longitude box (south-west to north-east corner), as Google's rectangle restriction takes it. */
+export interface GeoRect {
+  south: number;
+  west: number;
+  north: number;
+  east: number;
+}
+
+/** The area a sweep belongs to (mock providers place their synthetic world in it). */
+export type SweepArea = AreaCountQuery["area"];
+
+/** One page of an ID-only search for an industry inside a box (the place-ID sweep). */
+export interface PlaceSweepQuery {
+  area: SweepArea;
+  rect: GeoRect;
+  industry_key: string;
+  /** Search text for the industry, e.g. "dentist". */
+  text_query: string;
+  /** Live providers: one place type that results must have, or null. */
+  included_type: string | null;
+  /** Opaque token from the previous page; null for the first page. */
+  page_token: string | null;
+}
+
+export const placeIdPageSchema = z.object({
+  place_ids: z.array(placeIdSchema).max(20),
+  next_page_token: z.string().min(1).max(4000).nullable(),
+});
+export type PlaceIdPage = z.infer<typeof placeIdPageSchema>;
+
+/** Places of an industry inside a box whose rating is within bounds (the low-rated finder). */
+export interface RatedRectQuery {
+  area: SweepArea;
+  rect: GeoRect;
+  industry_key: string;
+  min_rating: number;
+  max_rating: number;
+  /** Live providers: the provider's place types for the industry. */
+  included_types: string[];
+}
+
+/** Google returns place IDs only when 100 or fewer places match. */
+export const RATED_PLACES_LIST_MAX = 100;
+export const ratedPlaceListSchema = z.object({ place_ids: z.array(placeIdSchema).max(RATED_PLACES_LIST_MAX) });
+export type RatedPlaceList = z.infer<typeof ratedPlaceListSchema>;
+
 export interface BusinessDataProvider {
   readonly key: string;
   readonly isSynthetic: boolean;
@@ -187,6 +316,13 @@ export interface BusinessDataProvider {
   refreshBusiness(providerBusinessId: string, ctx: CallContext): Promise<ProviderResponse<BusinessDetails>>;
   getProviderUsage(ctx: CallContext): Promise<ProviderResponse<ProviderUsage>>;
   getProviderHealth(ctx: CallContext): Promise<ProviderResponse<ProviderHealth>>;
+  findPlaceIds(query: PlaceQuery, ctx: CallContext): Promise<ProviderResponse<PlaceCandidates>>;
+  checkPlaceMatch(placeId: string, query: PlaceQuery, ctx: CallContext): Promise<ProviderResponse<PlaceMatch>>;
+  getLiveListing(placeId: string, ctx: CallContext): Promise<ProviderResponse<LiveListing>>;
+  countPlaces(query: AreaCountQuery, ctx: CallContext): Promise<ProviderResponse<PlaceCount>>;
+  sweepPlaceIds(query: PlaceSweepQuery, ctx: CallContext): Promise<ProviderResponse<PlaceIdPage>>;
+  countPlacesInRect(query: RatedRectQuery, ctx: CallContext): Promise<ProviderResponse<PlaceCount>>;
+  listPlacesInRect(query: RatedRectQuery, ctx: CallContext): Promise<ProviderResponse<RatedPlaceList>>;
 }
 
 /** Runtime view of a provider configuration, as returned by provider_call_begin (no secrets). */
@@ -196,6 +332,9 @@ export const providerRuntimeSchema = z.object({
   name: z.string(),
   kind: z.enum(["mock", "http"]),
   timeout_ms: z.number().int().positive(),
+  base_url: z.string().nullish(),
+  auth_type: z.string().nullish(),
+  auth_param_name: z.string().nullish(),
   mock_settings: z.record(z.string(), z.unknown()).default({}),
   is_synthetic: z.boolean(),
   store_place_ids: z.boolean(),

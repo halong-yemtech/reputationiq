@@ -31,6 +31,7 @@ import { BusinessRecordActions } from "@/components/businesses/business-record-a
 import { CandidateActions } from "@/components/businesses/candidate-actions";
 import { MatchSignals } from "@/components/businesses/match-signals";
 import { ContactsPanel } from "@/components/outreach/contacts-panel";
+import { PlaceLinkSection } from "@/components/places/place-link-section";
 import { RatingPopover } from "@/components/reviews/rating-popover";
 import { ReviewIntelligenceCard } from "@/components/reviews/review-intelligence-card";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -41,6 +42,7 @@ import {
   fetchBusinessReviewIntelligence,
   fetchProfileNames,
   fetchOpportunityIdForBusiness,
+  fetchPlaceLink,
   QueryError,
   type BusinessDetail,
 } from "@/lib/data/queries";
@@ -87,6 +89,7 @@ export default async function BusinessPage(props: PageProps<"/businesses/[busine
   const reviewsPromise = can(org, "reviews.read") ? alongside(fetchBusinessReviewIntelligence(client, businessId)) : null;
   const opportunityPromise = can(org, "opportunities.read") ? alongside(fetchOpportunityIdForBusiness(client, businessId)) : null;
   const contactsPromise = can(org, "contacts.read") ? alongside(fetchBusinessContacts(client, businessId)) : null;
+  const placeLinkPromise = alongside(fetchPlaceLink(client, businessId));
   const namesPromise = contactsPromise
     ? alongside(
         contactsPromise.then((contacts) =>
@@ -100,7 +103,13 @@ export default async function BusinessPage(props: PageProps<"/businesses/[busine
 
   const detail = await detailPromise;
   if (!detail) notFound();
-  const [reviews, opportunityId, contacts, names] = await Promise.all([reviewsPromise, opportunityPromise, contactsPromise, namesPromise]);
+  const [reviews, opportunityId, contacts, names, placeLink] = await Promise.all([
+    reviewsPromise,
+    opportunityPromise,
+    contactsPromise,
+    namesPromise,
+    placeLinkPromise,
+  ]);
   const contactNames = names ? Object.fromEntries(names) : {};
 
   const b = detail.business;
@@ -357,6 +366,20 @@ export default async function BusinessPage(props: PageProps<"/businesses/[busine
               </section>
             ) : null}
 
+            <SectionCard
+              title="Google listing"
+              icon={MapPinIcon}
+              description="The business's Google place ID (the only Google value kept) and, once linked, its live rating and reviews on request."
+            >
+              <PlaceLinkSection
+                businessId={b.id}
+                link={placeLink}
+                placeId={detail.identifiers.find((i) => i.kind === "place_id")?.value ?? null}
+                canManage={canManage && b.status === "active"}
+                canViewLive={can(org, "reviews.read")}
+              />
+            </SectionCard>
+
             {reviews ? (
               <ReviewIntelligenceCard
                 businessId={b.id}
@@ -443,6 +466,20 @@ export default async function BusinessPage(props: PageProps<"/businesses/[busine
                   ))}
                 </ul>
               )}
+              {detail.identifiers.some((i) => i.namespace.startsWith("dataset_")) ? (
+                <p className="mt-2 border-t pt-2 text-[11px] text-foreground-lighter">
+                  {detail.identifiers.some((i) => i.namespace === "dataset_osm") ? (
+                    <>
+                      Contains data from{" "}
+                      <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer" className="hover:underline">
+                        © OpenStreetMap contributors
+                      </a>{" "}
+                      (ODbL).{" "}
+                    </>
+                  ) : null}
+                  {detail.identifiers.some((i) => i.namespace === "dataset_abr") ? "Contains ABN Bulk Extract data (ABR, CC BY 3.0 AU)." : null}
+                </p>
+              ) : null}
             </SectionCard>
 
             <SectionCard title="Locations" icon={MapPinnedIcon}>

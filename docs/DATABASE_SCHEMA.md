@@ -128,6 +128,23 @@ pgmq queues: `jobs_critical`, `jobs_default`, `jobs_bulk` (tables `pgmq.q_*`, ar
 | `opportunity_scores` | Append-only score history: components, probabilities used, inputs, expected cases, revenue, costs and contribution (micros), flags, compliance at the time, model and scorer versions; one per job | `opportunities.read` |
 | `opportunity_notes` | Append-only staff notes | `opportunities.read` |
 
+### Perth data POC
+| Table | Purpose | RLS read |
+| --- | --- | --- |
+| `business_imports` | One per open-data import: dataset (`osm`, `abr`), status (state machine `business_import`), file name, region, licence and attribution, counters (received, created, matched, enriched, candidates, unmatched, ambiguous, invalid), failure reason, `is_synthetic` | `businesses.read` |
+| `business_import_batches` | Primary key (import, seq): the result of each uploaded batch (counts only), so a repeated batch is not applied twice | `businesses.read` |
+| `business_place_links` | One per business: provider, status (state machine `place_link`), linked place ID, up to five candidate place IDs, candidates checked, our address-check verdicts (`match_checks`, no provider content), note, current job, run count, who resolved it; linked or uncertain requires a place ID | `businesses.read` |
+| `market_areas` | Reference: key, name, state, centre, radius and population estimate (seeded with `perth`: 50 km around the CBD) | signed in |
+| `market_map_runs` | One per run: provider, areas, industries, recount, cells total/done/fresh/failed, budget and cost (micros), status (state machine `market_map_run`), failure reason; one active run per organisation | `discovery.read` |
+| `market_map_cells` | The run's cells (area × industry × band) in order, with status; deleted 30 days after the run finishes | `discovery.read` |
+| `market_counts` | Primary key (organisation, provider, area, industry, band): the latest count, when it was observed, `retain_until`, `is_synthetic`. No listing content | `discovery.read` |
+| `place_sweep_runs` | One per sweep: provider, kind (`ids` or `rated`), area, industries, rating bounds (rated only), depth limit, boxes total/done/split/capped/failed, places found and flagged, budget and cost (micros), status (state machine `place_sweep_run`), failure reason; one active sweep per organisation | `discovery.read` |
+| `place_sweep_cells` | The sweep's boxes: industry, search text (ID sweeps), depth, south/west/north/east, status (`pending`, `running`, `done`, `split`, `capped`, `failed`), step, pages, result count, attempts; deleted 30 days after the sweep finishes | `discovery.read` |
+| `known_places` | Primary key (organisation, provider, place ID): industries it was found under, the linked CRM business (kept in step by a trigger on `business_identifiers`), first and last seen, last sweep, `is_synthetic`. Place IDs only | `discovery.read` |
+| `place_rating_flags` | Primary key and foreign key (organisation, provider, place ID) → `known_places`: industry, rating bounds matched, sweep, `observed_at`, `retain_until`, `is_synthetic`. No rating or listing content | `discovery.read` |
+
+`provider_requests` gains `market_map_run_id` and `place_sweep_run_id`. Constraint `provider_configs_key_not_dataset` reserves the `dataset_` prefix for import namespaces, and `business_identifiers.source` allows `import`.
+
 ### Planned tables (specification §35)
 Added by the phase that needs them: contacts and provenance (P4 with consent); consents, suppression, templates and versions, campaigns, sequences, email queue, outbound and inbound messages, threads, email events, conversations and messages (P4); AI decisions, negotiations, offers, pricing rules and versions, quotations, agreements and items, authorisations, clients (P5); review cases, evidence, approvals, report submissions, status checks, outcomes, appeals (P6); invoices and items, bank accounts, bank transactions, payments, payment matches, reminders, expenses (P7); experiments, variants, assignments, results, further statistical models (survival, forecasting), cohorts, forecasts, simulation runs (P8).
 
@@ -185,8 +202,28 @@ Added by the phase that needs them: contacts and provenance (P4 with consent); c
 
 The allowlist is exactly these 46 (`tests/db/security-posture.test.ts`).
 
+Perth data POC (also on the allowlist):
+
+| RPC | Permission | Effect |
+| --- | --- | --- |
+| `start_business_import(org, dataset, region, file_name, synthetic)` | `businesses.manage` | Opens an import with its licence and attribution |
+| `import_business_batch(import, seq, items)` | `businesses.manage` | Up to 250 rows; OpenStreetMap rows go through `ingest_business`, ABN rows through `enrich_business_from_abr`; a repeated `seq` returns the first result |
+| `finish_business_import(import, status, reason?)` | `businesses.manage` | Completes, fails or cancels the import |
+| `request_place_links(org, filters, limit ≤ 500)` | `businesses.manage` | Queues one `place.link_business` job per eligible business |
+| `request_place_link(business, relink)` | `businesses.manage` | One business; `relink` starts again from the search |
+| `resolve_place_link(business, confirm or reject, note?)` | `businesses.manage` | Confirm links; reject needs a note and removes the identifier |
+| `live_listing_begin(business)` | `reviews.read` | Opens a `get_live_listing` request for a linked business (or says to wait) |
+| `live_listing_finish(request, outcome, …)` | `reviews.read` | Records the outcome and cost only |
+| `start_market_map_run(org, provider, areas, industries, budget_micros, recount)` | `discovery.manage` | Checks the licence (`analysis`, storage), skips fresh cells, queues the first cell |
+| `cancel_market_map_run(run, reason)` | `discovery.manage` | Cancels; counted cells are kept |
+| `start_place_sweep(org, provider, kind, area, industries, max_rating, budget_micros)` | `discovery.manage` | Checks the licence (`store_place_ids`; for `rated`, `analysis`, storage and, for HTTP, `types.<industry>`), creates one box per industry, queues the first |
+| `cancel_place_sweep(run, reason)` | `discovery.manage` | Cancels; places and flags found are kept |
+| `place_live_begin(org, place_id)` | `reviews.read` | Opens a `get_live_listing` request for a place in `known_places` (finish with `live_listing_finish`) |
+| `get_place_sweep_summary(org)` | `discovery.read` | Places, linked and unexpired flags, in total and by industry (counts only) |
+
+
 ### Service RPCs (`service_role` only)
-`dispatch_outbox`, `claim_jobs`, `complete_job`, `fail_job`, `defer_job`, `enqueue_job`, `publish_event`, `acquire_job_lock`, `release_job_lock`, `record_cost_event`, `start_worker_run`, `finish_worker_run`, `complete_self_test`; Phase 2: `discovery_begin_page`, `discovery_record_page`, `discovery_fail_run`, `finish_provider_request`, `business_refresh_begin`, `business_refresh_record`; Phase 3: `review_fetch_begin`, `review_fetch_record`, `review_fetch_fail`, `review_assessment_batch`, `record_review_assessments`, `opportunity_score_begin`, `record_opportunity_score`, `opportunity_rescore_sweep`, `statistics_outcome_counts`, `record_probability_estimates`. Every Phase 2 and 3 service RPC checks the caller still holds the job's lease (`RQ004`).
+`dispatch_outbox`, `claim_jobs`, `complete_job`, `fail_job`, `defer_job`, `enqueue_job`, `publish_event`, `acquire_job_lock`, `release_job_lock`, `record_cost_event`, `start_worker_run`, `finish_worker_run`, `complete_self_test`; Phase 2: `discovery_begin_page`, `discovery_record_page`, `discovery_fail_run`, `finish_provider_request`, `business_refresh_begin`, `business_refresh_record`; Phase 3: `review_fetch_begin`, `review_fetch_record`, `review_fetch_fail`, `review_assessment_batch`, `record_review_assessments`, `opportunity_score_begin`, `record_opportunity_score`, `opportunity_rescore_sweep`, `statistics_outcome_counts`, `record_probability_estimates`. Every Phase 2 and 3 service RPC checks the caller still holds the job's lease (`RQ004`). Perth data POC: `place_link_begin`, `place_link_record`, `place_link_fail`, `market_map_begin`, `market_map_record`, `market_map_fail_cell`, `place_sweep_begin`, `place_sweep_record`, `place_sweep_fail_cell` (all lease-checked), and `provider_live_credential` (releases a live API key only for a pending request under two minutes old in a `live` organisation).
 
 ### Private internals (not callable through the API)
 `publish_event`, `create_job`, `dispatch_outbox`, `dead_letter_job`, `backoff_seconds`, `raise_exception_record`, `wake_deferred_jobs`, `circuit_check`, `circuit_record`, `reap_expired_job_leases`, `trigger_worker`, `run_maintenance`, `write_audit`, `require_permission`, `has_permission`, `member_org_ids`, `permitted_org_ids`, `enforce_state_machine`, `define_state_machine`, `get_setting`, `blocking_controls`, `seed_organisation_defaults`, `broadcast_domain_event`.
@@ -199,6 +236,12 @@ Phase 2:
 Phase 3:
 - **Reviews:** `setting_int`, `review_classifications`, `classification_eligibility` (parity-tested), `review_content_sha256`, `refresh_review_indicators`, `enqueue_review_page`, `enqueue_review_assessment`, `create_review_retrieval`, `finish_review_retrieval`, `fail_orphaned_review_retrievals`, `schedule_review_analysis`, `assessment_json`, triggers `protect_review_assessment`, `protect_review_observation`, `on_business_status_reviews`.
 - **Opportunities and statistics:** `probability_stages`, `score_components`, `default_scoring_config`, `validate_scoring_config` (all parity-tested), `cfg_require_keys`, `cfg_number`, `seed_scoring_model`, `active_scoring_model`, `opportunity_compliance`, `refresh_opportunity_compliance`, `enqueue_opportunity_score`, `hourly_intelligence_sweep`, `parse_probability_estimates`, triggers `protect_scoring_model`, `prevent_update`, `on_review_indicators_changed`, `on_business_status_opportunities`.
+
+Perth data POC:
+- **Imports:** `ingest_business` (now with `p_source` `discovery` or `import`), `import_dataset_licence`, `enrich_business_from_abr`, `finish_business_import`.
+- **Place links:** `place_link_provider`, `queue_place_link`, `finish_place_link`, `place_link_next_call`.
+- **Market map:** `default_place_types`, `industry_place_types`, `aggregate_retention_days` (counts and flags at most 30 days), `market_band_bounds`, `market_map_spend`, `finish_market_map_run`, `enqueue_market_cell`, `fail_orphaned_market_map_runs`; `run_maintenance` gains the purges in Retention.
+- **Place sweeps:** `default_place_queries`, `industry_sweep_queries`, `rect_meets_circle`, `place_sweep_spend`, `finish_place_sweep_run`, `enqueue_place_sweep`, `fail_orphaned_place_sweeps`, `remember_places`, `place_sweep_call`, `place_sweep_close_cell`, trigger `sync_known_place_business`; `capability_cost_category` and `default_provider_capabilities` gain `sweep_place_ids` and `find_rated_places`.
 
 ## Error codes
 
@@ -226,4 +269,9 @@ Phase 3:
 | Provider request log (`provider_requests`) | 180 days after the request; costs remain in `cost_events` |
 | Stored reviews (`review_cache`) with their observations and assessments | Until `retain_until` (from the review capability's `retention_days`); never stored when the licence does not allow storage or analysis. Indicators are recomputed after the purge |
 | Opportunities, scores, notes, scoring model versions, estimates | Kept with the business. Scores and notes are append-only |
+| Place links (`business_place_links`) | Kept with the business: place IDs and our verdicts only, which Google's terms allow |
+| Market counts (`market_counts`) | Until `retain_until`, at most 30 days (Google's limit for Aggregate API counts); never written when the licence does not allow storage and analysis. Cells of finished runs: 30 days |
+| Known places (`known_places`) | Kept: place IDs only, which Google's terms allow |
+| Low-rated flags (`place_rating_flags`) | Until `retain_until`, at most 30 days; never written when the licence does not allow storage and analysis. Boxes of finished sweeps: 30 days |
+| Imports and batch results | Kept (counts only). Imports idle for 24 hours are failed |
 | Domain events, audit logs | Indefinite for now. Policy to be set with legal review; purging audit requires the explicit `riq.allow_audit_purge` session flag |
