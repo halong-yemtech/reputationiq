@@ -207,7 +207,7 @@ Details in `DATA_IMPORTS.md`, `PROVIDER_INTERFACE.md` §11, `AUTOMATION_RULES.md
 - **Two searches:** *every place* (place IDs only) and *low-rated places* (rated from 1.0 up to a threshold between 1.0 and 4.9). Places with no rating are never low-rated.
 - **What is kept:**
   - Place IDs only, in `known_places`, for as long as needed (Google allows it).
-  - For the finder, a flag that the place matched the threshold on a date, only when the licence permits analysis and storage, and deleted at `retain_until` (30 days at most).
+  - For the finder, a flag that the place matched the threshold on a date, only when the licence permits analysis and storage, and deleted at `retain_until` (the licence's retention period).
 - **Searches and types:** each industry has built-in searches and Google place types (`DATA_IMPORTS.md` §6), which a provider's request parameters can override. Builders, cleaners and landscapers have no Google type, so a live low-rated search or market map refuses them.
   - Names, ratings and reviews are never stored; a person opens a place to see them live.
 - **Licence checks** (fail closed): the provider must be approved and allow storing place IDs; the finder needs `analysis`, `may_store` and a retention period, and a live provider needs its place types per industry before the sweep starts.

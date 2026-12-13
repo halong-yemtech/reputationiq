@@ -237,7 +237,7 @@ Six capabilities let the CRM use Google without storing Google content. Only pla
   - `start_place_sweep` requires `store_place_ids`, and for the finder `analysis`, `may_store` and a retention period.
   - Searches and place types per industry are built in (`private.default_place_queries`, `private.default_place_types`; table in `DATA_IMPORTS.md` §6). Request parameters `query.<industry>` (up to five searches separated by `|`), `type.<industry>` and `types.<industry>` override them. An ID sweep starts one box per industry and search.
   - For an HTTP configuration, an industry with no place type (builders, cleaners, landscapers) is refused before a low-rated sweep or market map starts.
-  - Places Aggregate results (counts and flags) are kept 30 days at most (`private.aggregate_retention_days`), as Google's terms allow for counts.
+  - Places Aggregate counts are kept 30 days at most (`private.aggregate_retention_days`), as Google's terms allow. Low-rated flags are kept for the licence's retention period, as the owner's legal review allows (`20261212001000`).
   - `place_live_begin` opens a live listing for a swept place (it need not be in the CRM); `live_listing_finish` records it.
 
 **Live adapters** (`src/server/providers/google-places.ts`, server-only, registered in `src/server/providers/index.ts`):

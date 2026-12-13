@@ -92,7 +92,7 @@ Place Sweeps (navigation: Business Intelligence → Place Sweeps) has two search
 **Low-rated places.**
 - For each industry and box, the Aggregate API counts places rated from 1.0 up to the threshold (default 3.9).
 - If the count is 0, the box is done. If it is 100 or fewer, a second call lists their place IDs; Google returns IDs only up to 100. If it is more than 100, the box is split.
-- Each place listed gets a flag in `place_rating_flags`: that it matched the threshold, and on which day. The flag is deleted when the licence's retention ends, and never later than 30 days (§8). A place with no rating is never included.
+- Each place listed gets a flag in `place_rating_flags`: that it matched the threshold, and on which day. The flag is deleted when the licence's retention period ends (at most 3,650 days, like every licence; §8). A place with no rating is never included.
 - About two calls per box. Perth, 20 industries: a few hundred calls, within the 5,000 free each month.
 
 **What the page shows.** Low-rated places, newest first, marked *In CRM* (linked to a business through a place link) or *Not in CRM*; coverage by industry; and recent sweeps. *Live* opens a place's live listing in a side panel.
@@ -162,13 +162,13 @@ These are separate, explicit owner decisions (`COMPLIANCE.md` §11):
 3. Approved hosts `places.googleapis.com` and `areainsights.googleapis.com`.
 4. Two `http` provider configurations:
    - **Places:** `find_place_ids`, `check_place_match` and `sweep_place_ids` for `discovery`, `get_live_listing` for `display`, and `store_place_ids` on.
-   - **Aggregate:** `count_places` and `find_rated_places` for `analysis`, with `may_store` on (the legal review allows it), a retention period, and `store_place_ids` on. The database keeps counts and flags at most 30 days, whatever the retention. The built-in place types apply unless overridden.
+   - **Aggregate:** `count_places` and `find_rated_places` for `analysis`, with `may_store` on (the legal review allows it), a retention period, and `store_place_ids` on. The database keeps counts at most 30 days whatever the retention; low-rated flags are kept for the full retention, so set it to how long flags should be kept. The built-in place types apply unless overridden.
 5. A probe call, the organisation set to `live`, `LIVE_SIDE_EFFECTS_ENABLED=true`, and the `provider_calls` switch resumed.
 6. Approval for the first real import, and separately for the first live Google call.
 
 **Google's terms: what we found (2026-12-12).** Read from Google's policy pages and an archived copy of the Service Specific Terms (last modified 31 March 2025). The current Service Specific Terms page did not load for us; read it in a browser before going live.
 - **Place IDs** may be stored indefinitely (Places API and Places Aggregate API policies). This covers `known_places` and place links.
-- **Aggregate API counts** ("POI Count") may be cached for 30 consecutive days, only to calculate the customer's own values, and must then be deleted. Counts and flags are therefore never kept longer than 30 days, whatever retention a capability allows.
+- **Aggregate API counts** ("POI Count") may be cached for 30 consecutive days, only to calculate the customer's own values, and must then be deleted. Counts are therefore never kept longer than 30 days, whatever retention a capability allows.
 - **Attribution:** Aggregate API results used as a standalone metric, or as an input to our values, must be attributed to Google Maps. The Market Map and Place Sweeps pages show "Google Maps" for real data.
 - **The low-rated flag** is not mentioned. The policies allow caching Google Maps Content "only as expressly permitted", and the terms forbid creating content from it. A flag recording that a place's rating was at or below a threshold may fall under that, so it went to the legal review, which allowed it (below).
 - **Pre-GA limit:** the March 2025 terms list the Places Aggregate API as a Pre-GA offering for "a pre-production environment for testing purposes only". The legal review found that the current terms allow production use (below).
@@ -177,6 +177,6 @@ These are separate, explicit owner decisions (`COMPLIANCE.md` §11):
 **Legal review outcome (owner, 2026-12-12).**
 - **Places Aggregate API:** the current Service Specific Terms allow production use, so the market map and the low-rated finder may use it for real work once the other gates are passed.
 - **Place IDs** may be kept indefinitely (`known_places`, place links).
-- **Low-rated flags** may be kept indefinitely. The database still deletes counts and flags after at most 30 days (`private.aggregate_retention_days`), because the archived terms limit cached Aggregate results to 30 days. Keeping flags longer needs a migration and a separate owner decision.
+- **Low-rated flags** may be kept indefinitely. Since migration `20261212001000`, a flag is kept for the full retention period of the `find_rated_places` licence (at most 3,650 days, like every licence). Market counts keep the 30-day limit.
 - **OpenStreetMap (ODbL) and ABR (CC BY 3.0 AU)** data may be used internally in the CRM, with attribution.
 - **The privacy notice** for business contact data from these sources is cleared.
