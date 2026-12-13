@@ -95,7 +95,7 @@ Never run it against production.
 ### 4.2 Vercel project
 
 1. Import the repository. Framework: Next.js. Build command `pnpm build`, install command `pnpm install --frozen-lockfile`.
-2. Set the function region to **`syd1`**, next to the database.
+2. The function region is **`syd1`**, next to the database: `vercel.json` sets it, so a missed dashboard setting cannot leave functions in Vercel's default US region, where every query would cross the Pacific. Check it under Settings → Functions.
 3. Set the environment variables from §3 for Production (and separately for Preview, pointing at the staging project). Mark server-only values as sensitive.
 4. Deploy. Confirm `GET /api/health` reports `configured: true`.
 
