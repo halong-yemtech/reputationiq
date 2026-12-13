@@ -240,7 +240,7 @@ Phase 3:
 Perth data POC:
 - **Imports:** `ingest_business` (now with `p_source` `discovery` or `import`), `import_dataset_licence`, `enrich_business_from_abr`, `finish_business_import`.
 - **Place links:** `place_link_provider`, `queue_place_link`, `finish_place_link`, `place_link_next_call`.
-- **Market map:** `default_place_types`, `industry_place_types`, `aggregate_retention_days` (counts and flags at most 30 days), `market_band_bounds`, `market_map_spend`, `finish_market_map_run`, `enqueue_market_cell`, `fail_orphaned_market_map_runs`; `run_maintenance` gains the purges in Retention.
+- **Market map:** `default_place_types`, `industry_place_types`, `aggregate_retention_days` (counts at most 30 days), `market_band_bounds`, `market_map_spend`, `finish_market_map_run`, `enqueue_market_cell`, `fail_orphaned_market_map_runs`; `run_maintenance` gains the purges in Retention.
 - **Place sweeps:** `default_place_queries`, `industry_sweep_queries`, `rect_meets_circle`, `place_sweep_spend`, `finish_place_sweep_run`, `enqueue_place_sweep`, `fail_orphaned_place_sweeps`, `remember_places`, `place_sweep_call`, `place_sweep_close_cell`, trigger `sync_known_place_business`; `capability_cost_category` and `default_provider_capabilities` gain `sweep_place_ids` and `find_rated_places`.
 
 ## Error codes
@@ -272,6 +272,6 @@ Perth data POC:
 | Place links (`business_place_links`) | Kept with the business: place IDs and our verdicts only, which Google's terms allow |
 | Market counts (`market_counts`) | Until `retain_until`, at most 30 days (Google's limit for Aggregate API counts); never written when the licence does not allow storage and analysis. Cells of finished runs: 30 days |
 | Known places (`known_places`) | Kept: place IDs only, which Google's terms allow |
-| Low-rated flags (`place_rating_flags`) | Until `retain_until`, at most 30 days; never written when the licence does not allow storage and analysis. Boxes of finished sweeps: 30 days |
+| Low-rated flags (`place_rating_flags`) | Until `retain_until`: the licence's retention period, at most 3,650 days; never written when the licence does not allow storage and analysis. Boxes of finished sweeps: 30 days |
 | Imports and batch results | Kept (counts only). Imports idle for 24 hours are failed |
 | Domain events, audit logs | Indefinite for now. Policy to be set with legal review; purging audit requires the explicit `riq.allow_audit_purge` session flag |

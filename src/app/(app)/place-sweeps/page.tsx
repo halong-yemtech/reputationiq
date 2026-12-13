@@ -262,7 +262,7 @@ export default async function PlaceSweepsPage() {
           description={
             <>
               Places that matched a low-rated search, newest first. A flag records only that the place matched the threshold that day
-              and is deleted within 30 days. Open a place to see its live rating and reviews.{" "}
+              and is deleted when the provider&apos;s licence period ends. Open a place to see its live rating and reviews.{" "}
               {anySynthetic ? <strong className="font-medium text-warning">Test data is included; it is not real market data.</strong> : null}
               {/* Google requires attribution for Places Aggregate results shown in the app. */}
               {anyReal ? <span> Results: Google Maps.</span> : null}
