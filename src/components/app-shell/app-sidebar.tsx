@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronLeftIcon, ChevronRightIcon, SearchIcon } from "lucide-react";
+import { ChevronRightIcon, SearchIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useState, useSyncExternalStore } from "react";
@@ -104,9 +104,12 @@ export function AppSidebar({
 
 /**
  * A small round brand-coloured button straddling the sidebar's right border,
- * level with the first sections. Its arrow points the way the sidebar will
- * move: it turns over in step with the sidebar's width change, and on hover it
- * nudges in that direction. Its hit area is larger than the circle.
+ * just above the first sections. Its double arrow points the way the sidebar
+ * will move and turns over with a spring when the sidebar changes width. On
+ * hover the button pops up slightly and the two arrows stretch that way, the
+ * leading one first, then settle with a bounce; on press it squeezes in. Its
+ * hit area is larger than the circle, and motion is off for people who ask
+ * for reduced motion.
  */
 function CollapseHandle({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }) {
   const label = collapsed ? "Expand sidebar" : "Collapse sidebar";
@@ -119,23 +122,45 @@ function CollapseHandle({ collapsed, onToggle }: { collapsed: boolean; onToggle:
           aria-label={label}
           aria-expanded={!collapsed}
           className={cn(
-            "group/handle absolute top-[7.125rem] -right-2.5 z-20 flex size-5 items-center justify-center rounded-full border border-brand bg-sidebar text-brand shadow-card",
-            "transition-[background-color,color,scale] duration-150 outline-none after:absolute after:-inset-1.5 after:content-[''] active:scale-90 motion-reduce:transition-none",
-            "hover:bg-brand hover:text-brand-button-foreground focus-visible:ring-2 focus-visible:ring-ring/50",
+            "group/handle absolute top-[6.625rem] -right-[9px] z-20 flex size-[18px] items-center justify-center rounded-full border border-brand bg-sidebar text-brand shadow-card",
+            "outline-none [transition:background-color_150ms_ease-out,color_150ms_ease-out,scale_450ms_var(--ease-spring)] after:absolute after:-inset-1.5 after:content-[''] motion-reduce:transition-none",
+            "hover:scale-110 hover:bg-brand hover:text-brand-button-foreground active:scale-90 focus-visible:ring-2 focus-visible:ring-ring/50",
           )}
         >
-          <ChevronLeftIcon
-            aria-hidden
-            strokeWidth={2.75}
+          <DoubleArrow
             className={cn(
-              "size-3 transition-transform duration-200 ease-out motion-reduce:transition-none",
-              collapsed ? "rotate-180 group-hover/handle:translate-x-0.5" : "group-hover/handle:-translate-x-0.5",
+              "size-3 transition-transform duration-500 ease-spring motion-reduce:transition-none",
+              collapsed && "rotate-180",
             )}
           />
         </button>
       </TooltipTrigger>
       <TooltipContent side="right">{label}</TooltipContent>
     </Tooltip>
+  );
+}
+
+/**
+ * Two left-pointing chevrons. On hover of the handle each moves further left
+ * (in its own drawing, so the move follows the arrow when it is turned over):
+ * the leading chevron goes further and first, the trailing one follows.
+ */
+function DoubleArrow({ className }: { className?: string }) {
+  const chevron = "transition-transform duration-500 ease-spring motion-reduce:transition-none";
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={3}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+      className={className}
+    >
+      <path d="m11 17-5-5 5-5" className={cn(chevron, "group-hover/handle:-translate-x-[3px]")} />
+      <path d="m18 17-5-5 5-5" className={cn(chevron, "delay-75 group-hover/handle:-translate-x-[1.5px]")} />
+    </svg>
   );
 }
 

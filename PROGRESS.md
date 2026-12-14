@@ -855,7 +855,7 @@ The owner asked for a less crowded sidebar with only the essential menus, and fo
 
 - The app shell sits 8px in from every edge of the window, in a rounded, bordered frame on a slightly darker background (`background-alternative`).
 - The record drawer and the mobile menu are inset the same 8px and rounded, so every panel keeps the same margin.
-- The sidebar's *Collapse* button at the foot is replaced by a round button on the sidebar's right edge, level with the first sections, as the owner marked: a 20px circle with a green (brand) border and arrow that fills green on hover and shows a tooltip ("Collapse sidebar" / "Expand sidebar"). The arrow points the way the sidebar will move: it turns over in step with the width change and nudges that way on hover; the button presses in on click. Motion is off for people who ask for reduced motion.
+- The sidebar's *Collapse* button at the foot is replaced by a round button on the sidebar's right edge, just above the first sections: an 18px circle with a green (brand) border and a double arrow, which fills green on hover and shows a tooltip ("Collapse sidebar" / "Expand sidebar"). The arrow points the way the sidebar will move and turns over with a spring when it changes width. On hover the button pops up slightly and the two chevrons stretch that way, the leading one first, then settle with a bounce; on click it squeezes in. The spring is a theme easing, `ease-spring` (CSS `linear()`, about 18% overshoot), for transforms only. Motion is off for people who ask for reduced motion.
 - Checked: typecheck and lint pass; the owner's dev server reports no compile or runtime errors.
 
 ## Next
