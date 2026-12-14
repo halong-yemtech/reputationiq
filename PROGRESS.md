@@ -851,6 +851,13 @@ The owner asked for a less crowded sidebar with only the essential menus, and fo
   - **Dashboard:** review cases by lifecycle stage as one bar, instead of a donut of about twenty statuses.
 - **Checked:** typecheck, lint, `pnpm test` (45 files, 558 tests, including new navigation, case-lifecycle and component tests) and `pnpm build` all pass. The owner's dev server reports no compile or runtime errors. The new pages need a signed-in session to render, so they still need a look in the browser.
 
+## App shell polish (2026-12-14, branch `feat/app-shell-polish`)
+
+- The app shell sits 8px in from every edge of the window, in a rounded, bordered frame on a slightly darker background (`background-alternative`).
+- The record drawer and the mobile menu are inset the same 8px and rounded, so every panel keeps the same margin.
+- The sidebar's *Collapse* button at the foot is replaced by a round button on the sidebar's right edge, level with the first sections, as the owner marked: a 20px circle with a green (brand) border and arrow that fills green on hover and shows a tooltip ("Collapse sidebar" / "Expand sidebar"). The arrow points the way the sidebar will move: it turns over in step with the width change and nudges that way on hover; the button presses in on click. Motion is off for people who ask for reduced motion.
+- Checked: typecheck and lint pass; the owner's dev server reports no compile or runtime errors.
+
 ## Next
 
 Phases 1–9 and the Perth data POC are complete in simulation. For the POC (including place sweeps): the DB tests pass, the migrations are applied to the hosted project, and the owner's browser review and legal review are done (all 2026-12-12). Migration `20261212001000` (low-rated flag retention) is applied to the hosted project too. What remains are owner gates 2 to 5 above: the Google Cloud project and API key, the approved hosts and `http` provider configurations, live mode, and the approvals for the first real import and the first live Google call. Otherwise, what remains is outside the code: enable MFA (TOTP) in Supabase Auth, run the staging rehearsal, and take the go-live decisions in `docs/PRODUCTION_READINESS.md` §7.

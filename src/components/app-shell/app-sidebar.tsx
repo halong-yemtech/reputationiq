@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronRightIcon, ChevronsLeftIcon, ChevronsRightIcon, SearchIcon } from "lucide-react";
+import { ChevronLeftIcon, ChevronRightIcon, SearchIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useState, useSyncExternalStore } from "react";
@@ -64,8 +64,9 @@ function parseOpenSections(raw: string | null): string[] {
  * (Grow, Revenue, Insight) with Automation and Settings at the foot. The open
  * section lists only its essential pages; the section bar above the page has
  * the rest. Other sections can be peeked open with their chevron (remembered
- * in this browser). Collapses to an icon rail whose icons open a menu of the
- * section's pages; the width is kept in a cookie so the server renders it.
+ * in this browser). The handle on the sidebar's right edge collapses it to
+ * an icon rail whose icons open a menu of the section's pages; the width is
+ * kept in a cookie so the server renders it.
  */
 export function AppSidebar({
   permissions,
@@ -84,7 +85,7 @@ export function AppSidebar({
   return (
     <aside
       data-collapsed={collapsed}
-      className="group/sidebar hidden shrink-0 flex-col border-r bg-sidebar transition-[width] duration-200 ease-out md:flex md:w-60 md:data-[collapsed=true]:w-[60px]"
+      className="group/sidebar relative hidden shrink-0 flex-col border-r bg-sidebar transition-[width] duration-200 ease-out md:flex md:w-60 md:data-[collapsed=true]:w-[60px]"
     >
       <div className="flex h-14 shrink-0 items-center gap-2 px-3.5 group-data-[collapsed=true]/sidebar:justify-center group-data-[collapsed=true]/sidebar:px-0">
         <Link
@@ -96,39 +97,45 @@ export function AppSidebar({
         </Link>
       </div>
       <SidebarNavigation permissions={permissions} collapsed={collapsed} />
-      <div className="shrink-0 border-t p-2">
-        <RailButton label={collapsed ? "Expand sidebar" : "Collapse sidebar"} collapsed={collapsed} onClick={toggle}>
-          {collapsed ? <ChevronsRightIcon className="size-4" aria-hidden /> : <ChevronsLeftIcon className="size-4" aria-hidden />}
-          {!collapsed ? <span>Collapse</span> : null}
-        </RailButton>
-      </div>
+      <CollapseHandle collapsed={collapsed} onToggle={toggle} />
     </aside>
   );
 }
 
-function RailButton({
-  label,
-  collapsed,
-  onClick,
-  children,
-}: {
-  label: string;
-  collapsed: boolean;
-  onClick: () => void;
-  children: React.ReactNode;
-}) {
+/**
+ * A small round brand-coloured button straddling the sidebar's right border,
+ * level with the first sections. Its arrow points the way the sidebar will
+ * move: it turns over in step with the sidebar's width change, and on hover it
+ * nudges in that direction. Its hit area is larger than the circle.
+ */
+function CollapseHandle({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }) {
+  const label = collapsed ? "Expand sidebar" : "Collapse sidebar";
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-label={label}
-      className={cn(
-        "flex h-8 w-full items-center gap-2.5 rounded-md px-2 text-[13px] text-foreground-lighter transition-colors outline-none hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50",
-        collapsed && "justify-center px-0",
-      )}
-    >
-      {children}
-    </button>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-label={label}
+          aria-expanded={!collapsed}
+          className={cn(
+            "group/handle absolute top-[7.125rem] -right-2.5 z-20 flex size-5 items-center justify-center rounded-full border border-brand bg-sidebar text-brand shadow-card",
+            "transition-[background-color,color,scale] duration-150 outline-none after:absolute after:-inset-1.5 after:content-[''] active:scale-90 motion-reduce:transition-none",
+            "hover:bg-brand hover:text-brand-button-foreground focus-visible:ring-2 focus-visible:ring-ring/50",
+          )}
+        >
+          <ChevronLeftIcon
+            aria-hidden
+            strokeWidth={2.75}
+            className={cn(
+              "size-3 transition-transform duration-200 ease-out motion-reduce:transition-none",
+              collapsed ? "rotate-180 group-hover/handle:translate-x-0.5" : "group-hover/handle:-translate-x-0.5",
+            )}
+          />
+        </button>
+      </TooltipTrigger>
+      <TooltipContent side="right">{label}</TooltipContent>
+    </Tooltip>
   );
 }
 
@@ -167,7 +174,7 @@ export function SidebarNavigation({
 
   if (collapsed) {
     return (
-      <nav aria-label="Sections" className="scrollbar-thin flex flex-1 flex-col overflow-y-auto pb-2">
+      <nav aria-label="Sections" className="scrollbar-thin flex flex-1 flex-col overflow-y-auto pb-3">
         <div className="px-2 pb-2">
           <SearchButton collapsed onOpen={onNavigate} />
         </div>
@@ -191,7 +198,7 @@ export function SidebarNavigation({
   }
 
   return (
-    <nav aria-label="Main" className="scrollbar-thin flex flex-1 flex-col overflow-y-auto px-2 pb-2">
+    <nav aria-label="Main" className="scrollbar-thin flex flex-1 flex-col overflow-y-auto px-2 pb-3">
       <div className="pb-2">
         <SearchButton collapsed={false} onOpen={onNavigate} />
       </div>
