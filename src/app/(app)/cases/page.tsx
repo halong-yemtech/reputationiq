@@ -15,11 +15,16 @@ import { DateTime } from "@/components/common/date-time";
 import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader } from "@/components/common/page-header";
 import { StatCard, StatCardGrid } from "@/components/common/stat-card";
+import { SegmentedLinks } from "@/components/common/segmented-links";
 import { StatusBadge, humanise, toneForStatus } from "@/components/common/status-badge";
 import { ViewTabs } from "@/components/common/view-tabs";
 import { Button } from "@/components/ui/button";
+import { Board, type BoardColumn } from "@/components/visual/board";
+import { SegmentedBar, type BarSeries } from "@/components/visual/segmented-bar";
+import { CASE_STAGES, caseStage } from "@/lib/cases/lifecycle";
+import { SERIES_COLORS } from "@/lib/chart-colors";
 import { formatAud } from "@/lib/commercial/pricing";
-import { CASE_VIEWS, fetchReviewCases, type CaseView } from "@/lib/data/queries";
+import { CASE_VIEWS, fetchReviewCases, type CaseListRow, type CaseView } from "@/lib/data/queries";
 import { createClient } from "@/lib/supabase/server";
 import { can, requireOrganisation } from "@/server/auth/session";
 
@@ -65,6 +70,22 @@ const VIEW_COPY: Record<CaseView, { label: string; title: string; description: s
 
 const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 
+/** Board columns: the lifecycle stages, then closed-unsuccessful and ineligible cases. */
+const STAGE_COLUMNS = [...CASE_STAGES, { key: "closed", label: "Closed" }] as const;
+type StageColumnKey = (typeof STAGE_COLUMNS)[number]["key"];
+const STAGE_HINTS: Record<StageColumnKey, string> = {
+  agreement: "Agreed, not yet started",
+  preparation: "Authority, evidence, second check",
+  approval: "Approved, waiting to be submitted",
+  decision: "Submitted; checked at intervals",
+  appeal: "Declined by Google; appeal or close",
+  outcome: "Removal verified by a person",
+  closed: "Closed unsuccessful or ineligible",
+};
+const STAGE_SERIES: BarSeries[] = STAGE_COLUMNS.map((s, i) => ({ key: s.key, label: s.label, color: SERIES_COLORS[i]! }));
+const CARDS_PER_COLUMN = 8;
+const stageOf = (c: CaseListRow): StageColumnKey => caseStage(c.status) ?? "closed";
+
 /** How many of these times have already passed (as of this request). */
 function countDue(times: readonly (string | null)[], now = Date.now()): number {
   return times.filter((t) => t !== null && Date.parse(t) <= now).length;
@@ -77,6 +98,7 @@ export default async function CasesPage(props: PageProps<"/cases">) {
   const raw = await props.searchParams;
   const param = first(raw.view);
   const view: CaseView = (CASE_VIEWS as readonly string[]).includes(param ?? "") ? (param as CaseView) : "open";
+  const layout = first(raw.layout) === "board" ? "board" : "table";
   const rows = await fetchReviewCases(await createClient(), org.organisation_id, view);
   const copy = VIEW_COPY[view];
 
@@ -89,6 +111,52 @@ export default async function CasesPage(props: PageProps<"/cases">) {
   const policies = [...new Set(rows.map((c) => c.policy_key).filter((p): p is string => Boolean(p)))].sort();
   const appeals = [...new Set(rows.map((c) => c.appeal_status))].sort();
   const states = [...new Set(rows.map((c) => c.business.state).filter((s): s is string => Boolean(s)))].sort();
+
+  // Where the cases in this view are, by stage (only stages that have cases, except in the open view).
+  const byStage = new Map<StageColumnKey, CaseListRow[]>();
+  for (const c of rows) byStage.set(stageOf(c), [...(byStage.get(stageOf(c)) ?? []), c]);
+  const stageValues = Object.fromEntries(STAGE_COLUMNS.map((s) => [s.key, byStage.get(s.key)?.length ?? 0]));
+  const shownStages = STAGE_COLUMNS.filter((s) => (byStage.get(s.key)?.length ?? 0) > 0 || (view === "open" && s.key !== "closed"));
+  const hrefFor = (v: CaseView, l: "table" | "board") => {
+    const q = new URLSearchParams();
+    if (v !== "open") q.set("view", v);
+    if (l === "board") q.set("layout", "board");
+    const qs = q.toString();
+    return qs ? `/cases?${qs}` : "/cases";
+  };
+  const columns: BoardColumn[] = shownStages.map((stage) => {
+    const cases = byStage.get(stage.key) ?? [];
+    return {
+      key: stage.key,
+      title: stage.label,
+      description: STAGE_HINTS[stage.key],
+      tone: stage.key === "appeal" ? "warning" : stage.key === "outcome" ? "ok" : undefined,
+      count: cases.length,
+      cards: cases.slice(0, CARDS_PER_COLUMN).map((c) => ({
+        id: c.id,
+        href: `/cases/${c.id}`,
+        title: c.business.display_name,
+        label: `Case C-${c.case_number}, ${c.business.display_name}, ${humanise(c.status)}`,
+        aside: `C-${c.case_number}`,
+        subtitle: [c.business.suburb, c.business.state].filter(Boolean).join(" ") || undefined,
+        meta: (
+          <>
+            <StatusBadge tone={toneForStatus(c.status)}>{humanise(c.status)}</StatusBadge>
+            {c.pending_evidence > 0 ? <StatusBadge tone="warning">{c.pending_evidence} evidence to verify</StatusBadge> : null}
+          </>
+        ),
+        footer: c.next_check_at ? (
+          <>
+            Next check <DateTime value={c.next_check_at} />
+          </>
+        ) : (
+          <>
+            {formatAud(c.unit_price_cents)} on success · opened <DateTime value={c.created_at} />
+          </>
+        ),
+      })),
+    };
+  });
 
   const tableRows: DataRow[] = rows.map((c) => ({
     id: c.id,
@@ -200,55 +268,85 @@ export default async function CasesPage(props: PageProps<"/cases">) {
           ))}
         </StatCardGrid>
       </PageHeader>
-      <ViewTabs
-        label="Case views"
-        value={view}
-        tabs={CASE_VIEWS.map((v) => ({ value: v, label: VIEW_COPY[v].label, href: v === "open" ? "/cases" : `/cases?view=${v}` }))}
-      />
-      <DataTable
-        noun="cases"
-        searchPlaceholder="Case number, business or policy"
-        columns={[
-          { key: "case", header: "Case", sortable: true },
-          { key: "business", header: "Business", sortable: true },
-          { key: "status", header: "Status", sortable: true },
-          { key: "policy", header: "Policy", hideBelow: "lg" },
-          { key: "fee", header: "Fee (ex GST)", align: "right", sortable: true, format: "aud_cents", summary: "sum" },
-          { key: "evidence", header: "Evidence to verify", align: "right", format: "count", summary: "sum", hidden: true },
-          { key: "submitted", header: "Submitted", format: "date", hidden: true },
-          { key: "last_check", header: "Last check", sortable: true, hideBelow: "md", format: "date" },
-          { key: "next_check", header: "Next check", sortable: true, hideBelow: "md", format: "date" },
-          { key: "opened", header: "Opened", format: "date", hidden: true },
-        ]}
-        facets={[
-          { key: "status", label: "Status", allLabel: "Any status", options: statuses.map((s) => ({ value: s, label: humanise(s) })) },
-          ...(policies.length > 1
-            ? [{ key: "policy", label: "Policy", allLabel: "Any policy", options: policies.map((p) => ({ value: p, label: humanise(p) })) }]
-            : []),
-          ...(appeals.length > 1
-            ? [{ key: "appeal", label: "Appeal", allLabel: "Any appeal", options: appeals.map((a) => ({ value: a, label: humanise(a) })) }]
-            : []),
-          ...(states.length > 1 ? [{ key: "state", label: "State", allLabel: "Any state", options: states.map((s) => ({ value: s, label: s })) }] : []),
-          {
-            key: "billing",
-            label: "Billing",
-            allLabel: "Any billing",
-            options: [
-              { value: "eligible", label: "Billable on success" },
-              { value: "not_eligible", label: "Not billable" },
-            ],
-          },
-        ]}
-        rows={tableRows}
-        defaultSort={{ key: "case", dir: "desc" }}
-        empty={
-          <EmptyState
-            icon={BriefcaseIcon}
-            title="No cases here"
-            description="Cases open automatically when a customer accepts an agreement."
+      <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2 border-b">
+        <ViewTabs
+          label="Case views"
+          value={view}
+          className="min-w-0 flex-1 border-b-0"
+          tabs={CASE_VIEWS.map((v) => ({ value: v, label: VIEW_COPY[v].label, href: hrefFor(v, layout) }))}
+        />
+        <div className="pb-1.5">
+          <SegmentedLinks
+            label="Layout"
+            value={layout}
+            options={[
+              { value: "table", label: "Table", href: hrefFor(view, "table") },
+              { value: "board", label: "Board", href: hrefFor(view, "board") },
+            ]}
           />
-        }
-      />
+        </div>
+      </div>
+      {rows.length > 0 && shownStages.length > 1 ? (
+        <section aria-label="Cases by stage" className="rounded-xl border bg-card px-4 py-3.5 shadow-card">
+          <div className="mb-2.5 flex items-baseline justify-between gap-3">
+            <h2 className="text-[13px] font-semibold text-foreground">Where these cases are</h2>
+            <span className="text-xs text-foreground-lighter tabular-nums">{rows.length.toLocaleString("en-AU")} cases</span>
+          </div>
+          <SegmentedBar label="Cases by stage" series={STAGE_SERIES.filter((s) => shownStages.some((x) => x.key === s.key))} values={stageValues} />
+        </section>
+      ) : null}
+      {layout === "board" ? (
+        rows.length === 0 ? (
+          <EmptyState icon={BriefcaseIcon} title="No cases here" description="Cases open automatically when a customer accepts an agreement." />
+        ) : (
+          <Board label="Cases by stage" columns={columns} />
+        )
+      ) : (
+        <DataTable
+          noun="cases"
+          searchPlaceholder="Case number, business or policy"
+          columns={[
+            { key: "case", header: "Case", sortable: true },
+            { key: "business", header: "Business", sortable: true },
+            { key: "status", header: "Status", sortable: true },
+            { key: "policy", header: "Policy", hideBelow: "lg" },
+            { key: "fee", header: "Fee (ex GST)", align: "right", sortable: true, format: "aud_cents", summary: "sum" },
+            { key: "evidence", header: "Evidence to verify", align: "right", format: "count", summary: "sum", hidden: true },
+            { key: "submitted", header: "Submitted", format: "date", hidden: true },
+            { key: "last_check", header: "Last check", sortable: true, hideBelow: "md", format: "date" },
+            { key: "next_check", header: "Next check", sortable: true, hideBelow: "md", format: "date" },
+            { key: "opened", header: "Opened", format: "date", hidden: true },
+          ]}
+          facets={[
+            { key: "status", label: "Status", allLabel: "Any status", options: statuses.map((s) => ({ value: s, label: humanise(s) })) },
+            ...(policies.length > 1
+              ? [{ key: "policy", label: "Policy", allLabel: "Any policy", options: policies.map((p) => ({ value: p, label: humanise(p) })) }]
+              : []),
+            ...(appeals.length > 1
+              ? [{ key: "appeal", label: "Appeal", allLabel: "Any appeal", options: appeals.map((a) => ({ value: a, label: humanise(a) })) }]
+              : []),
+            ...(states.length > 1 ? [{ key: "state", label: "State", allLabel: "Any state", options: states.map((s) => ({ value: s, label: s })) }] : []),
+            {
+              key: "billing",
+              label: "Billing",
+              allLabel: "Any billing",
+              options: [
+                { value: "eligible", label: "Billable on success" },
+                { value: "not_eligible", label: "Not billable" },
+              ],
+            },
+          ]}
+          rows={tableRows}
+          defaultSort={{ key: "case", dir: "desc" }}
+          empty={
+            <EmptyState
+              icon={BriefcaseIcon}
+              title="No cases here"
+              description="Cases open automatically when a customer accepts an agreement."
+            />
+          }
+        />
+      )}
     </>
   );
 }

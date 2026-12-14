@@ -832,6 +832,25 @@ Found in the owner's dev server log, which showed slow pages and errors.
   - Every database round trip from outside Australia costs about 0.5 s.
   - Production (`syd1`, next to the database) avoids both. `pnpm build && pnpm start` shows production speed locally.
 
+## Navigation and visual components (2026-12-13, branch `feat/navigation-and-visual-components`)
+
+The owner asked for a less crowded sidebar with only the essential menus, and for components other than tables where they show the logic better.
+
+- **Sidebar.** Eleven sections instead of ten groups of 58 links: Home and Inbox; Grow (Prospects, Opportunities, Outreach); Revenue (Pipeline, Cases, Finance); Insight (Analytics); Automation and Settings at the foot.
+  - Only the open section lists its pages, and only its essential ones (two to four). Other sections can be peeked open with their chevron, remembered in the browser.
+  - Search moved from the top bar to the top of the sidebar. The collapsed rail opens a menu of each section's pages, with the rest under *More*.
+  - Shorter page names (Businesses, Market map, Review cases, Bank transfers). The page headings are unchanged.
+  - The case views (reporting queue, monitoring, appeals) and the inbox's taken-over view are no longer sidebar items; they are already tabs on their pages.
+- **Section bar.** Under the top bar, every page of the open section is a tab, with the less used ones under *More*. Nothing is reachable only by URL: every page is in the section bar and the command palette.
+- **Visual components** (`src/components/visual/`), each with its numbers written out or described to screen readers:
+  - **Pipeline:** the stages from qualified lead to active client as one connected strip, with the ratio between neighbouring counts (labelled as a comparison of counts, not a conversion rate). Open negotiations as a board by stage (in conversation, quote sent, counter offer, escalated, expired), with quote totals per column. Agreements and closed negotiations as 100% bars with a table view.
+  - **Review cases:** a Table / Board switch (`?layout=board`) that keeps the case view, and a bar of where the cases in the view are by stage.
+  - **Case page:** a lifecycle stepper (Agreement, Preparation, Approval, Google decision, Outcome). It shows attention for appeals and still-visible reviews, and the step where a closed case stopped, with the reason in words.
+  - **Market map:** the rating mix per industry as 100% bars (under 3.0 to 4.5+), industries with the most under 4.0 first, above the exact-count table. New diverging `--rate-1..4` tokens, validated for colour-vision deficiency in light and dark; the light middle steps are below 3:1 contrast, so the legend carries values and the table has the exact counts.
+  - **Integration Settings:** providers as cards (the table is a switch away). Each card has a "ready to use" checklist (approved, credential, approved destination) and its limits.
+  - **Dashboard:** review cases by lifecycle stage as one bar, instead of a donut of about twenty statuses.
+- **Checked:** typecheck, lint, `pnpm test` (45 files, 558 tests, including new navigation, case-lifecycle and component tests) and `pnpm build` all pass. The owner's dev server reports no compile or runtime errors. The new pages need a signed-in session to render, so they still need a look in the browser.
+
 ## Next
 
 Phases 1–9 and the Perth data POC are complete in simulation. For the POC (including place sweeps): the DB tests pass, the migrations are applied to the hosted project, and the owner's browser review and legal review are done (all 2026-12-12). Migration `20261212001000` (low-rated flag retention) is applied to the hosted project too. What remains are owner gates 2 to 5 above: the Google Cloud project and API key, the approved hosts and `http` provider configurations, live mode, and the approvals for the first real import and the first live Google call. Otherwise, what remains is outside the code: enable MFA (TOTP) in Supabase Auth, run the staging rehearsal, and take the go-live decisions in `docs/PRODUCTION_READINESS.md` §7.

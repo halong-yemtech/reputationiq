@@ -25,12 +25,21 @@ import { StatCard, StatCardGrid } from "@/components/common/stat-card";
 import { humanise, StatusBadge } from "@/components/common/status-badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { fetchDashboardTrends, fetchExecutiveSummary, TREND_WINDOWS, type DashboardTrends } from "@/lib/data/queries";
+import { SegmentedBar, type BarSeries } from "@/components/visual/segmented-bar";
+import { CASE_STAGES, caseStage } from "@/lib/cases/lifecycle";
 import { SERIES_COLORS } from "@/lib/chart-colors";
 import { formatAudCents, formatAudMicros } from "@/lib/money";
 import { createClient } from "@/lib/supabase/server";
 import { can, requireOrganisation } from "@/server/auth/session";
 
 export const metadata: Metadata = { title: "Executive Dashboard" };
+
+/** Case stages in lifecycle order, then the unsuccessful endings; colours follow the stage. */
+const CASE_STAGE_SERIES: BarSeries[] = [...CASE_STAGES, { key: "closed", label: "Closed" }].map((stage, i) => ({
+  key: stage.key,
+  label: stage.label,
+  color: SERIES_COLORS[i]!,
+}));
 
 const n = (v: number) => v.toLocaleString("en-AU");
 type Day = DashboardTrends["series"][number];
@@ -67,6 +76,12 @@ export default async function ExecutiveDashboardPage(props: PageProps<"/dashboar
   const collected = kpi("collected_cents");
   const cases = kpi("cases_submitted");
   const chartData = current.map((d) => ({ ...d }));
+  const caseStages: Record<string, number> = Object.fromEntries(CASE_STAGE_SERIES.map((x) => [x.key, 0]));
+  for (const r of trends.cases_by_status) {
+    const key = caseStage(r.status) ?? "closed";
+    caseStages[key] = (caseStages[key] ?? 0) + r.count;
+  }
+  const caseTotal = trends.cases_by_status.reduce((sum, r) => sum + r.count, 0);
 
   return (
     <>
@@ -229,11 +244,20 @@ export default async function ExecutiveDashboardPage(props: PageProps<"/dashboar
           />
         </ChartCard>
         <ChartCard
-          title="Review cases by status"
-          description="Every case, by where it is now"
+          title="Review cases by stage"
+          description={`${n(caseTotal)} cases, by where each is in its lifecycle`}
           table={<BreakdownTable rows={trends.cases_by_status.map((r) => ({ label: humanise(r.status), value: r.count }))} />}
         >
-          <DonutChart centerLabel="cases" items={trends.cases_by_status.map((r) => ({ label: humanise(r.status), value: r.count }))} />
+          {caseTotal > 0 ? (
+            <div className="space-y-4 px-2 py-2">
+              <SegmentedBar label="Review cases by stage" series={CASE_STAGE_SERIES} values={caseStages} height="lg" />
+              <p className="text-xs text-foreground-lighter">
+                The table lists every status. Closed counts cases closed unsuccessful or not eligible.
+              </p>
+            </div>
+          ) : (
+            <p className="px-2 py-8 text-center text-sm text-foreground-lighter">No cases yet.</p>
+          )}
         </ChartCard>
         <ChartCard
           title="Opportunity pipeline"
