@@ -7,14 +7,15 @@
 @custom-variant page-fit (@media (width >= 64rem) and (height >= 40rem));
 
 /*
- * Theme: dark-first, cool slate neutrals with a green brand accent, soft
- * elevation and compact controls. Colours are HSL so
+ * Theme: dark-first, cool slate neutrals with a grey (charcoal) brand accent,
+ * soft elevation and compact controls. Green is kept for meaning only: the
+ * `success` token marks healthy, passed, granted or done states. Colours are HSL so
  * every token supports Tailwind's opacity modifier (bg-brand/10).
  *
  * Text tokens and contrast on their usual backgrounds (WCAG AA, 4.5:1 for text):
  *   foreground, foreground-light, foreground-lighter : body, secondary, tertiary text
  *   foreground-muted                                  : disabled/decorative only
- *   brand-link, warning, info, destructive            : coloured text and badges
+ *   brand-link, success, warning, info, destructive   : coloured text and badges
  */
 @theme inline {
   /* `ease-spring`: a damped spring (overshoots about 18%, settles with one
@@ -55,6 +56,7 @@
   --color-brand-button-hover: var(--brand-button-hover);
   --color-brand-button-border: var(--brand-button-border);
   --color-brand-button-foreground: var(--brand-button-foreground);
+  --color-success: var(--success);
   --color-border: var(--border);
   --color-border-muted: var(--border-muted);
   --color-border-strong: var(--border-strong);
@@ -119,8 +121,8 @@
   --sidebar: hsl(0 0% 100%);
   --sidebar-accent: hsl(220 16% 95%);
 
-  --primary: hsl(152.9 60% 52.9%);
-  --primary-foreground: hsl(0 0% 9%);
+  --primary: hsl(222 14% 14%);
+  --primary-foreground: hsl(0 0% 98%);
   --secondary: hsl(220 15% 94.2%);
   --secondary-foreground: var(--foreground);
   --muted: hsl(220 15% 94.2%);
@@ -128,12 +130,13 @@
   --accent: hsl(220 13% 92%);
   --accent-foreground: var(--foreground);
 
-  --brand: hsl(152.9 60% 52.9%);
-  --brand-link: hsl(156.5 86.5% 26.1%);
-  --brand-button: hsl(151.3 66.9% 66.9%);
-  --brand-button-hover: hsl(152.9 60% 58%);
-  --brand-button-border: hsl(155.3 78.4% 40%);
-  --brand-button-foreground: hsl(0 0% 9%);
+  --brand: hsl(220 9% 26%);
+  --brand-link: hsl(220 10% 28%);
+  --brand-button: hsl(222 14% 14%);
+  --brand-button-hover: hsl(222 11% 23%);
+  --brand-button-border: hsl(222 16% 8%);
+  --brand-button-foreground: hsl(0 0% 98%);
+  --success: hsl(156.5 86.5% 26.1%);
   --destructive: hsl(9.9 82% 43.5%);
   --warning: hsl(30.3 80.3% 36%);
   --info: hsl(206 100% 35%);
@@ -146,9 +149,9 @@
   --border-strong: hsl(220 11% 82%);
   --input: hsl(220 11% 84%);
   --control: hsl(0 0% 100%);
-  --ring: hsl(155.3 78.4% 40%);
+  --ring: hsl(220 9% 46%);
 
-  --chart-1: hsl(152.9 60% 52.9%);
+  --chart-1: hsl(220 9% 30%);
   --chart-2: hsl(206 90% 50%);
   --chart-3: hsl(247.8 80% 65%);
   --chart-4: hsl(33 90% 52%);
@@ -199,8 +202,8 @@
   --sidebar: hsl(222 16% 7.4%);
   --sidebar-accent: hsl(222 12% 12.5%);
 
-  --primary: hsl(153.1 60.2% 52.7%);
-  --primary-foreground: hsl(0 0% 7.1%);
+  --primary: hsl(220 12% 90%);
+  --primary-foreground: hsl(222 16% 8%);
   --secondary: hsl(222 12% 13.6%);
   --secondary-foreground: var(--foreground);
   --muted: hsl(222 13% 11.2%);
@@ -208,12 +211,13 @@
   --accent: hsl(222 11% 15.5%);
   --accent-foreground: var(--foreground);
 
-  --brand: hsl(153.1 60.2% 52.7%);
-  --brand-link: hsl(154.9 59.5% 70%);
-  --brand-button: hsl(154.9 100% 19.2%);
-  --brand-button-hover: hsl(154.9 80% 24%);
-  --brand-button-border: hsl(153.1 60.2% 52.7% / 0.3);
-  --brand-button-foreground: hsl(0 0% 98%);
+  --brand: hsl(220 10% 80%);
+  --brand-link: hsl(220 12% 84%);
+  --brand-button: hsl(220 12% 90%);
+  --brand-button-hover: hsl(0 0% 100%);
+  --brand-button-border: hsl(220 12% 90% / 0.4);
+  --brand-button-foreground: hsl(222 16% 8%);
+  --success: hsl(153.1 60.2% 52.7%);
   --destructive: hsl(9.7 85.2% 62.9%);
   --warning: hsl(38.9 100% 50%);
   --info: hsl(206 100% 65%);
@@ -225,9 +229,9 @@
   --border-strong: hsl(222 10% 20.5%);
   --input: hsl(222 10% 20.5%);
   --control: hsl(222 14% 9.6%);
-  --ring: hsl(153.1 60.2% 52.7%);
+  --ring: hsl(220 8% 62%);
 
-  --chart-1: hsl(153.1 60.2% 52.7%);
+  --chart-1: hsl(220 10% 75%);
   --chart-2: hsl(206 100% 65%);
   --chart-3: hsl(247.8 100% 70%);
   --chart-4: hsl(38.9 100% 50%);

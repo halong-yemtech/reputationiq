@@ -99,7 +99,7 @@ export function CircuitBreakersCard({
                   aria-valuenow={b.consecutive_failures}
                 >
                   <div
-                    className={cn("h-full rounded-full", ratio >= 1 ? "bg-destructive" : ratio > 0 ? "bg-warning" : "bg-brand")}
+                    className={cn("h-full rounded-full", ratio >= 1 ? "bg-destructive" : ratio > 0 ? "bg-warning" : "bg-success")}
                     style={{ width: `${Math.max(ratio * 100, 2)}%` }}
                   />
                 </div>

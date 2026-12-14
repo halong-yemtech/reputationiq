@@ -157,7 +157,7 @@ const SITE_GROUP: ColumnFilterGroup = {
   label: "Website check",
   allLabel: "Any result",
   options: [
-    { value: "active", label: "Site active", color: "var(--color-brand)" },
+    { value: "active", label: "Site active", color: "var(--color-success)" },
     { value: "inactive", label: "Site inactive (any reason)", color: "var(--color-warning)" },
     { value: "not_found", label: "Domain not found", color: "var(--color-destructive)" },
     { value: "unknown", label: "Not checked", color: "var(--color-foreground-lighter)" },

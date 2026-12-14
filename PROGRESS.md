@@ -858,6 +858,13 @@ The owner asked for a less crowded sidebar with only the essential menus, and fo
 - The sidebar's *Collapse* button at the foot is replaced by a round button on the sidebar's right edge, just above the first sections: an 18px circle with a green (brand) border and a double arrow, which fills green on hover and shows a tooltip ("Collapse sidebar" / "Expand sidebar"). The arrow points the way the sidebar will move and turns over with a spring when it changes width. On hover the button pops up slightly and the two chevrons stretch that way, the leading one first, then settle with a bounce; on click it squeezes in. The spring is a theme easing, `ease-spring` (CSS `linear()`, about 18% overshoot), for transforms only. Motion is off for people who ask for reduced motion.
 - Checked: typecheck and lint pass; the owner's dev server reports no compile or runtime errors.
 
+## Grey brand colour (2026-12-14, branch `style/grey-brand`)
+
+- The brand colour is now grey (charcoal) instead of green, in light and dark themes, as the owner asked: brand, links, primary buttons, focus rings, the active navigation marks, the sidebar handle, the product mark and the first chart colour. Light theme buttons are charcoal with white text; dark theme buttons are light grey with dark text.
+- Green is kept for meaning only, as a new `success` token: the success badge (and every `ok` status), good deltas on stat cards, healthy meters and circuit breakers, running kill switches, system health and readiness passes, granted permissions, passed AI decisions, matched signals, a verified banking session, an active website, and done checklist items.
+- The public website (`../reputationiq-website`) uses the same grey direction.
+- Checked: typecheck and lint pass.
+
 ## Next
 
 Phases 1–9 and the Perth data POC are complete in simulation. For the POC (including place sweeps): the DB tests pass, the migrations are applied to the hosted project, and the owner's browser review and legal review are done (all 2026-12-12). Migration `20261212001000` (low-rated flag retention) is applied to the hosted project too. What remains are owner gates 2 to 5 above: the Google Cloud project and API key, the approved hosts and `http` provider configurations, live mode, and the approvals for the first real import and the first live Google call. Otherwise, what remains is outside the code: enable MFA (TOTP) in Supabase Auth, run the staging rehearsal, and take the go-live decisions in `docs/PRODUCTION_READINESS.md` §7.
