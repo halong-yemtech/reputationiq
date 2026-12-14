@@ -17,6 +17,13 @@
  *   brand-link, warning, info, destructive            : coloured text and badges
  */
 @theme inline {
+  /* `ease-spring`: a damped spring (overshoots about 18%, settles with one
+     small dip). Use on transforms only; colours should not overshoot. */
+  --ease-spring: linear(
+    0, 0.262 5%, 0.542 10%, 0.791 15%, 0.98 20%, 1.102 25%, 1.164 30%, 1.177 35%,
+    1.158 40%, 1.121 45%, 1.079 50%, 1.04 55%, 1.01 60%, 0.989 65%, 0.977 70%,
+    0.974 75%, 0.975 80%, 0.98 85%, 0.986 90%, 0.993 95%, 1
+  );
   --color-background: var(--background);
   --color-background-alternative: var(--background-alternative);
   --color-foreground: var(--foreground);
