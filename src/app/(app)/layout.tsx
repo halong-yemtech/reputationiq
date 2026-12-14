@@ -5,15 +5,17 @@ import { CommandPalette } from "@/components/app-shell/command-palette";
 import { ExecutionModeIndicator, LiveModeBar } from "@/components/app-shell/execution-mode";
 import { MobileNavigation } from "@/components/app-shell/mobile-navigation";
 import { NavigationProgress } from "@/components/app-shell/navigation-progress";
-import { Breadcrumbs, SearchTrigger, ThemeToggle } from "@/components/app-shell/top-bar";
+import { SectionBar } from "@/components/app-shell/section-bar";
+import { Breadcrumbs, ThemeToggle } from "@/components/app-shell/top-bar";
 import { UserMenu } from "@/components/app-shell/user-menu";
 import { liveSideEffectsFlag } from "@/lib/env/server";
 import { resolveExecutionMode } from "@/lib/safety/live-mode";
 import { requireOrganisation } from "@/server/auth/session";
 
 /**
- * App shell: the sidebar (sections and pages), then a top bar
- * (breadcrumbs, search, execution mode, theme, account) above the page.
+ * App shell: the sidebar (search, sections and their essential pages), then a
+ * top bar (breadcrumbs, execution mode, theme, account) and the section bar
+ * (every page of the open section as a tab) above the page.
  * Layouts persist across navigations, so this renders once per visit. The
  * `@drawer` slot shows record pages over the current page when they are
  * reached by a link (intercepting routes; see src/lib/navigation/drawer-routes.ts).
@@ -38,9 +40,6 @@ export default async function AppLayout({ children, drawer }: LayoutProps<"/">) 
               <Breadcrumbs permissions={org.permissions} />
             </Suspense>
           </div>
-          <div className="hidden w-full max-w-sm lg:block">
-            <SearchTrigger />
-          </div>
           <div className="flex shrink-0 items-center gap-1.5">
             <ExecutionModeIndicator decision={decision} />
             <ThemeToggle />
@@ -52,6 +51,9 @@ export default async function AppLayout({ children, drawer }: LayoutProps<"/">) 
             />
           </div>
         </header>
+        <Suspense>
+          <SectionBar permissions={org.permissions} />
+        </Suspense>
         {/* A page marked data-page-fill fits the window on large screens (page-fit) and scrolls inside itself (e.g. its table). */}
         <main id="main" className="scrollbar-thin min-w-0 flex-1 overflow-y-auto page-fit:has-[[data-page-fill]]:overflow-hidden">
           <div className="mx-auto w-full max-w-[1600px] space-y-4 px-4 py-4 md:px-5 page-fit:has-[[data-page-fill]]:h-full page-fit:has-[[data-page-fill]]:py-3">

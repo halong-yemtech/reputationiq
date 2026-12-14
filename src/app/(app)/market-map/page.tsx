@@ -15,6 +15,8 @@ import { StartRunDialog } from "@/components/market-map/start-run-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { ChartCard } from "@/components/common/charts";
+import { DistributionRows, SegmentedBar, type BarSeries, type DistributionRow } from "@/components/visual/segmented-bar";
 import { fetchMarketAreas, fetchMarketCounts, fetchMarketMapProviders, fetchMarketMapRuns, type MarketCountRow } from "@/lib/data/queries";
 import { industryName } from "@/lib/discovery/reference";
 import { MARKET_BANDS, per10k, underFour, type BandCounts, type MarketBand } from "@/lib/market/bands";
@@ -25,6 +27,13 @@ import { can, requireOrganisation } from "@/server/auth/session";
 export const metadata: Metadata = { title: "Market Map" };
 
 const n = (v: number) => v.toLocaleString("en-AU");
+
+/** Bands 1-4 in rating order, warm (low) to cool (high); see --rate-n in globals.css. */
+const RATE_SERIES: BarSeries[] = MARKET_BANDS.filter((b) => b.band > 0).map((b) => ({
+  key: `b${b.band}`,
+  label: b.label,
+  color: `var(--rate-${b.band})`,
+}));
 
 /**
  * Show one provider's counts at a time: real counts when there are any,
@@ -103,6 +112,30 @@ export default async function MarketMapPage({ searchParams }: PageProps<"/market
     }
     return { id: industry, search: industryName(industry), sort, cells };
   });
+
+  // The rating mix needs all four bands; industries missing one are only in the table.
+  const complete = [...byIndustry.entries()].filter(([, e]) => [1, 2, 3, 4].every((b) => e.bands[b as MarketBand] !== undefined));
+  const mixRows: DistributionRow[] = complete
+    .map(([industry, e]) => {
+      const rated = e.bands[1]! + e.bands[2]! + e.bands[3]! + e.bands[4]!;
+      const shareUnder = rated > 0 ? (e.bands[1]! + e.bands[2]!) / rated : 0;
+      return {
+        row: {
+          key: industry,
+          label: industryName(industry),
+          values: { b1: e.bands[1]!, b2: e.bands[2]!, b3: e.bands[3]!, b4: e.bands[4]! },
+          aside: rated > 0 ? `${Math.round(shareUnder * 100)}%` : "—",
+        },
+        shareUnder,
+        rated,
+      };
+    })
+    .filter((r) => r.rated > 0)
+    .sort((a, b) => b.shareUnder - a.shareUnder || b.rated - a.rated)
+    .map((r) => r.row);
+  const mixTotals = Object.fromEntries(
+    RATE_SERIES.map((s) => [s.key, mixRows.reduce((sum, r) => sum + (r.values[s.key] ?? 0), 0)]),
+  );
 
   const runRows: DataRow[] = runs.map((r) => {
     const progressed = r.cells_done + r.cells_fresh + r.cells_failed;
@@ -253,6 +286,19 @@ export default async function MarketMapPage({ searchParams }: PageProps<"/market
             ) : null
           }
         />
+        {mixRows.length > 0 ? (
+          <ChartCard
+            title="Rating mix by industry"
+            description={`Share of rated listings in each band, industries with the most under 4.0 first.${
+              complete.length < byIndustry.size ? ` ${n(byIndustry.size - complete.length)} not fully counted are in the table only.` : ""
+            } Exact counts are in the table below.`}
+          >
+            <div className="space-y-5 px-2">
+              <SegmentedBar label={`All industries${area ? ` in ${area.name}` : ""}`} series={RATE_SERIES} values={mixTotals} height="lg" />
+              <DistributionRows label="Rating mix by industry" series={RATE_SERIES} rows={mixRows} asideHeader="Under 4.0" legend={false} className="-mx-2" />
+            </div>
+          </ChartCard>
+        ) : null}
         <DataTable
           noun="industries"
           searchPlaceholder="Industry"

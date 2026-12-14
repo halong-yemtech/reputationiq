@@ -130,17 +130,17 @@ describe("review dataset labels", () => {
 describe("Phase 3 navigation", () => {
   it("links the review, opportunity, lead and probability pages behind their permissions", () => {
     const items = new Map(NAVIGATION.flatMap((g) => g.items).map((i) => [i.title, i]));
-    expect(items.get("Review Assessments")).toMatchObject({ href: "/reviews/assessments", permission: "reviews.read" });
-    expect(items.get("Review Analysis Queue")).toMatchObject({ href: "/reviews/queue", permission: "reviews.read" });
-    expect(items.get("Potential Opportunities")).toMatchObject({ href: "/opportunities", permission: "opportunities.read" });
+    expect(items.get("Assessments")).toMatchObject({ href: "/reviews/assessments", permission: "reviews.read" });
+    expect(items.get("Analysis queue")).toMatchObject({ href: "/reviews/queue", permission: "reviews.read" });
+    expect(items.get("Opportunities")).toMatchObject({ href: "/opportunities", permission: "opportunities.read" });
     expect(items.get("Leads")).toMatchObject({ href: "/leads", permission: "opportunities.read" });
-    expect(items.get("Probability Models")).toMatchObject({ href: "/analytics/probabilities", permission: "analytics.read" });
+    expect(items.get("Probability models")).toMatchObject({ href: "/analytics/probabilities", permission: "analytics.read" });
   });
 
   it("keeps nested pages in their section", () => {
     const groups = visibleNavigation(["reviews.read", "opportunities.read", "analytics.read"]);
-    expect(sectionForPath(groups, "/opportunities/scoring")?.key).toBe("reviews");
-    expect(sectionForPath(groups, "/leads")?.key).toBe("acquisition");
+    expect(sectionForPath(groups, "/opportunities/scoring")?.key).toBe("opportunities");
+    expect(sectionForPath(groups, "/leads")?.key).toBe("outreach");
     expect(sectionForPath(groups, "/analytics/probabilities")?.key).toBe("analytics");
   });
 });

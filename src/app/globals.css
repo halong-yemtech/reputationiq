@@ -71,6 +71,10 @@
   --color-viz-6: var(--viz-6);
   --color-viz-7: var(--viz-7);
   --color-viz-8: var(--viz-8);
+  --color-rate-1: var(--rate-1);
+  --color-rate-2: var(--rate-2);
+  --color-rate-3: var(--rate-3);
+  --color-rate-4: var(--rate-4);
   --shadow-card: var(--shadow-card);
   --shadow-raised: var(--shadow-raised);
   --font-sans: var(--font-sans);
@@ -154,6 +158,15 @@
   --viz-7: #6a4ce2;
   --viz-8: #ec4647;
 
+  /* Rating bands, diverging from under 3.0 (warm) to 4.5+ (cool); no neutral
+     midpoint because the bands are ordered, not centred. Validated for
+     colour-vision deficiency on this surface; the light middle steps are below
+     3:1 contrast, so every use carries a legend with values and a table view. */
+  --rate-1: #d6393a;
+  --rate-2: #f19c8f;
+  --rate-3: #84b9f3;
+  --rate-4: #1b64be;
+
   --shadow-card: 0 1px 2px hsl(220 30% 20% / 0.04), 0 1px 1px hsl(220 30% 20% / 0.03);
   --shadow-raised: 0 4px 16px -4px hsl(220 30% 20% / 0.12), 0 1px 3px hsl(220 30% 20% / 0.06);
 }
@@ -220,6 +233,11 @@
   --viz-6: #0aac23;
   --viz-7: #9887ef;
   --viz-8: #eb6263;
+  /* Dark steps chosen separately (validated on the dark card surface). */
+  --rate-1: #ee6a5f;
+  --rate-2: #9f3d36;
+  --rate-3: #1d5fb4;
+  --rate-4: #5aa2ee;
 
   --shadow-card: 0 1px 2px hsl(0 0% 0% / 0.3);
   --shadow-raised: 0 8px 24px -6px hsl(0 0% 0% / 0.55), 0 1px 3px hsl(0 0% 0% / 0.35);

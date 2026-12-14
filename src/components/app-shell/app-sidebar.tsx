@@ -1,29 +1,39 @@
 "use client";
 
-import { ChevronDownIcon, ChevronsLeftIcon, ChevronsRightIcon } from "lucide-react";
+import { ChevronRightIcon, ChevronsLeftIcon, ChevronsRightIcon, SearchIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useState, useSyncExternalStore } from "react";
-import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Kbd } from "@/components/ui/kbd";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { BrandMark } from "./brand-mark";
-import { activeItem, visibleNavigation, type NavGroup, type NavItem } from "./navigation";
+import { openCommandPalette } from "./command-palette";
+import {
+  activeItem,
+  NAV_AREAS,
+  sectionHref,
+  splitSection,
+  visibleNavigation,
+  type NavGroup,
+  type NavItem,
+} from "./navigation";
 
 export const SIDEBAR_COOKIE = "riq_sidebar";
 
-const OPEN_KEY = "riq.nav.open";
+const OPEN_KEY = "riq.nav.sections";
 const OPEN_EVENT = "riq:nav-open";
 
-function subscribeOpenGroups(onChange: () => void) {
+function subscribeOpenSections(onChange: () => void) {
   window.addEventListener("storage", onChange);
   window.addEventListener(OPEN_EVENT, onChange);
   return () => {
@@ -32,7 +42,7 @@ function subscribeOpenGroups(onChange: () => void) {
   };
 }
 
-function readOpenGroupsRaw(): string | null {
+function readOpenSectionsRaw(): string | null {
   try {
     return window.localStorage.getItem(OPEN_KEY);
   } catch {
@@ -40,20 +50,22 @@ function readOpenGroupsRaw(): string | null {
   }
 }
 
-function parseOpenGroups(raw: string | null): string[] | null {
+function parseOpenSections(raw: string | null): string[] {
   try {
     const parsed: unknown = raw ? JSON.parse(raw) : null;
-    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === "string") : null;
+    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === "string") : [];
   } catch {
-    return null;
+    return [];
   }
 }
 
 /**
- * Primary navigation: one sidebar with every section as a collapsible group,
- * each page with its own icon. Collapses to an icon rail (each section opens a
- * menu of its pages); the choice is remembered in a cookie so the server
- * renders the same width.
+ * Primary navigation. One row per section, grouped under short area headings
+ * (Grow, Revenue, Insight) with Automation and Settings at the foot. The open
+ * section lists only its essential pages; the section bar above the page has
+ * the rest. Other sections can be peeked open with their chevron (remembered
+ * in this browser). Collapses to an icon rail whose icons open a menu of the
+ * section's pages; the width is kept in a cookie so the server renders it.
  */
 export function AppSidebar({
   permissions,
@@ -72,9 +84,9 @@ export function AppSidebar({
   return (
     <aside
       data-collapsed={collapsed}
-      className="group/sidebar hidden shrink-0 flex-col border-r bg-sidebar transition-[width] duration-200 ease-out md:flex md:w-64 md:data-[collapsed=true]:w-[60px]"
+      className="group/sidebar hidden shrink-0 flex-col border-r bg-sidebar transition-[width] duration-200 ease-out md:flex md:w-60 md:data-[collapsed=true]:w-[60px]"
     >
-      <div className="flex h-14 shrink-0 items-center gap-2 border-b px-3 group-data-[collapsed=true]/sidebar:justify-center group-data-[collapsed=true]/sidebar:px-0">
+      <div className="flex h-14 shrink-0 items-center gap-2 px-3.5 group-data-[collapsed=true]/sidebar:justify-center group-data-[collapsed=true]/sidebar:px-0">
         <Link
           href="/"
           aria-label="ReputationIQ home"
@@ -85,22 +97,42 @@ export function AppSidebar({
       </div>
       <SidebarNavigation permissions={permissions} collapsed={collapsed} />
       <div className="shrink-0 border-t p-2">
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={toggle}
-          className="w-full justify-start gap-2 text-foreground-lighter group-data-[collapsed=true]/sidebar:justify-center"
-          aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-        >
-          {collapsed ? <ChevronsRightIcon /> : <ChevronsLeftIcon />}
+        <RailButton label={collapsed ? "Expand sidebar" : "Collapse sidebar"} collapsed={collapsed} onClick={toggle}>
+          {collapsed ? <ChevronsRightIcon className="size-4" aria-hidden /> : <ChevronsLeftIcon className="size-4" aria-hidden />}
           {!collapsed ? <span>Collapse</span> : null}
-        </Button>
+        </RailButton>
       </div>
     </aside>
   );
 }
 
-/** Section groups and their pages; shared by the desktop sidebar and the mobile drawer. */
+function RailButton({
+  label,
+  collapsed,
+  onClick,
+  children,
+}: {
+  label: string;
+  collapsed: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={label}
+      className={cn(
+        "flex h-8 w-full items-center gap-2.5 rounded-md px-2 text-[13px] text-foreground-lighter transition-colors outline-none hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50",
+        collapsed && "justify-center px-0",
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
+/** Sections and their essential pages; shared by the desktop sidebar and the mobile drawer. */
 export function SidebarNavigation({
   permissions,
   collapsed = false,
@@ -115,13 +147,12 @@ export function SidebarNavigation({
   const groups = visibleNavigation(permissions);
   const current = activeItem(groups, pathname, search.toString());
 
-  // Groups the member opened or closed (kept in this browser); the current
-  // page's group always shows. The server renders the defaults.
-  const openGroups = parseOpenGroups(useSyncExternalStore(subscribeOpenGroups, readOpenGroupsRaw, () => null));
-  const isOpen = (key: string) => key === current?.group.key || (openGroups ?? ["overview"]).includes(key);
-  const toggleGroup = (key: string) => {
-    const base = openGroups ?? ["overview"];
-    const next = isOpen(key) ? base.filter((k) => k !== key) : [...base, key];
+  // Sections the member peeked open (kept in this browser); the current
+  // section is always open. The server renders only the current one open.
+  const peeked = parseOpenSections(useSyncExternalStore(subscribeOpenSections, readOpenSectionsRaw, () => null));
+  const isOpen = (key: string) => key === current?.group.key || peeked.includes(key);
+  const togglePeek = (key: string) => {
+    const next = peeked.includes(key) ? peeked.filter((k) => k !== key) : [...peeked, key];
     try {
       window.localStorage.setItem(OPEN_KEY, JSON.stringify(next));
     } catch {
@@ -130,78 +161,182 @@ export function SidebarNavigation({
     window.dispatchEvent(new Event(OPEN_EVENT));
   };
 
+  const areas = NAV_AREAS.map((area) => ({ ...area, groups: groups.filter((g) => g.area === area.key) })).filter(
+    (a) => a.groups.length > 0,
+  );
+
   if (collapsed) {
     return (
-      <nav aria-label="Sections" className="scrollbar-thin flex-1 overflow-y-auto py-3">
-        <ul className="flex flex-col items-center gap-1">
-          {groups.map((group) => (
-            <li key={group.key}>
-              <CollapsedGroup group={group} active={group.key === current?.group.key} currentItem={current?.item} />
-            </li>
-          ))}
-        </ul>
+      <nav aria-label="Sections" className="scrollbar-thin flex flex-1 flex-col overflow-y-auto pb-2">
+        <div className="px-2 pb-2">
+          <SearchButton collapsed onOpen={onNavigate} />
+        </div>
+        {areas.map((area) => (
+          <ul
+            key={area.key}
+            className={cn(
+              "flex flex-col items-center gap-1 px-2",
+              area.key === "system" ? "mt-auto pt-3" : area.title ? "mt-2 border-t pt-2" : "",
+            )}
+          >
+            {area.groups.map((group) => (
+              <li key={group.key}>
+                <CollapsedSection group={group} active={group.key === current?.group.key} currentItem={current?.item} />
+              </li>
+            ))}
+          </ul>
+        ))}
       </nav>
     );
   }
 
   return (
-    <nav aria-label="Main" className="scrollbar-thin flex-1 space-y-1 overflow-y-auto px-2 py-3">
-      {groups.map((group) => {
-        const open = isOpen(group.key);
-        const pinned = group.key === current?.group.key;
-        return (
-          <div key={group.key} className="pb-1">
-            <button
-              type="button"
-              onClick={() => toggleGroup(group.key)}
-              disabled={pinned}
-              aria-expanded={open}
-              className="flex h-7 w-full items-center gap-2 rounded-md px-2 text-left text-xs font-medium text-foreground-lighter transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-default disabled:hover:text-foreground-lighter"
-            >
-              <span className="flex-1 truncate">{group.title}</span>
-              {!pinned ? (
-                <ChevronDownIcon
-                  className={cn("size-3.5 shrink-0 transition-transform duration-150", !open && "-rotate-90")}
-                  aria-hidden
-                />
-              ) : null}
-            </button>
-            {open ? (
-              <ul className="mt-0.5 space-y-px">
-                {group.items.map((item) => (
-                  <NavLink key={item.title} item={item} active={item === current?.item} onNavigate={onNavigate} />
-                ))}
-              </ul>
-            ) : null}
-          </div>
-        );
-      })}
+    <nav aria-label="Main" className="scrollbar-thin flex flex-1 flex-col overflow-y-auto px-2 pb-2">
+      <div className="pb-2">
+        <SearchButton collapsed={false} onOpen={onNavigate} />
+      </div>
+      {areas.map((area) => (
+        <div key={area.key} className={cn(area.key === "system" ? "mt-auto pt-4" : area.title ? "pt-4" : "")}>
+          {area.title ? (
+            <p className="px-2 pb-1 text-[11px] font-medium tracking-wide text-foreground-muted uppercase">{area.title}</p>
+          ) : null}
+          <ul className="space-y-px">
+            {area.groups.map((group) => (
+              <SectionRow
+                key={group.key}
+                group={group}
+                active={group.key === current?.group.key}
+                open={isOpen(group.key)}
+                currentItem={current?.item}
+                onTogglePeek={() => togglePeek(group.key)}
+                onNavigate={onNavigate}
+              />
+            ))}
+          </ul>
+        </div>
+      ))}
     </nav>
   );
 }
 
-function ItemIcon({ item, active, className }: { item: Pick<NavItem, "icon">; active: boolean; className?: string }) {
-  const Icon = item.icon;
+/** Search (command palette); in the sidebar so it is one click from anywhere. */
+function SearchButton({ collapsed, onOpen }: { collapsed: boolean; onOpen?: () => void }) {
+  // In the mobile drawer, close the drawer before the palette opens.
+  const open = () => {
+    onOpen?.();
+    openCommandPalette();
+  };
+  if (collapsed) {
+    return (
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <button
+            type="button"
+            onClick={open}
+            aria-label="Search"
+            className="mx-auto flex size-9 items-center justify-center rounded-md text-foreground-lighter transition-colors outline-none hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+          >
+            <SearchIcon className="size-[18px]" aria-hidden />
+          </button>
+        </TooltipTrigger>
+        <TooltipContent side="right">Search</TooltipContent>
+      </Tooltip>
+    );
+  }
   return (
-    <Icon
-      aria-hidden
-      className={cn(
-        "size-4 shrink-0",
-        active ? "text-brand" : "text-foreground-lighter group-hover/link:text-foreground-light",
-        className,
-      )}
-    />
+    <button
+      type="button"
+      onClick={open}
+      className="flex h-8 w-full items-center gap-2 rounded-md border bg-control px-2 text-[13px] text-foreground-lighter shadow-card transition-colors outline-none hover:border-border-strong hover:text-foreground-light focus-visible:ring-2 focus-visible:ring-ring/50"
+    >
+      <SearchIcon className="size-3.5 shrink-0" aria-hidden />
+      <span className="flex-1 text-left">Search</span>
+      <Kbd>⌘K</Kbd>
+    </button>
   );
 }
 
-function NavLink({ item, active, onNavigate }: { item: NavItem; active: boolean; onNavigate?: () => void }) {
+function SectionRow({
+  group,
+  active,
+  open,
+  currentItem,
+  onTogglePeek,
+  onNavigate,
+}: {
+  group: NavGroup;
+  active: boolean;
+  open: boolean;
+  currentItem?: NavItem;
+  onTogglePeek: () => void;
+  onNavigate?: () => void;
+}) {
+  const Icon = group.icon;
+  const href = sectionHref(group);
+  const pages = group.items.filter((i) => i.href);
+  const { primary } = splitSection(group, active ? currentItem : undefined);
+  // A section of one page is a plain link; its page is the section.
+  const nested = pages.length > 1;
+  const showChildren = nested && open;
+  const childrenId = `nav-${group.key}`;
+
+  return (
+    <li>
+      <div className="group/row relative flex items-center">
+        {href ? (
+          <Link
+            href={href}
+            onClick={onNavigate}
+            aria-current={active && !nested ? "page" : undefined}
+            className={cn(
+              "flex h-8 min-w-0 flex-1 items-center gap-2.5 rounded-md px-2 text-[13px] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+              active ? "font-medium text-foreground" : "text-foreground-light hover:bg-sidebar-accent hover:text-foreground",
+              active && !nested && "bg-sidebar-accent",
+            )}
+          >
+            <Icon
+              aria-hidden
+              className={cn("size-4 shrink-0", active ? "text-brand" : "text-foreground-lighter group-hover/row:text-foreground-light")}
+            />
+            <span className="truncate">{group.title}</span>
+          </Link>
+        ) : (
+          <span className="flex h-8 flex-1 items-center gap-2.5 px-2 text-[13px] text-foreground-muted">
+            <Icon aria-hidden className="size-4 shrink-0" />
+            <span className="truncate">{group.title}</span>
+          </span>
+        )}
+        {nested && !active ? (
+          <button
+            type="button"
+            onClick={onTogglePeek}
+            aria-expanded={open}
+            aria-controls={childrenId}
+            aria-label={`${open ? "Hide" : "Show"} ${group.title} pages`}
+            className={cn(
+              "absolute right-1 flex size-6 items-center justify-center rounded text-foreground-lighter transition-[opacity,color] outline-none hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/50",
+              open ? "opacity-100" : "opacity-0 group-hover/row:opacity-100",
+            )}
+          >
+            <ChevronRightIcon aria-hidden className={cn("size-3.5 transition-transform duration-150", open && "rotate-90")} />
+          </button>
+        ) : null}
+      </div>
+      {showChildren ? (
+        <ul id={childrenId} className="relative mt-px mb-1 ml-[17px] space-y-px border-l pl-2">
+          {primary.map((item) => (
+            <PageLink key={item.title} item={item} active={active && item === currentItem} onNavigate={onNavigate} />
+          ))}
+        </ul>
+      ) : null}
+    </li>
+  );
+}
+
+function PageLink({ item, active, onNavigate }: { item: NavItem; active: boolean; onNavigate?: () => void }) {
   if (!item.href) {
     return (
-      <li
-        title={`Planned for phase ${item.phase}`}
-        className="flex h-8 items-center gap-2.5 rounded-md px-2 text-[13px] text-foreground-muted"
-      >
-        <ItemIcon item={item} active={false} />
+      <li title={`Planned for phase ${item.phase}`} className="flex h-7 items-center gap-2 rounded-md px-2 text-[13px] text-foreground-muted">
         <span className="flex-1 truncate">{item.title}</span>
         <span className="text-[10px]">
           <span className="sr-only">planned for phase </span>P{item.phase}
@@ -210,26 +345,44 @@ function NavLink({ item, active, onNavigate }: { item: NavItem; active: boolean;
     );
   }
   return (
-    <li>
+    <li className="relative">
+      {/* The guide line turns brand beside the current page. */}
+      {active ? <span aria-hidden className="absolute inset-y-1 -left-[9px] w-0.5 rounded-full bg-brand" /> : null}
       <Link
         href={item.href}
         onClick={onNavigate}
         aria-current={active ? "page" : undefined}
         className={cn(
-          "group/link relative flex h-8 items-center gap-2.5 rounded-md px-2 text-[13px] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
-          active
-            ? "bg-sidebar-accent font-medium text-foreground before:absolute before:inset-y-1.5 before:-left-2 before:w-0.75 before:rounded-r-full before:bg-brand"
-            : "text-foreground-light hover:bg-sidebar-accent hover:text-foreground",
+          "flex h-7 items-center rounded-md px-2 text-[13px] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+          active ? "bg-sidebar-accent font-medium text-foreground" : "text-foreground-lighter hover:bg-sidebar-accent hover:text-foreground",
         )}
       >
-        <ItemIcon item={item} active={active} />
         <span className="truncate">{item.title}</span>
       </Link>
     </li>
   );
 }
 
-function CollapsedGroup({ group, active, currentItem }: { group: NavGroup; active: boolean; currentItem?: NavItem }) {
+function CollapsedSection({ group, active, currentItem }: { group: NavGroup; active: boolean; currentItem?: NavItem }) {
+  const Icon = group.icon;
+  const { primary, more } = splitSection(group, active ? currentItem : undefined);
+  const item = (i: NavItem) => {
+    const ItemIcon = i.icon;
+    const current = active && i === currentItem;
+    return i.href ? (
+      <DropdownMenuItem key={i.title} asChild>
+        <Link href={i.href} aria-current={current ? "page" : undefined} className={cn(current && "font-medium text-foreground")}>
+          <ItemIcon aria-hidden className={cn(current ? "text-brand" : "text-foreground-lighter")} />
+          {i.title}
+        </Link>
+      </DropdownMenuItem>
+    ) : (
+      <DropdownMenuItem key={i.title} disabled>
+        <ItemIcon aria-hidden />
+        {i.title}
+      </DropdownMenuItem>
+    );
+  };
   return (
     <DropdownMenu>
       <Tooltip>
@@ -237,33 +390,26 @@ function CollapsedGroup({ group, active, currentItem }: { group: NavGroup; activ
           <DropdownMenuTrigger
             aria-label={group.title}
             className={cn(
-              "flex size-9 items-center justify-center rounded-md transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+              "relative flex size-9 items-center justify-center rounded-md transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
               active ? "bg-sidebar-accent text-foreground" : "text-foreground-lighter hover:bg-sidebar-accent hover:text-foreground",
             )}
           >
-            <ItemIcon item={group} active={active} className="size-[18px]" />
+            {active ? <span aria-hidden className="absolute inset-y-2 -left-2 w-0.75 rounded-r-full bg-brand" /> : null}
+            <Icon aria-hidden className={cn("size-[18px]", active && "text-brand")} />
           </DropdownMenuTrigger>
         </TooltipTrigger>
         <TooltipContent side="right">{group.title}</TooltipContent>
       </Tooltip>
-      <DropdownMenuContent side="right" align="start" className="w-60">
+      <DropdownMenuContent side="right" align="start" className="w-56">
         <DropdownMenuLabel className="text-xs text-foreground-lighter">{group.title}</DropdownMenuLabel>
-        <DropdownMenuSeparator />
-        {group.items.map((item) =>
-          item.href ? (
-            <DropdownMenuItem key={item.title} asChild>
-              <Link href={item.href} aria-current={item === currentItem ? "page" : undefined}>
-                <ItemIcon item={item} active={item === currentItem} />
-                {item.title}
-              </Link>
-            </DropdownMenuItem>
-          ) : (
-            <DropdownMenuItem key={item.title} disabled>
-              <ItemIcon item={item} active={false} />
-              {item.title}
-            </DropdownMenuItem>
-          ),
-        )}
+        <DropdownMenuGroup>{primary.map(item)}</DropdownMenuGroup>
+        {more.length > 0 ? (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel className="text-[11px] font-normal text-foreground-muted">More</DropdownMenuLabel>
+            <DropdownMenuGroup>{more.map(item)}</DropdownMenuGroup>
+          </>
+        ) : null}
       </DropdownMenuContent>
     </DropdownMenu>
   );

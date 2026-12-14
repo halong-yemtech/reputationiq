@@ -47,6 +47,8 @@ import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader, SectionHeading } from "@/components/common/page-header";
 import { StatusBadge, humanise, toneForStatus } from "@/components/common/status-badge";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { LifecycleStepper } from "@/components/visual/lifecycle-stepper";
+import { CASE_PHASES, caseProgress } from "@/lib/cases/lifecycle";
 import { formatAud } from "@/lib/commercial/pricing";
 import { fetchProfileNames, fetchReviewCase, QueryError, type CaseDetail } from "@/lib/data/queries";
 import { formatAudMicros } from "@/lib/money";
@@ -75,6 +77,15 @@ const EVIDENCE_OPEN = [
   "awaiting_evidence", "under_verification", "awaiting_google_decision", "still_visible", "temporarily_unavailable",
   "removal_suspected", "rejected", "appeal_eligible", "appeal_submitted",
 ];
+
+/** What a case at the decision step needs, in words. */
+const ATTENTION_NOTES: Record<string, string> = {
+  still_visible: "Still visible after submission. Checks continue at the agreed intervals.",
+  rejected: "Google declined the report. Appeal only with new evidence or a clear policy reason, or close the case.",
+  appeal_eligible: "Eligible for appeal. Submit one only if new evidence or a clear policy reason supports it.",
+  appeal_submitted: "Appeal submitted. Waiting for Google's decision.",
+  appeal_resolved: "Appeal resolved. Record the outcome.",
+};
 
 type TimelineItem = ComponentProps<typeof Timeline>["items"][number];
 
@@ -105,6 +116,19 @@ export default async function CasePage(props: PageProps<"/cases/[caseId]">) {
   const iPrepared = c.prepared_by === me || c.justification_by === me;
   const location = [d.business.suburb, d.business.state].filter(Boolean).join(" ");
   const editingJustification = canManage && ["awaiting_evidence", "under_verification"].includes(c.status);
+  const progress = caseProgress(c.status, {
+    prepared: Boolean(c.prepared_by || c.justification_by),
+    approved: Boolean(c.approved_by),
+    submitted: Boolean(c.submitted_at),
+  });
+  const progressNote =
+    progress.state === "stopped"
+      ? `${humanise(c.status)} at ${CASE_PHASES[progress.index]!.label.toLowerCase()}. Nothing is charged for this case.`
+      : progress.state === "done"
+        ? "Closed successfully: the removal was verified."
+        : progress.state === "attention"
+          ? (ATTENTION_NOTES[c.status] ?? `${humanise(c.status)}.`)
+          : `Now: ${humanise(c.status).toLowerCase()}.`;
 
   const checkResults = [...new Set(d.checks.map((k) => k.returned_status))].sort();
   const checkCompleteness = [...new Set(d.checks.map((k) => k.completeness).filter((v): v is NonNullable<typeof v> => v !== null))].sort();
@@ -252,6 +276,7 @@ export default async function CasePage(props: PageProps<"/cases/[caseId]">) {
           </>
         }
       />
+      <LifecycleStepper label="Case progress" steps={CASE_PHASES} index={progress.index} state={progress.state} note={progressNote} />
       {c.status_reason ? (
         <p className="flex items-start gap-2 text-sm text-foreground-light">
           <InfoIcon className="mt-0.5 size-4 shrink-0 text-foreground-lighter" aria-hidden />
