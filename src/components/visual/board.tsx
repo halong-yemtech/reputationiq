@@ -35,7 +35,7 @@ export interface BoardColumn {
 
 const DOT: Record<Tone, string> = {
   neutral: "bg-foreground-muted",
-  ok: "bg-brand",
+  ok: "bg-success",
   info: "bg-info",
   warning: "bg-warning",
   critical: "bg-destructive",

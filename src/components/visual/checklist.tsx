@@ -13,7 +13,7 @@ export interface CheckItem {
 }
 
 const STATE: Record<CheckState, { icon: typeof CircleCheckIcon; className: string; word: string }> = {
-  done: { icon: CircleCheckIcon, className: "text-brand", word: "Done" },
+  done: { icon: CircleCheckIcon, className: "text-success", word: "Done" },
   todo: { icon: CircleDashedIcon, className: "text-foreground-lighter", word: "To do" },
   blocked: { icon: CircleAlertIcon, className: "text-warning", word: "Blocked" },
   skip: { icon: CircleMinusIcon, className: "text-foreground-muted", word: "Not needed" },

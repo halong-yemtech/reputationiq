@@ -86,7 +86,7 @@ function Change({ value, label, goodWhen = "up" }: { value: number | null; label
       {flat ? (
         <span className="text-foreground-lighter">No change</span>
       ) : (
-        <span className={cn("inline-flex items-center gap-0.5 font-medium", good ? "text-brand-link" : "text-destructive")}>
+        <span className={cn("inline-flex items-center gap-0.5 font-medium", good ? "text-success" : "text-destructive")}>
           <Arrow className="size-3.5" aria-hidden />
           {up ? "Up" : "Down"} {Math.abs(value * 100).toFixed(Math.abs(value) < 0.1 ? 1 : 0)}%
         </span>

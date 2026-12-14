@@ -106,7 +106,7 @@ export default async function AiDecisionsPage(props: PageProps<"/negotiations/de
             </span>
           ) : (
             <span className="inline-flex items-center gap-1.5 text-foreground-light">
-              <ShieldCheckIcon className="size-3 text-brand-link" aria-hidden />
+              <ShieldCheckIcon className="size-3 text-success" aria-hidden />
               Passed
             </span>
           )}

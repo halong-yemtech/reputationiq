@@ -44,7 +44,7 @@ export function MfaPanel({ sessionAal }: { sessionAal: string }) {
   if (sessionAal === "aal2") {
     return (
       <p className="flex items-center gap-2 text-sm">
-        <ShieldCheckIcon className="size-4 text-brand-link" aria-hidden /> This session is verified with a second factor.
+        <ShieldCheckIcon className="size-4 text-success" aria-hidden /> This session is verified with a second factor.
       </p>
     );
   }

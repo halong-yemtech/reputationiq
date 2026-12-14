@@ -63,7 +63,7 @@ export function KillSwitches({
               aria-hidden
               className={cn(
                 "hidden size-8 shrink-0 items-center justify-center rounded-lg sm:flex",
-                control.is_paused ? "bg-warning/12 text-warning" : "bg-brand/12 text-brand-link",
+                control.is_paused ? "bg-warning/12 text-warning" : "bg-success/12 text-success",
               )}
             >
               <StateIcon className="size-4" />

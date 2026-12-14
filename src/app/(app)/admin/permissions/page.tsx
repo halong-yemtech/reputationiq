@@ -59,7 +59,7 @@ export default async function PermissionsPage() {
           matrix.roles.map((r) => [
             `role:${r.key}`,
             granted.has(`${r.key}:${p.key}`) ? (
-              <CheckIcon className="mx-auto size-4 text-brand-link" aria-label="Granted" />
+              <CheckIcon className="mx-auto size-4 text-success" aria-label="Granted" />
             ) : (
               <MinusIcon className="mx-auto size-4 text-foreground-muted" aria-label="Not granted" />
             ),
