@@ -809,6 +809,29 @@ Goal: build the business list for Perth from open data, link each business to it
 - **Low-rated flags** are kept for the `find_rated_places` licence's retention period, at most 3,650 days, as no licence may set a longer one. Market counts stay at 30 days at most. Flags stored before `20261212001000` keep their old `retain_until` until a sweep lists the place again.
 - **The rating drawer** has no live-listing tab. Imported businesses have no stored rating, so the drawer does not open for them. The live listing is on the business page.
 
+## Navigation and connection fixes (2026-12-13)
+
+Found in the owner's dev server log, which showed slow pages and errors.
+
+- **Pages beside drawer routes reloaded in full.** These are `/negotiations/decisions`, `/businesses/duplicates`, `/cases/evidence`, `/discovery/new`, `/email/campaigns/new`, `/opportunities/scoring` and `/admin/integrations/new`.
+  - The proxy drops the `next-url` header for them so they open as pages, not drawers. Next 16.5 checks a hash of that header against the `_rsc` search parameter, so every client navigation or refresh got a 307.
+  - The router then failed ("Failed to fetch RSC payload … `chunk.reason.enqueueModel` is not a function") after about 20 attempts in 3.5 s, and reloaded the whole page.
+  - Fixed by setting `experimental.validateRSCRequestHeaders: false`. The check protects CDNs that cache by URL alone, and every response here is `private, no-store`. On a production build, an RSC request with a mismatched `_rsc` now gets 200, not 307.
+- **New connection to Supabase on most page loads.** Node's `fetch` closes idle connections after 4 s, while Supabase keeps them open for at least 45 s.
+  - From the owner's machine, a new connection cost about 1.4 s, sometimes 3 s, before the first query; a warm one took about 0.5 s.
+  - `src/lib/supabase/server-fetch.ts` (`undici` agent, 30 s keep-alive) is now used by the user, service and proxy clients. Measured after 6 s idle: about 0.5 s instead of about 1.4 s.
+- **"fetch failed" crashed pages** when a connection dropped (`/place-sweeps`, `/leads`). Reads (GET and HEAD) are now retried once on a fresh connection; writes and RPCs are never retried.
+- **Next.js DevTools button hidden** in development (`devIndicators: false`), as the owner asked; errors still show a badge when they happen. `undici` is loaded from `node_modules` at run time, not bundled (`serverExternalPackages`).
+- **Region pinned to Sydney.** `vercel.json` sets the Vercel function region to `syd1`, next to the database, instead of relying on a dashboard setting.
+- **Checked:**
+  - `pnpm build`: no errors or warnings.
+  - The ten POC page queries, an auth call and an RPC work through the new fetch against the hosted project.
+  - The owner's dev server restarted cleanly with the change.
+- **Not fixable in code:**
+  - In `next dev`, a page compiles on its first visit (1–2 s).
+  - Every database round trip from outside Australia costs about 0.5 s.
+  - Production (`syd1`, next to the database) avoids both. `pnpm build && pnpm start` shows production speed locally.
+
 ## Next
 
-Phases 1–9 and the Perth data POC are complete in simulation. For the POC (including place sweeps): the DB tests pass, the migrations are applied to the hosted project, and the owner's browser review and legal review are done (all 2026-12-12). Migration `20261212001000` (low-rated flag retention) still needs applying to the hosted project, with approval. Then owner gates 2 to 5 above: the Google Cloud project and API key, the approved hosts and `http` provider configurations, live mode, and the approvals for the first real import and the first live Google call. Otherwise, what remains is outside the code: enable MFA (TOTP) in Supabase Auth, run the staging rehearsal, and take the go-live decisions in `docs/PRODUCTION_READINESS.md` §7.
+Phases 1–9 and the Perth data POC are complete in simulation. For the POC (including place sweeps): the DB tests pass, the migrations are applied to the hosted project, and the owner's browser review and legal review are done (all 2026-12-12). Migration `20261212001000` (low-rated flag retention) is applied to the hosted project too. What remains are owner gates 2 to 5 above: the Google Cloud project and API key, the approved hosts and `http` provider configurations, live mode, and the approvals for the first real import and the first live Google call. Otherwise, what remains is outside the code: enable MFA (TOTP) in Supabase Auth, run the staging rehearsal, and take the go-live decisions in `docs/PRODUCTION_READINESS.md` §7.
