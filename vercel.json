@@ -1,5 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "regions": ["syd1"],
-  "installCommand": "pnpm install --no-frozen-lockfile"
+  "installCommand": "npx --yes pnpm@12.29.0 install --no-frozen-lockfile",
+  "buildCommand": "npx --yes pnpm@12.29.0 run build"
 }

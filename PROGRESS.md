@@ -890,9 +890,9 @@ The owner asked for a less crowded sidebar with only the essential menus, and fo
 ## Install without a lockfile (2026-12-15, branch `ci/install-without-lockfile`)
 
 - At the owner's request, `pnpm-lock.yaml` is no longer tracked (it is in `.gitignore`, with `/temp_data`).
-- CI installs with `pnpm install --no-frozen-lockfile` and keys the pnpm store cache on `package.json`; Vercel's install command is set to the same in `vercel.json`, overriding the dashboard (`DEPLOYMENT.md` §4.2).
+- CI installs with `pnpm install --no-frozen-lockfile` and keys the pnpm store cache on `package.json`. `vercel.json` sets Vercel's install and build commands, overriding the dashboard, through `npx --yes pnpm@12.29.0`: without a lockfile Vercel detects npm, and its fallback `pnpm` is a legacy version that fails on Node 22 (`ERR_INVALID_THIS`), as the first preview deployment of this branch showed. The version must match `packageManager` (`DEPLOYMENT.md` §4.2).
 - The trade-off is recorded in `SECURITY.md`: installs are not reproducible and pick up new releases within the `package.json` ranges.
-- Checked by the pull request's CI run and Vercel preview deployment; nothing was installed locally, so the running dev server was not touched.
+- Checked by the pull request's CI run and Vercel preview deployment; `npx --yes pnpm@12.29.0` was tried locally (corepack 0.24 cannot run pnpm 12, so corepack is not used). Nothing was installed in the project, so the running dev server was not touched.
 
 ## Next
 
