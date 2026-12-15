@@ -3,9 +3,9 @@ import { SAMPLE_VARIABLES, type TemplateVariable } from "./variables";
 
 /**
  * Builds the outbound email from what email_send_begin returned: renders the
- * approved template (or the staff reply), adds the sender identification and
- * unsubscribe footer to commercial messages (Spam Act), and the threading and
- * List-Unsubscribe headers (RFC 8058).
+ * approved template (or the staff reply), puts the logo at the top of the HTML
+ * part, adds the sender identification and unsubscribe footer to commercial
+ * messages (Spam Act), and the threading and List-Unsubscribe headers (RFC 8058).
  */
 export interface SendContext {
   message: {
@@ -86,7 +86,67 @@ function footerHtml(ctx: SendContext, unsubscribeUrl: string): string {
   ].join("");
 }
 
-export function composeEmail(ctx: SendContext, links: UnsubscribeLinks | null): ComposeResult {
+/** Display size of public/brand/email-logo.png (the file is drawn at twice this). */
+export const EMAIL_LOGO = { path: "/brand/email-logo.png", width: 190, height: 52 } as const;
+
+/**
+ * The logo block at the top of an HTML email. The image is a static, hosted
+ * PNG (mail clients block SVG and inline data images) on a white tile, so the
+ * navy wordmark stays legible in dark mode. Same URL for every message: it
+ * carries nothing that identifies the recipient.
+ */
+function logoHeaderHtml(logoUrl: string): string {
+  return [
+    '<div style="margin:0 0 24px">',
+    `<img src="${escapeHtml(logoUrl)}" width="${EMAIL_LOGO.width}" height="${EMAIL_LOGO.height}" alt="ReputationIQ"`,
+    ` style="display:block;border:0;outline:none;text-decoration:none;width:${EMAIL_LOGO.width}px;height:${EMAIL_LOGO.height}px" />`,
+    "</div>",
+  ].join("");
+}
+
+/** Inserts the logo block straight after the opening body tag, or at the start of a fragment. */
+function withLogoHeader(html: string, logoUrl: string): string {
+  const header = logoHeaderHtml(logoUrl);
+  const body = /<body\b[^>]*>/i.exec(html);
+  if (!body) return `${header}${html}`;
+  const at = body.index + body[0].length;
+  return `${html.slice(0, at)}${header}${html.slice(at)}`;
+}
+
+const WEB_LINK = /https?:\/\/[^\s<>"]*[^\s<>".,;:!?)\]]/g;
+
+/** Escapes text for HTML and makes web links clickable. */
+function linkify(raw: string): string {
+  let out = "";
+  let last = 0;
+  for (const match of raw.matchAll(WEB_LINK)) {
+    const url = escapeHtml(match[0]);
+    out += `${escapeHtml(raw.slice(last, match.index))}<a href="${url}">${url}</a>`;
+    last = match.index + match[0].length;
+  }
+  return out + escapeHtml(raw.slice(last));
+}
+
+/**
+ * A plain HTML copy of a rendered text body, so a text-only template can carry
+ * the logo: the same words, escaped, with paragraphs and line breaks kept.
+ */
+function textToHtml(text: string): string {
+  const paragraphs = text
+    .trim()
+    .split(/\n[ \t]*\n/)
+    .map((p) => `<p style="margin:0 0 16px">${linkify(p.trim()).replaceAll("\n", "<br />")}</p>`);
+  return `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.6;color:#1e293b">${paragraphs.join("")}</div>`;
+}
+
+/**
+ * `logoUrl` is the absolute URL of the hosted logo, or null to send without
+ * one. HTML parts get the logo at the top. A non-commercial message from a
+ * text-only template (invoices, reminders) also gets an HTML copy of its text
+ * so the logo can show; commercial messages and staff replies are sent as
+ * written. The plain-text part never changes.
+ */
+export function composeEmail(ctx: SendContext, links: UnsubscribeLinks | null, logoUrl: string | null = null): ComposeResult {
   const domain = ctx.identity.from_address.split("@")[1] ?? ctx.identity.reply_domain;
   const messageIdHeader = `<${ctx.message.id}@${domain}>`;
   const replyTo = ctx.reply_token ? `reply+${ctx.reply_token}@${ctx.identity.reply_domain}` : null;
@@ -105,6 +165,7 @@ export function composeEmail(ctx: SendContext, links: UnsubscribeLinks | null): 
   let subject: string;
   let text: string;
   let html: string | null;
+  let fromTemplate = false;
   // Staff replies use their text; invoices and reminders are replies rendered from an approved template.
   if (ctx.message.kind === "reply" && (ctx.message.staff_body || !ctx.template)) {
     const base = ctx.message.conversation_subject ?? "Your message";
@@ -126,8 +187,13 @@ export function composeEmail(ctx: SendContext, links: UnsubscribeLinks | null): 
     subject = isTest ? `[Test] ${rendered.subject}` : rendered.subject;
     text = rendered.text;
     html = rendered.html;
+    fromTemplate = true;
   }
 
+  if (logoUrl) {
+    if (!html && fromTemplate && !commercial) html = textToHtml(text);
+    if (html) html = withLogoHeader(html, logoUrl);
+  }
   if (commercial) {
     text = `${text.trimEnd()}\n${footerText(ctx, unsubscribeUrl)}`;
     if (html) html = /<\/body>/i.test(html) ? html.replace(/<\/body>/i, `${footerHtml(ctx, unsubscribeUrl)}</body>`) : `${html}${footerHtml(ctx, unsubscribeUrl)}`;

@@ -117,7 +117,7 @@ Amounts are stored, not recomputed later, and a check constraint enforces `total
 
 `draft → issued → sent → partially_paid → paid`, with `overdue`, `disputed`, `cancelled` and `written_off` per `BUSINESS_RULES.md` §4.10. `overdue` is set by the hourly billing job (`riq-billing-hourly`) when `due_date < today` (organisation time zone, default `Australia/Sydney`) and the balance is positive. Writing off needs `invoices.write_off` (owner or admin), a reason and an audit entry.
 
-Invoices are sent through approved templates (`EMAIL_ENGINE.md`). PDFs are generated server-side, on demand, from the stored invoice record and its frozen bank snapshot (`/invoices/<id>/pdf`, signed-in staff with `invoices.read` only, `cache-control: private, no-store`). They are not stored: the stored record is the source of truth, and the same record always renders the same document. Storing issued PDFs in a private bucket is a later option if the accountant requires the exact file sent.
+Invoices are sent through approved templates (`EMAIL_ENGINE.md`). PDFs are generated server-side, on demand, from the stored invoice record and its frozen bank snapshot (`/invoices/<id>/pdf`, signed-in staff with `invoices.read` only, `cache-control: private, no-store`). They are not stored: the stored record is the source of truth, and the same record always renders the same document. The logo sits at the top left, drawn as vector paths from `src/lib/brand/logo.ts` (`src/lib/brand/pdf.ts`), so the PDF needs no image files. Storing issued PDFs in a private bucket is a later option if the accountant requires the exact file sent.
 
 ## 5. Payments and reconciliation
 

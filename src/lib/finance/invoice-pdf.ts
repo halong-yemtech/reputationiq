@@ -1,10 +1,13 @@
+import { BRAND } from "@/lib/brand/logo";
+import { logoPdfOps, pdfRgb } from "@/lib/brand/pdf";
 import type { InvoiceDetail } from "@/lib/data/queries";
 import { formatAudCents } from "@/lib/money";
 
 /**
  * Invoice PDF rendering (FINANCIAL_LOGIC.md §3). A small, dependency-free
  * PDF 1.4 writer using the standard Helvetica fonts, so nothing is fetched or
- * embedded. The document is generated on demand from the stored invoice and
+ * embedded; the logo is drawn as vector paths. The document is generated on
+ * demand from the stored invoice and
  * its frozen bank-details snapshot: the PDF never shows details the invoice
  * was not issued with. Text outside Latin-1 is replaced, not dropped.
  */
@@ -26,6 +29,8 @@ interface TextOptions {
   bold?: boolean;
   align?: "left" | "right";
   grey?: boolean;
+  /** Brand navy, for the document heading. */
+  navy?: boolean;
 }
 
 /** Latin-1 only; everything else becomes "?" so byte offsets stay exact. */
@@ -99,12 +104,17 @@ class PdfWriter {
     const size = options.size ?? 10;
     const clean = toLatin1(value);
     const left = options.align === "right" ? x - textWidth(clean, size, options.bold) : x;
-    const colour = options.grey ? "0.35 g" : "0 g";
+    const colour = options.navy ? `${pdfRgb(BRAND.navy)} rg` : options.grey ? "0.35 g" : "0 g";
     this.ops.push(`BT ${colour} /${options.bold ? "F2" : "F1"} ${size} Tf ${left.toFixed(2)} ${y.toFixed(2)} Td (${escapePdf(clean)}) Tj ET`);
   }
 
   line(x1: number, y1: number, x2: number, y2: number, grey = 0.7) {
     this.ops.push(`${grey} G 0.6 w ${x1.toFixed(2)} ${y1.toFixed(2)} m ${x2.toFixed(2)} ${y2.toFixed(2)} l S`);
+  }
+
+  /** Drawing operators that keep their own graphics state (wrapped in q ... Q). */
+  draw(ops: string) {
+    this.ops.push(ops);
   }
 
   rect(x: number, y: number, w: number, h: number, grey = 0.94) {
@@ -188,9 +198,11 @@ export function renderInvoicePdf(detail: InvoiceDetail): Uint8Array {
   const right = PAGE_WIDTH - MARGIN;
   const bank = invoice.bank_details;
 
-  pdf.text(MARGIN, pdf.y, heading(invoice.status), { size: 20, bold: true });
-  pdf.text(right, pdf.y, invoice.number_label ?? "Not yet numbered", { size: 12, bold: true, align: "right" });
-  pdf.y -= 26;
+  // Logo at the top left; the document heading and number on the right.
+  pdf.draw(logoPdfOps(MARGIN, pdf.y + 14, 28).ops);
+  pdf.text(right, pdf.y, heading(invoice.status), { size: 18, bold: true, align: "right", navy: true });
+  pdf.text(right, pdf.y - 17, invoice.number_label ?? "Not yet numbered", { size: 11, bold: true, align: "right" });
+  pdf.y -= 44;
   if (invoice.status === "draft") {
     pdf.paragraph("This is a draft for review. It is not a tax invoice and is not payable until it is issued.", { size: 9, grey: true });
   }

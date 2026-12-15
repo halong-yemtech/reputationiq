@@ -1,5 +1,5 @@
 import { cn } from "@/lib/utils";
-import { LOGO_ICON, LOGO_WORDMARK } from "./brand-paths";
+import { LOGO_ICON, LOGO_WORDMARK } from "@/lib/brand/logo";
 
 /**
  * Product logo: the magnifier mark, optionally with the wordmark. The navy

@@ -105,7 +105,7 @@ export function TemplateEditor({ templateId, initial }: { templateId: string; in
         <Field>
           <FieldLabel htmlFor="t-html">HTML body (optional)</FieldLabel>
           <Textarea id="t-html" rows={8} className="font-mono text-xs" value={htmlBody} onChange={(e) => setHtmlBody(e.target.value)} />
-          <FieldDescription>No scripts, frames, forms or event handlers. Values are HTML-escaped when sent.</FieldDescription>
+          <FieldDescription>No scripts, frames, forms or event handlers. Values are HTML-escaped when sent, and the logo is added at the top. Left empty, non-commercial messages such as invoices are sent with the logo above an HTML copy of the text.</FieldDescription>
         </Field>
         {analysis.ok && analysis.used.length > 0 ? (
           <fieldset className="space-y-2">
