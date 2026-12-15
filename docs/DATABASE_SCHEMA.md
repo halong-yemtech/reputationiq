@@ -23,6 +23,7 @@ Source of truth: `supabase/migrations/`. This document summarises it. When they 
 | `20261216000100_mailersend_provider.sql` | MailerSend as a sending-identity provider; delivery event type `unsubscribed`; `ingest_provider_unsubscribe` (service role) for unsubscribes recorded by the provider |
 | `20261211001000_opportunities.sql` | Phase 3 opportunity permissions; versioned scoring models (seeded per organisation), probability estimates, opportunities with compliance kept apart from scoring, append-only score history and notes; the `opportunity.score`, `opportunity.rescore_sweep` and `statistics.refresh_estimates` handlers; hourly intelligence sweep |
 | `20261215000300_website_email_lookup.sql` | Website email lookups (owner decision): the owner-only switch on `outreach_policies`, contact source `website` and `no_marketing_notice`, `website_email_lookups`, `website.find_emails`; eligibility refuses inferred consent from publication where the site says no unsolicited email |
+| `20261216000300_deal_journey.sql` | Read-only deal journey: `private.deal_journey_rows` and the RPCs `get_deal_journeys`, `get_deal_journey` (first email to paid invoice, per business) |
 
 ## Conventions
 
@@ -164,6 +165,8 @@ Added by the phase that needs them: contacts and provenance (P4 with consent); c
 | `set_automation_control(org, key, paused, reason?)` | `automation.pause` / `automation.resume` | Kill switch; resume needs a reason; wakes deferred jobs |
 | `set_workflow_execution_paused(id, paused, reason?)` | `automation.pause` / `automation.resume` | Per-workflow pause |
 | `request_pipeline_self_test(org, failures 0–5)` | `jobs.manage` | Synthetic workflow + event |
+| `get_deal_journeys(org)` | `negotiations.read` | Every business in the funnel with its date per stage (emailed to paid), status of its latest conversation, negotiation, agreement and invoice; at most 2,000, latest activity first |
+| `get_deal_journey(business)` | `negotiations.read` | The same for one business, or null |
 | `retry_dead_letter(id, note?)` | `jobs.manage` | Replay |
 | `discard_dead_letter(id, note)` | `jobs.manage` | Discard (note ≥ 5) |
 | `reset_circuit_breaker(org, key, note)` | `jobs.manage` | Close circuit, wake jobs |
