@@ -6,6 +6,7 @@ import { businessRefreshHandler } from "./handlers/business-refresh";
 import { caseCheckStatusHandler } from "./handlers/case-check-status";
 import { casesOpenForAgreementHandler } from "./handlers/cases-open-for-agreement";
 import { contactsFetchHandler } from "./handlers/contacts-fetch";
+import { emailCheckDnsHandler } from "./handlers/email-check-dns";
 import { emailProcessInboundHandler } from "./handlers/email-process-inbound";
 import { emailSendHandler } from "./handlers/email-send";
 import { emailSimulateEventsHandler } from "./handlers/email-simulate-events";
@@ -56,6 +57,7 @@ export const JOB_HANDLERS: readonly JobHandler<unknown>[] = [
   marketCountCellHandler as JobHandler<unknown>,
   placeSweepCellHandler as JobHandler<unknown>,
   websiteFindEmailsHandler as JobHandler<unknown>,
+  emailCheckDnsHandler as JobHandler<unknown>,
 ];
 
 export const handlerRegistry: ReadonlyMap<string, JobHandler<unknown>> = new Map(

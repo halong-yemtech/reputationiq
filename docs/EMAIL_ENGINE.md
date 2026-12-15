@@ -138,6 +138,17 @@ Follow-ups for a business are cancelled (`queued|ready → cancelled`) as soon a
 
 `sending_identities`: from-name, address, domain, provider, SPF/DKIM/DMARC verification status, warm-up limits, and `status` (`pending_verification → approved → suspended`). Only `approved` identities send. An identity that is suspended for deliverability problems stops sending and raises an exception. Traffic is **not** moved to another domain or identity to get around the problem.
 
+### 4.8 Deliverability (2026-12-15)
+
+What keeps outreach out of spam folders, and stops a problem before it damages the domain. Migration `20261216000200_email_deliverability.sql`; page **Email → Deliverability**.
+
+- **Authentication.** `email.check_dns` reads the sending domain's SPF (one record, including `spf_include`, not `+all`), DKIM (a public key at every record name entered from MailerSend's domain page), DMARC (on the domain or its organisational parent; `p=none` is a warning, `quarantine` or `reject` pass), the reply domain's MX (`inbound_mx_host`, so replies reach the CRM) and the return-path CNAME (`<return_path_host>.<domain>` → `mailersend.net`, so SPF aligns). The results set `spf_verified`, `dkim_verified`, `dmarc_verified` (which approval needs), `mx_verified` and `return_path_verified`. An approved real identity whose records stop passing raises an error exception; it is not suspended for a DNS flicker. Lookups go through `src/server/dns` (registered in the worker); simulated identities pass without a lookup.
+- **Warm-up.** A real identity's daily cap starts at 20 and rises (40, 75, 125, 200, 350) to its own daily limit after 42 days, counted from its first send (`private.warmup_cap_for_day`, mirrored in `src/lib/email/warmup.ts`). Turning it off needs a reason.
+- **Pacing.** At least `min_gap_seconds` (default 90) between two emails from one identity, plus up to 30 seconds of jitter, so the day's mail goes out evenly inside the recipient's sending window; at most `per_domain_hourly_limit` (default 20) an hour to one receiving domain. The identity row is locked while the gate runs, so concurrent workers cannot both pass. Over a limit, the job is deferred (no attempt used).
+- **Reputation guard.** After every hard bounce or complaint on a real identity, the 7-day rates are checked: three complaints, or (with at least `email.reputation_min_sample` emails, default 50) complaints at `email.complaint_suspend_bp` (default 0.3%) or hard bounces at `email.bounce_suspend_bp` (default 5%), suspend the identity at once, pause its campaigns, raise a critical exception and publish `email.identity_changed`. Half a limit raises a warning. Traffic is never moved to another identity.
+- **Content.** Every template version shows a deliverability score (`src/lib/email/deliverability.ts`): subject length, capitals, exclamation marks and promotional words; a "Re:" on a first email (misleading under the Spam Act); body length; link count, shorteners and IP links; images with little text; HTML size (Gmail clips at about 100 KB); personalisation. Advisory: approval stays a person's decision.
+- Warm-up, pacing and the domain limit apply to real identities only, so simulation runs stay fast; the guard likewise ignores simulated mail.
+
 ## 5. Email provider adapter
 
 ```ts

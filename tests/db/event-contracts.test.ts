@@ -196,6 +196,8 @@ beforeAll(async () => {
     ],
   );
   await as3("select public.set_sending_identity_status($1, 'approved', null)", [identity]);
+  // email.dns_check_requested, email.dns_checked (simulated identity: no lookup)
+  await as3("select public.request_identity_dns_check($1)", [identity]);
   const template = await one<string>(
     "select public.upsert_email_template($1, null, '{\"category\":\"initial_outreach\",\"name\":\"Intro\"}'::jsonb) as v",
     [p3.orgId],

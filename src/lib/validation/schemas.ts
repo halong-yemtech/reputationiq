@@ -708,6 +708,29 @@ export const identityStatusSchema = z.object({
   reason: optionalNote,
 });
 
+export const identityDnsCheckSchema = z.object({ identityId: z.uuid() });
+const dnsName = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(/^[a-z0-9_]([a-z0-9_-]{0,62}\.)*[a-z0-9_-]{1,63}$/, "Enter a DNS name such as ms1._domainkey.example.com.au.");
+export const identityDeliverabilitySchema = z.object({
+  identityId: z.uuid(),
+  warmupEnabled: z.boolean(),
+  minGapSeconds: z.coerce.number().int("Whole seconds.").min(0).max(3600),
+  perDomainHourlyLimit: z.coerce.number().int("A whole number.").min(1).max(1000),
+  spfInclude: dnsName,
+  dkimRecords: z.string().max(1100),
+  returnPathHost: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/, "One label, such as mta."),
+  inboundMxHost: dnsName,
+  reason: z.string().trim().max(1000).optional(),
+});
+export type IdentityDeliverabilityValues = z.input<typeof identityDeliverabilitySchema>;
+
 export const emailTemplateSchema = z.object({
   organisationId: z.uuid(),
   templateId: z.uuid().optional(),

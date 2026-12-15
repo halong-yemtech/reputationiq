@@ -171,6 +171,7 @@ export const NAVIGATION: NavGroup[] = [
       { title: "Templates", href: "/email/templates", icon: LayoutTemplateIcon, permission: "templates.read", essential: true },
       { title: "Email queue", href: "/email/queue", icon: SendIcon, permission: "campaigns.read" },
       { title: "Delivery", href: "/email/delivery", icon: MailCheckIcon, permission: "campaigns.read" },
+      { title: "Deliverability", href: "/email/deliverability", icon: ShieldCheckIcon, permission: "campaigns.read" },
     ],
   },
   {
