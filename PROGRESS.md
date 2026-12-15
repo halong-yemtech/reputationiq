@@ -920,6 +920,12 @@ The owner decided to store Google Maps listings and reviews scraped with scrape.
 - The import now sends 50 listings or 100 reviews per request, not 250. Each listing runs the full matcher, and signed-in requests on the hosted database stop after 8 seconds (`statement_timeout` of `authenticated`).
 - Checked by running both real exports through the RPCs on PGlite (a scratch script, not a committed test).
 
+## Theme toggle hydration warning (2026-12-15, branch `fix/theme-toggle-hydration`)
+
+- With the light theme saved, every page logged a hydration error: the top bar's theme button said "Switch to light theme" on the server (the theme is unknown there) and "Switch to dark theme" in the browser.
+- The button now says "Toggle theme" until the page has hydrated (`useSyncExternalStore` with a server snapshot), then the theme-specific label. The icon was already switched by CSS.
+- Checked: typecheck and lint pass. Tests were not run.
+
 ## Next
 
 Phases 1–9 and the Perth data POC are complete in simulation. For the POC (including place sweeps): the DB tests pass, the migrations are applied to the hosted project, and the owner's browser review and legal review are done (all 2026-12-12). Migration `20261212001000` (low-rated flag retention) is applied to the hosted project too. What remains are owner gates 2 to 5 above: the Google Cloud project and API key, the approved hosts and `http` provider configurations, live mode, and the approvals for the first real import and the first live Google call. Otherwise, what remains is outside the code: enable MFA (TOTP) in Supabase Auth, run the staging rehearsal, and take the go-live decisions in `docs/PRODUCTION_READINESS.md` §7.
