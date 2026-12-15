@@ -185,7 +185,17 @@ const NON_IMPERATIVE =
 export interface MessageOptions {
   /** Allow `fixup!`/`squash!` commits (local work in progress; never merged). */
   allowAutosquash?: boolean;
+  /**
+   * A squash commit GitHub made from a pull request. GitHub adds ` (#123)` to
+   * the title, which does not count towards the header limit, and the body is
+   * the pull request description (Markdown, not wrapped), so line length is not
+   * checked. The title and description were checked on the pull request.
+   */
+  squashMerge?: boolean;
 }
+
+/** What GitHub appends to a pull request title when it squash-merges it. */
+const SQUASH_SUFFIX = / \(#\d+\)$/;
 
 /** Validates a cleaned commit message (see cleanMessage). */
 export function checkCommitMessage(message: string, options: MessageOptions = {}): Violation[] {
@@ -224,8 +234,9 @@ export function checkCommitMessage(message: string, options: MessageOptions = {}
   if (scope !== undefined && !(COMMIT_SCOPES as readonly string[]).includes(scope)) {
     add("scope", `Scope "${scope}" is not one of: ${COMMIT_SCOPES.join(", ")}. Leave it out, or add a new area to scripts/git/policy.ts.`);
   }
-  if (header.length > MAX_HEADER_LENGTH) {
-    add("header-length", `The first line is ${header.length} characters; the limit is ${MAX_HEADER_LENGTH}.`);
+  const measured = options.squashMerge ? header.replace(SQUASH_SUFFIX, "") : header;
+  if (measured.length > MAX_HEADER_LENGTH) {
+    add("header-length", `The first line is ${measured.length} characters; the limit is ${MAX_HEADER_LENGTH}.`);
   }
   if (subject.trim().length < 4) add("subject", "The subject is too short to say what changed.");
   if (subject !== subject.trim()) add("subject", "The subject has extra spaces.");
@@ -237,7 +248,7 @@ export function checkCommitMessage(message: string, options: MessageOptions = {}
     add("body", "Leave one blank line between the subject and the body.");
   }
   lines.slice(2).forEach((line, index) => {
-    if (line.length > MAX_BODY_LINE_LENGTH && !/:\/\//.test(line)) {
+    if (!options.squashMerge && line.length > MAX_BODY_LINE_LENGTH && !/:\/\//.test(line)) {
       add("body-line-length", `Body line ${index + 3} is ${line.length} characters; wrap at ${MAX_BODY_LINE_LENGTH}.`);
     }
   });

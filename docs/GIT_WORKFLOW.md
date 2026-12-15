@@ -18,7 +18,7 @@ How changes reach `develop`, `staging` and `main`: branches, commit messages, pu
 | No AI assistant or AI vendor names, and no "generated with/by" tool attribution or robot emoji, in commit messages, branch names, pull request titles or descriptions | `commit-msg`, `pre-commit` (branch), `pre-push`, CI |
 | Author emails on GitHub match the repository variable `ALLOWED_AUTHOR_EMAILS` (when set) | CI |
 
-Merges made in the GitHub interface keep you as **author**; GitHub records itself (`noreply@github.com`) as **committer** of the squash commit, which the checks accept.
+Merges made in the GitHub interface keep you as **author**; GitHub records itself (`noreply@github.com`) as **committer** of the squash commit, which the checks accept. They also recognise such a squash commit by that committer: the ` (#123)` GitHub adds to the title does not count towards the header limit, and the body (the pull request description, in Markdown) is not held to the line wrap (§4, §5).
 
 ## 3. Branches
 
@@ -54,7 +54,7 @@ Promotions use merge commits so that `develop`, `staging` and `main` keep one sh
 <footer: BREAKING CHANGE: …, Refs: #123>
 ```
 
-- **Header** at most 72 characters. The subject is in the imperative ("add", "fix", "update", not "added" or "adds"), starts in lower case (acronyms such as `ABN` are fine), and has no full stop.
+- **Header** at most 72 characters (on a GitHub squash commit, not counting the ` (#123)` GitHub adds). The subject is in the imperative ("add", "fix", "update", not "added" or "adds"), starts in lower case (acronyms such as `ABN` are fine), and has no full stop.
 - **Types:** `feat` (new behaviour), `fix` (bug fix), `docs`, `refactor` (no behaviour change), `perf`, `test`, `build` (dependencies, build tooling), `ci`, `chore` (maintenance), `revert`, `style` (formatting only).
 - **Scopes** (optional, one area):
   - Platform: `db`, `auth`, `rbac`, `events`, `jobs`, `worker`, `automation`, `exceptions`, `audit`, `settings`, `security`, `ui`, `api`.
@@ -83,7 +83,7 @@ feat(discovery): pause runs at their budget and resume with extra budget
 
 - Open one when the unit of work is complete and the local checks pass. Use the template (`.github/pull_request_template.md`).
 - Open it into `develop`, unless it is a promotion or a hotfix (§3).
-- **The title is the squash commit's header**, so it follows §4 exactly. The description becomes the commit body. Both are checked by CI.
+- **The title is the squash commit's header**, so it follows §4 exactly. The description becomes the commit body. Both are checked by CI. GitHub appends ` (#123)` to the title and does not wrap the description; the checks allow both on the squash commit, so a pull request description can stay ordinary Markdown.
 - Required checks: **Repository policy** and **Typecheck, lint, tests, build**.
 - Merge after the checks pass, with the method in the table in §3. Edit the commit message in the merge dialog if needed; it is checked again on the target branch.
 - Database changes: add a new migration (never edit one that has been applied), and review `supabase db push --remote --dry-run` before merging. Apply with `supabase db push --remote` after the merge (`DEPLOYMENT.md` §4.1).
@@ -94,7 +94,7 @@ feat(discovery): pause runs at their budget and resume with extra budget
 | --- | --- | --- |
 | `pre-commit` | `git commit` | Not on `develop`, `staging` or `main` (except the first commit); branch name; no secret files (`.env*` except `.env.example`, keys, `supabase/.temp`, `.vercel`); no token-shaped values in added lines (GitHub, Supabase, AI provider, Resend, AWS keys, JWTs, private keys, credentials in URLs; obvious placeholders allowed) |
 | `commit-msg` | `git commit` | Message format (§4); identity and attribution (§2) |
-| `pre-push` | `git push` | No push to or deletion of `develop`, `staging` or `main`; branch and tag names; every pushed commit's message and identity (catches commits made with `--no-verify`); no credentials in the remote URL; then `pnpm typecheck`, `pnpm lint` and `pnpm test` |
+| `pre-push` | `git push` | No push to or deletion of `develop`, `staging` or `main`; branch and tag names; the message and identity of every pushed commit the remote does not already have (catches commits made with `--no-verify`; commits already on a remote branch, such as `develop`'s squash commits under a rebased branch, were checked when they got there); no credentials in the remote URL; then `pnpm typecheck`, `pnpm lint` and `pnpm test` |
 
 Do not bypass the hooks with `--no-verify`. CI applies the same rules, so a bypassed commit is rejected there instead.
 

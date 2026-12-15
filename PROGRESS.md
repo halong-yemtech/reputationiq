@@ -874,6 +874,12 @@ The owner asked for a less crowded sidebar with only the essential menus, and fo
 - The data-visualisation palette (`--viz-*`) and rating colours are unchanged, because they are validated for colour-vision deficiency. Email footers use the palette's line and caption greys.
 - Checked: typecheck and lint pass; the sidebar, page header, badges and sign-in page were checked in light and dark themes on the owner's dev server. Tests were not run.
 
+## Git checks and GitHub squash commits (2026-12-15, branch `fix/git-squash-commits`)
+
+- **Pre-push:** checks only the commits the remote does not already have. Before, a work branch rebased onto `develop` was rejected for `develop`'s own squash commits (GitHub records the author under the account's profile name, not the local git name).
+- **Squash commits:** the checks recognise a squash commit GitHub made (committer `noreply@github.com`). The ` (#123)` GitHub appends to the title no longer counts towards the 72-character header limit, and the body, which is the pull request description in Markdown, is not held to the 100-character wrap. These two rules made the *Repository policy* check fail on pushes to `develop` (#24, #26) and would have failed every promotion into `staging`. Local commits keep the full rules (`GIT_WORKFLOW.md` §2, §4 to §6).
+- Checked: the CI policy check passes again on the `develop` pushes of #24 and #26 and on the current `staging..develop` range; local commits are still held to both limits. No new tests were written.
+
 ## Next
 
 Phases 1–9 and the Perth data POC are complete in simulation. For the POC (including place sweeps): the DB tests pass, the migrations are applied to the hosted project, and the owner's browser review and legal review are done (all 2026-12-12). Migration `20261212001000` (low-rated flag retention) is applied to the hosted project too. What remains are owner gates 2 to 5 above: the Google Cloud project and API key, the approved hosts and `http` provider configurations, live mode, and the approvals for the first real import and the first live Google call. Otherwise, what remains is outside the code: enable MFA (TOTP) in Supabase Auth, run the staging rehearsal, and take the go-live decisions in `docs/PRODUCTION_READINESS.md` §7.
