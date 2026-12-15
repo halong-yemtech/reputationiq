@@ -68,6 +68,9 @@ Never run it against production.
 | `WORKER_SECRET` | Server only | Yes | ≥ 32 characters. The same value is stored in Vault as `riq_worker_secret` |
 | `WORKER_BUDGET_MS` | Server only | No | 5,000–50,000 (default 45,000). Must stay below the route's `maxDuration` (60 s) |
 | `LIVE_SIDE_EFFECTS_ENABLED` | Server only | No | Only the exact string `true` enables live mode, and only for organisations whose `execution_mode` is also `live`. Default `false` |
+| `MAILERSEND_API_TOKEN` | Server only | No | MailerSend API token with the email send permission. Read only when an organisation and the deployment are live |
+| `MAILERSEND_WEBHOOK_SECRET` | Server only | No | Signing secret of the MailerSend activity webhook (`/api/webhooks/email/mailersend`) |
+| `MAILERSEND_INBOUND_SECRET` | Server only | No | Signing secret of the MailerSend inbound route that forwards replies to the same URL |
 | `APP_URL` | `scripts/dev-worker.mts` | Local only | Base URL the local worker loop calls |
 
 `GET /api/health` returns `{status, configured, time}`. It says whether server configuration is complete without revealing which values are set.

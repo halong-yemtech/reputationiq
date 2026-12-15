@@ -215,6 +215,7 @@ const SERVICE_ONLY_RPCS = [
   "inbound_process_begin",
   "inbound_process_record",
   "ingest_email_event",
+  "ingest_provider_unsubscribe",
   "process_unsubscribe",
   "defer_job",
   "discovery_begin_page",

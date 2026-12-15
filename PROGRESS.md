@@ -935,6 +935,14 @@ The owner decided to store Google Maps listings and reviews scraped with scrape.
 - Nothing in the database changes: simulation is still enforced there.
 - Checked: typecheck and lint pass. Tests were not run.
 
+## MailerSend adapter (2026-12-15, branch `feat/mailersend-adapter`)
+
+- The owner chose MailerSend for outreach email. Sending identities can now use provider *MailerSend* (Admin → Email); the unconnected Resend option is gone from the form.
+- The adapter (`src/server/email`, request and webhook logic in `src/lib/email/mailersend.ts`) sends only while the organisation and the deployment are both live; in simulation every message still goes to the simulated provider. Open and click tracking are off. A send with an unknown outcome is blocked for a person, never retried, because MailerSend has no idempotency key.
+- Webhooks at `/api/webhooks/email/mailersend`: delivery, bounces, complaints, unsubscribes and inbound replies, verified with MailerSend's HMAC signature. New settings `MAILERSEND_API_TOKEN`, `MAILERSEND_WEBHOOK_SECRET`, `MAILERSEND_INBOUND_SECRET` (`.env.example`).
+- Migration `20261216000100_mailersend_provider` (not yet applied to the hosted project); RPC `ingest_provider_unsubscribe` (service role).
+- Checked: typecheck and lint pass; request building, error handling, signatures and webhook parsing were run offline against sample payloads (a scratch script, not a committed test). Nothing was sent and no MailerSend account was used.
+
 ## Theme toggle hydration warning (2026-12-15, branch `fix/theme-toggle-hydration`)
 
 - With the light theme saved, every page logged a hydration error: the top bar's theme button said "Switch to light theme" on the server (the theme is unknown there) and "Switch to dark theme" in the browser.

@@ -8,6 +8,7 @@ import { verifyBearer } from "@/lib/security/bearer";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { consoleLogger } from "@/server/jobs/logger";
 // Registers the reviewed live adapters (unused unless a provider is live).
+import "@/server/email";
 import "@/server/providers";
 // Registers the website page fetcher (used only for owner-approved website email lookups).
 import "@/server/website";
