@@ -204,7 +204,8 @@ export function CampaignForm({
     form.setError("root", { message: result.fieldErrors?.form?.[0] ?? result.error });
   });
 
-  const providerOptions = providers.filter((p) => p.status !== "retired");
+  // A file source records imported data and is never called.
+  const providerOptions = providers.filter((p) => p.status !== "retired" && p.kind !== "file");
   const reg = (name: FieldPath<CampaignInput>) => ({ ...form.register(name), "aria-invalid": Boolean(form.getFieldState(name).error) });
 
   return (

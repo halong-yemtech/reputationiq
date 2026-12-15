@@ -52,6 +52,9 @@ The company should confirm whether it is an APP entity (the turnover threshold, 
 - **Notifiable Data Breaches scheme:** an incident response runbook (Phase 9) covers assessment within 30 days and notification to the OAIC and affected individuals for eligible breaches.
 - **Privacy and Other Legislation Amendment Act 2024:** our understanding is that it introduced a statutory tort for serious invasions of privacy and transparency obligations about automated decisions that significantly affect individuals, with the latter commencing 10 December 2026. Automated outreach eligibility and negotiation decisions may be in scope. **Legal advisers should confirm applicability**, and the privacy policy should describe these decisions if so.
 - **Reviewer personal information:** review text and reviewer display names are used only for assessing a dispute, only where the licence permits storage, and are deleted at `retain_until`.
+  - **Exception: the Google Maps scrape (owner decision, 2026-12-15).** It stores reviewers' full names as Google showed them, for 3,650 days, with no licence (`DATA_IMPORTS.md` §9).
+  - The names were collected by scraping, and the reviewers were not told (APP 3 and APP 5). The owner accepted this risk for the proof of concept.
+  - Legal advisers should review it before the data is used for anything else.
 
 ## 4. Australian Consumer Law (Competition and Consumer Act 2010, Sch 2)
 
@@ -142,6 +145,11 @@ A provider subscription does not by itself grant rights to collect, store, analy
   - No name, address, rating or review is stored. A person opens a place to see them live, as with a business's live listing.
   - Sweeps never create businesses or contacts, and a place found is not a lead. Reviews must still be retrieved under a licence that allows analysis, and a potential violation confirmed by a person, before anything follows (Phase 3).
   - This is a search through Google's published APIs within their quotas, not scraping.
+- **The one exception: the Google Maps scrape (owner decision, 2026-12-15).**
+  - The owner chose to store Google Maps listings and reviews collected by scraping (scrape.ly), so the proof of concept runs on real Perth businesses. Google's terms do not permit scraping or storing this content, so it has no licence, and the import records "None (scraped)" with that statement.
+  - It is recorded under a provider configuration of kind `file`, which is never called. Its capabilities stay disabled, and it cannot be edited. It allows discovery, display and analysis, but not outreach or ML training, for 3,650 days.
+  - Reviewer names are kept (§3). Reviewer IDs, profile links, photos, owner replies and images are not.
+  - Imports need `businesses.manage` and `providers.manage`, and every import is audited (`DATA_IMPORTS.md` §9).
 - **Real and synthetic kept apart.**
   - A synthetic provider links only synthetic businesses, and a real provider only real ones.
   - A live listing comes only from a provider whose synthetic flag matches the business.
@@ -184,6 +192,7 @@ Intended production regions: Supabase `ap-southeast-2` (Sydney) and Vercel funct
 | Swept place IDs (`known_places`) | Kept; place IDs only | **Implemented** (Perth POC) |
 | Low-rated flags (place matched a rating threshold on a date) | Per licence (`retain_until`); never stored when the licence does not allow storage and analysis | **Implemented** (Perth POC) |
 | Import records and batch results (counts only, no row content) | Kept; idle imports are failed after 24 hours | **Implemented** (Perth POC) |
+| Google Maps scrape: listing snapshots, reviews and reviewer names | 3,650 days from import (`retain_until`); no licence, by owner decision of 2026-12-15 | **Implemented** (Perth POC) |
 
 Purges run as bounded background jobs and are audited by count, not by content.
 

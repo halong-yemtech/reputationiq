@@ -4,6 +4,7 @@ import {
   CircleDollarSignIcon,
   CircleXIcon,
   ClockIcon,
+  FileArchiveIcon,
   FlaskConicalIcon,
   HistoryIcon,
   LoaderCircleIcon,
@@ -31,6 +32,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { fetchProviderOverview, fetchProviderRequests } from "@/lib/data/queries";
 import { formatAudMicros } from "@/lib/money";
+import { PROVIDER_KIND_LABELS } from "@/lib/providers/types";
 import { createClient } from "@/lib/supabase/server";
 import { can, requireOrganisation } from "@/server/auth/session";
 
@@ -125,7 +127,7 @@ export default async function ProvidersPage() {
           <div className="grid gap-4 lg:grid-cols-2 2xl:grid-cols-3">
             {overview.map((p) => {
               const failureRate = p.requests_24h > 0 ? Math.round((p.failures_24h / p.requests_24h) * 100) : null;
-              const KindIcon = p.kind === "mock" ? FlaskConicalIcon : ServerIcon;
+              const KindIcon = p.kind === "mock" ? FlaskConicalIcon : p.kind === "file" ? FileArchiveIcon : ServerIcon;
               return (
                 <Card key={p.id}>
                   <CardHeader>
@@ -137,7 +139,7 @@ export default async function ProvidersPage() {
                     </CardTitle>
                     <CardDescription className="flex flex-wrap items-center gap-2">
                       <span className="font-mono">{p.key}</span>
-                      <span>· {p.kind === "mock" ? "Simulated" : "HTTP"} · priority {p.priority}</span>
+                      <span>· {PROVIDER_KIND_LABELS[p.kind]} · priority {p.priority}</span>
                     </CardDescription>
                     <CardAction>
                       <StatusBadge tone={toneForStatus(p.status)}>{humanise(p.status)}</StatusBadge>

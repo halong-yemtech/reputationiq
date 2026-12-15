@@ -8,6 +8,9 @@ const AUTHENTICATED_RPC_ALLOWLIST = [
   "start_business_import",
   "import_business_batch",
   "finish_business_import",
+  // Google Maps scrape import (owner decision of 2026-12-15)
+  "import_scraped_listings",
+  "import_scraped_reviews",
   "request_place_links",
   "request_place_link",
   "resolve_place_link",

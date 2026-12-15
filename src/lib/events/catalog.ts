@@ -179,14 +179,14 @@ export const EVENT_CATALOG = {
     version: 1,
     entityType: "business_import",
     description: "Staff started importing businesses from an open dataset file.",
-    metadata: z.strictObject({ dataset: z.enum(["osm", "abr"]), region_label: z.string() }),
+    metadata: z.strictObject({ dataset: z.enum(["osm", "abr", "gmaps_scrape"]), region_label: z.string() }),
   },
   "business.import_finished": {
     version: 1,
     entityType: "business_import",
     description: "An open-data import completed, failed or was cancelled.",
     metadata: z.strictObject({
-      dataset: z.enum(["osm", "abr"]),
+      dataset: z.enum(["osm", "abr", "gmaps_scrape"]),
       status: z.enum(["completed", "failed", "cancelled"]),
       items_received: z.number().int().nonnegative(),
       businesses_created: z.number().int().nonnegative(),

@@ -90,7 +90,8 @@ function defaults(
     organisationId,
     providerConfigId: provider?.id,
     key: provider?.key ?? "",
-    kind: provider?.kind ?? "http",
+    // File sources are never edited here (the detail page shows them read-only).
+    kind: provider && provider.kind !== "file" ? provider.kind : "http",
     name: provider?.name ?? "",
     priority: String(provider?.priority ?? 100),
     baseUrl: provider?.base_url ?? "https://",
