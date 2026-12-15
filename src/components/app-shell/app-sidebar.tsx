@@ -85,7 +85,7 @@ export function AppSidebar({
   return (
     <aside
       data-collapsed={collapsed}
-      className="group/sidebar relative hidden shrink-0 flex-col border-r bg-sidebar transition-[width] duration-200 ease-out md:flex md:w-60 md:data-[collapsed=true]:w-[60px]"
+      className="group/sidebar dark surface-navy relative hidden shrink-0 flex-col border-r bg-sidebar text-foreground transition-[width] duration-200 ease-out md:flex md:w-60 md:data-[collapsed=true]:w-[60px]"
     >
       <div className="flex h-14 shrink-0 items-center gap-2 px-3.5 group-data-[collapsed=true]/sidebar:justify-center group-data-[collapsed=true]/sidebar:px-0">
         <Link

@@ -8,7 +8,7 @@ export default function NotFound() {
       <BrandMark />
       <div className="space-y-2">
         <p className="font-mono text-[11px] tracking-wider text-foreground-lighter uppercase">404</p>
-        <h1 className="text-2xl font-normal tracking-tight">Page not found</h1>
+        <h1 className="text-2xl font-normal tracking-tight text-heading">Page not found</h1>
         <p className="text-sm text-foreground-light">It may belong to a feature planned for a later phase.</p>
       </div>
       <Button asChild variant="outline">

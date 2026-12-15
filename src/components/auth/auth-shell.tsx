@@ -31,14 +31,14 @@ export function AuthShell({ title, description, children }: { title: string; des
         <div className="flex flex-1 items-center justify-center px-6 pb-16 sm:px-10">
           <div className="w-full max-w-sm space-y-8">
             <div className="space-y-2">
-              <h1 className="text-3xl font-normal tracking-tight">{title}</h1>
+              <h1 className="text-3xl font-normal tracking-tight text-heading">{title}</h1>
               <p className="text-sm text-foreground-light">{description}</p>
             </div>
             {children}
           </div>
         </div>
       </main>
-      <aside className="hidden flex-1 items-center justify-center border-l bg-background-alternative px-12 lg:flex">
+      <aside className="dark surface-navy hidden flex-1 items-center justify-center border-l bg-background px-12 text-foreground lg:flex">
         <div className="max-w-md space-y-8">
           <p className="font-mono text-[11px] tracking-wider text-foreground-lighter uppercase">Operations CRM</p>
           <p className="text-2xl leading-snug font-normal tracking-tight text-foreground">

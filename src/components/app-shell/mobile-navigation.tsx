@@ -19,7 +19,7 @@ export function MobileNavigation({ permissions }: { permissions: string[] }) {
       </SheetTrigger>
       <SheetContent
         side="left"
-        className="flex w-72 flex-col gap-0 overflow-hidden bg-sidebar p-0 data-[side=left]:inset-y-2 data-[side=left]:left-2 data-[side=left]:h-auto data-[side=left]:rounded-xl data-[side=left]:border"
+        className="dark surface-navy flex w-72 flex-col gap-0 overflow-hidden bg-sidebar p-0 text-foreground data-[side=left]:inset-y-2 data-[side=left]:left-2 data-[side=left]:h-auto data-[side=left]:rounded-xl data-[side=left]:border"
       >
         <SheetHeader className="border-b px-4 py-3">
           <SheetTitle>
