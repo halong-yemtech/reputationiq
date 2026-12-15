@@ -145,13 +145,7 @@ export default async function IntegrationsPage(props: PageProps<"/admin/integrat
       <PageHeader
         title="Integration Settings"
         description="Business data providers: connection, credentials, capabilities, licence-permitted uses, limits and costs."
-        meta={
-          execution.mode === "live" ? (
-            <StatusBadge tone="warning">Live mode</StatusBadge>
-          ) : (
-            <StatusBadge tone="info">Simulation mode</StatusBadge>
-          )
-        }
+        meta={execution.mode === "live" ? <StatusBadge tone="warning">Live mode</StatusBadge> : undefined}
         actions={
           <Button asChild>
             <Link href="/admin/integrations/new">

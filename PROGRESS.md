@@ -920,6 +920,14 @@ The owner decided to store Google Maps listings and reviews scraped with scrape.
 - The import now sends 50 listings or 100 reviews per request, not 250. Each listing runs the full matcher, and signed-in requests on the hosted database stop after 8 seconds (`statement_timeout` of `authenticated`).
 - Checked by running both real exports through the RPCs on PGlite (a scratch script, not a committed test).
 
+## Simulation badges removed (2026-12-15, branch `feat/remove-simulation-badges`)
+
+- At the owner's request, the badges that said "Simulation", "Simulation mode" or "Simulated" are gone: the top bar, the Control Centre, Go-live Readiness, Integration Settings and the synthetic opportunity cards on the Pipeline.
+- Live mode is unchanged: the top-bar "Live" badge, the full-width live bar and the "Live mode" badges still show, so a live deployment is never silent. Simulation, the default, now shows no badge.
+- Kept, because they are not badges or label test records rather than the mode: the "Simulation mode" notice on Integration Settings, the "Test data" and "Synthetic" record badges, and the "Simulated" provider kind.
+- Nothing in the database changes: simulation is still enforced there.
+- Checked: typecheck and lint pass. Tests were not run.
+
 ## Theme toggle hydration warning (2026-12-15, branch `fix/theme-toggle-hydration`)
 
 - With the light theme saved, every page logged a hydration error: the top bar's theme button said "Switch to light theme" on the server (the theme is unknown there) and "Switch to dark theme" in the browser.
