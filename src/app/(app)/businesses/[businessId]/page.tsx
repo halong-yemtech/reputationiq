@@ -38,6 +38,8 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import {
   fetchBusinessContacts,
+  fetchEmailLookup,
+  fetchOutreachPolicy,
   fetchBusinessDetail,
   fetchBusinessReviewIntelligence,
   fetchProfileNames,
@@ -89,6 +91,8 @@ export default async function BusinessPage(props: PageProps<"/businesses/[busine
   const reviewsPromise = can(org, "reviews.read") ? alongside(fetchBusinessReviewIntelligence(client, businessId)) : null;
   const opportunityPromise = can(org, "opportunities.read") ? alongside(fetchOpportunityIdForBusiness(client, businessId)) : null;
   const contactsPromise = can(org, "contacts.read") ? alongside(fetchBusinessContacts(client, businessId)) : null;
+  const lookupPromise = can(org, "contacts.read") ? alongside(fetchEmailLookup(client, businessId)) : null;
+  const policyPromise = can(org, "contacts.read") ? alongside(fetchOutreachPolicy(client, org.organisation_id)) : null;
   const placeLinkPromise = alongside(fetchPlaceLink(client, businessId));
   const namesPromise = contactsPromise
     ? alongside(
@@ -103,12 +107,14 @@ export default async function BusinessPage(props: PageProps<"/businesses/[busine
 
   const detail = await detailPromise;
   if (!detail) notFound();
-  const [reviews, opportunityId, contacts, names, placeLink] = await Promise.all([
+  const [reviews, opportunityId, contacts, names, placeLink, emailLookup, outreachPolicy] = await Promise.all([
     reviewsPromise,
     opportunityPromise,
     contactsPromise,
     namesPromise,
     placeLinkPromise,
+    lookupPromise,
+    policyPromise,
   ]);
   const contactNames = names ? Object.fromEntries(names) : {};
 
@@ -362,6 +368,10 @@ export default async function BusinessPage(props: PageProps<"/businesses/[busine
                   canManage={can(org, "contacts.manage") && b.status === "active"}
                   canVerify={can(org, "compliance.manage")}
                   names={contactNames}
+                  website={b.website_domain}
+                  emailLookup={emailLookup}
+                  lookupsEnabled={outreachPolicy?.allow_website_lookups ?? false}
+                  isSynthetic={b.is_synthetic}
                 />
               </section>
             ) : null}

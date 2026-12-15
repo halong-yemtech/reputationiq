@@ -1619,6 +1619,9 @@ export const contactSchema = z.object({
   provider_key: z.string().nullable(),
   permitted_uses: z.array(z.string()),
   is_harvested: z.boolean(),
+  // Website lookups (20261215000300); defaults keep older databases readable.
+  no_marketing_notice: z.boolean().default(false),
+  last_fetched_at: z.string().nullable().default(null),
   status: z.string(),
   status_reason: z.string().nullable(),
   is_synthetic: z.boolean(),
@@ -1666,12 +1669,51 @@ export const outreachPolicySchema = z.object({
   legal_review_reference: z.string().nullable(),
   changed_by: z.uuid().nullable(),
   changed_at: z.string().nullable(),
+  // Website email lookups (20261215000300); off when the database predates them.
+  allow_website_lookups: z.boolean().default(false),
+  website_lookups_changed_by: z.uuid().nullable().default(null),
+  website_lookups_changed_at: z.string().nullable().default(null),
 });
 export type OutreachPolicy = z.infer<typeof outreachPolicySchema>;
 
 export async function fetchOutreachPolicy(client: SupabaseClient, orgId: string): Promise<OutreachPolicy> {
   const data = check("get_outreach_policy", await client.rpc("get_outreach_policy", { p_organisation_id: orgId }));
   return outreachPolicySchema.parse(data);
+}
+
+export const EMAIL_LOOKUP_COLUMNS =
+  "business_id, status, domain, pages_checked, emails_found, emails_added, no_marketing_notice, detail, is_simulated, requested_at, checked_at";
+export const emailLookupSchema = z.object({
+  business_id: z.uuid(),
+  status: z.enum([
+    "requested",
+    "found",
+    "none_found",
+    "robots_blocked",
+    "unreachable",
+    "redirected_elsewhere",
+    "not_own_site",
+    "no_website",
+    "lookups_off",
+  ]),
+  domain: z.string().nullable(),
+  pages_checked: z.number().int(),
+  emails_found: z.number().int(),
+  emails_added: z.number().int(),
+  no_marketing_notice: z.boolean(),
+  detail: z.string().nullable(),
+  is_simulated: z.boolean(),
+  requested_at: z.string(),
+  checked_at: z.string().nullable(),
+});
+export type EmailLookup = z.infer<typeof emailLookupSchema>;
+
+/** The latest website email lookup for a business (RLS: contacts.read); null when none, or before the migration. */
+export async function fetchEmailLookup(client: SupabaseClient, businessId: string): Promise<EmailLookup | null> {
+  const result = await client.from("website_email_lookups").select(EMAIL_LOOKUP_COLUMNS).eq("business_id", businessId).maybeSingle();
+  if (result.error && (result.error.code === "PGRST205" || result.error.code === "42P01")) return null;
+  const data = check("website_email_lookups", result);
+  return data ? emailLookupSchema.parse(data) : null;
 }
 
 /* -------------------------------------------------------------------------- */

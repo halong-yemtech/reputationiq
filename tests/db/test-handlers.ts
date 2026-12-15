@@ -24,6 +24,7 @@ import { reviewAssessHandler } from "@/lib/jobs/handlers/review-assess";
 import { reviewFetchPageHandler } from "@/lib/jobs/handlers/review-fetch-page";
 import { selfTestHandler } from "@/lib/jobs/handlers/self-test";
 import { statisticsRefreshHandler } from "@/lib/jobs/handlers/statistics-refresh";
+import { websiteFindEmailsHandler } from "@/lib/jobs/handlers/website-find-emails";
 import { defineHandler, type JobHandler } from "@/lib/jobs/types";
 import type { Db } from "./harness";
 
@@ -96,6 +97,7 @@ export const testRegistry: ReadonlyMap<string, JobHandler<unknown>> = new Map([
   [placeLinkBusinessHandler.key, placeLinkBusinessHandler as JobHandler<unknown>],
   [marketCountCellHandler.key, marketCountCellHandler as JobHandler<unknown>],
   [placeSweepCellHandler.key, placeSweepCellHandler as JobHandler<unknown>],
+  [websiteFindEmailsHandler.key, websiteFindEmailsHandler as JobHandler<unknown>],
 ]);
 
 export async function registerTestHandlers(db: Db): Promise<void> {

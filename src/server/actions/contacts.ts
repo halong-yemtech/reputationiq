@@ -8,11 +8,14 @@ import {
   consentDecisionSchema,
   consentEvidence,
   contactFetchSchema,
+  emailLookupSchema,
+  emailLookupsSchema,
   fieldErrors,
   outreachPolicyFormSchema,
   recordConsentSchema,
   removeSuppressionSchema,
   updateContactSchema,
+  websiteLookupPolicySchema,
 } from "@/lib/validation/schemas";
 import { callAsUser } from "./rpc";
 
@@ -126,4 +129,32 @@ export async function requestContactFetch(input: unknown): Promise<ActionResult<
   const parsed = contactFetchSchema.safeParse(input);
   if (!parsed.success) return fail("The request was not valid.");
   return done(await callAsUser("request_contact_fetch", { p_business_id: parsed.data.businessId, p_provider_key: null }));
+}
+
+/* Website email lookups: an owner turns them on; contacts.manage requests them. */
+
+export async function setWebsiteLookupPolicy(input: unknown): Promise<ActionResult<unknown>> {
+  const parsed = websiteLookupPolicySchema.safeParse(input);
+  if (!parsed.success) return fail("Check the highlighted fields.", fieldErrors(parsed.error));
+  const v = parsed.data;
+  return done(
+    await callAsUser("set_website_lookup_policy", { p_organisation_id: v.organisationId, p_enabled: v.enabled, p_reason: v.reason }),
+  );
+}
+
+export async function requestEmailLookup(input: unknown): Promise<ActionResult<unknown>> {
+  const parsed = emailLookupSchema.safeParse(input);
+  if (!parsed.success) return fail("The request was not valid.");
+  return done(await callAsUser("request_email_lookup", { p_business_id: parsed.data.businessId }));
+}
+
+export async function requestEmailLookups(input: unknown): Promise<ActionResult<{ requested: number; more: boolean }>> {
+  const parsed = emailLookupsSchema.safeParse(input);
+  if (!parsed.success) return fail("The request was not valid.");
+  return done(
+    await callAsUser<{ requested: number; more: boolean }>("request_email_lookups", {
+      p_organisation_id: parsed.data.organisationId,
+      p_limit: parsed.data.limit,
+    }),
+  );
 }

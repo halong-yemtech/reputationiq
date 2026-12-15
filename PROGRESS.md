@@ -941,6 +941,16 @@ The owner decided to store Google Maps listings and reviews scraped with scrape.
 - The button now says "Toggle theme" until the page has hydrated (`useSyncExternalStore` with a server snapshot), then the theme-specific label. The icon was already switched by CSS.
 - Checked: typecheck and lint pass. Tests were not run.
 
+## Website email lookups (2026-12-15, branch `feat/website-email-lookup`)
+
+- The owner needs an email address for every prospect, and the scraped listings carry none. Staff can now have the system read a business's own website for the addresses it publishes: *Find email on website* in a business's Contacts, or *Find missing emails* on the business list (up to 100 businesses with a website, no email and no lookup in 30 days).
+- Owner decisions: an owner-only switch (Admin → Compliance → Website lookups), off by default and audited, that allows reading business websites and nothing else; no legal-review reference required. Recorded in `COMPLIANCE.md` §2, which no longer says address-harvesting tools are never used.
+- What is read: robots.txt (obeyed for the `ReputationIQ` token), the home page and up to three contact or about pages on the business's own domain, through the guarded fetcher (`safeFetchPage` in `src/server/http/safe-fetch.ts`). Social, directory and site-builder domains, redirects to other domains, and addresses a site hides (scripts, Cloudflare protection, "[at]") are not read or decoded. Only addresses on the business's own domain or a common personal mail service are kept.
+- Found addresses are contacts with source `website` and the page they were on. They carry no consent and stay ineligible until consent is recorded. A page saying "no unsolicited email" marks them, and eligibility then refuses inferred consent from publication.
+- Test businesses get a simulated `.example` address and no request is made.
+- Migration `20261215000300_website_email_lookup` (not yet applied to the hosted project); handler `website.find_emails`; RPCs `set_website_lookup_policy`, `request_email_lookup`, `request_email_lookups`, `email_lookup_begin`, `email_lookup_record`.
+- Checked: typecheck and lint pass; the migrations load on PGlite, and the extractor was run against sample pages (a scratch script, not a committed test). Tests were not run, and no real website was read.
+
 ## Next
 
 Phases 1–9 and the Perth data POC are complete in simulation. For the POC (including place sweeps): the DB tests pass, the migrations are applied to the hosted project, and the owner's browser review and legal review are done (all 2026-12-12). Migration `20261212001000` (low-rated flag retention) is applied to the hosted project too. What remains are owner gates 2 to 5 above: the Google Cloud project and API key, the approved hosts and `http` provider configurations, live mode, and the approvals for the first real import and the first live Google call. Otherwise, what remains is outside the code: enable MFA (TOTP) in Supabase Auth, run the staging rehearsal, and take the go-live decisions in `docs/PRODUCTION_READINESS.md` §7.

@@ -676,6 +676,11 @@ export const outreachPolicyFormSchema = z
   });
 export const contactFetchSchema = z.object({ businessId: z.uuid() });
 
+/** Website email lookups (owner decision of 2026-12-15). */
+export const emailLookupSchema = z.object({ businessId: z.uuid() });
+export const emailLookupsSchema = z.object({ organisationId: z.uuid(), limit: z.number().int().min(1).max(200).default(100) });
+export const websiteLookupPolicySchema = z.object({ organisationId: z.uuid(), enabled: z.boolean(), reason: decision });
+
 const audSchema = z.coerce.number().int("Whole numbers only.");
 export const sendingIdentitySchema = z.object({
   organisationId: z.uuid(),

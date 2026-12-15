@@ -21,7 +21,7 @@ Controls (`EMAIL_ENGINE.md` §3–4):
 | --- | --- |
 | Consent | Per-address `consent_basis` with evidence. `none` and `unknown` are ineligible. Checked immediately before every commercial message |
 | Inferred consent from conspicuous publication | Disabled until an organisation-level policy is approved after legal review. Even then each use needs recorded evidence (conspicuous publication, no "no marketing" statement, relevance to the holder's business role) and human verification. **Public availability alone is never consent** |
-| No harvested lists | Contact sources are recorded per address. Sources flagged as harvested are ineligible. Provider contact data is reviewed for this before a provider is approved |
+| No harvested lists | Contact sources are recorded per address. Sources flagged as harvested are ineligible. Provider contact data is reviewed for this before a provider is approved. Website email lookups are the owner's exception (below): off until an owner turns them on, and their addresses still need consent |
 | Sender identification | Approved commercial templates must contain the sender block (validated at approval) |
 | Unsubscribe | Signed one-click link and `List-Unsubscribe` headers. Processed immediately. Tokens valid for at least 30 days |
 | Proof | Consent evidence, eligibility checks and send records are retained (§9) |
@@ -32,6 +32,23 @@ Controls (`EMAIL_ENGINE.md` §3–4):
 - Every commercial email carries a system footer with the company's legal name, ABN, postal address and contact address, and a signed unsubscribe link plus `List-Unsubscribe` headers (RFC 8058). Unsubscribes are processed immediately and links stay valid for 400 days.
 - Suppression across campaigns; removing a recipient's own request needs new express consent recorded afterwards.
 - Eligibility is re-checked immediately before every commercial message, in the send transaction.
+
+### Website email lookups (owner decision, 2026-12-15)
+
+**What it is.** Staff can ask the system to read a business's own website for the email addresses it publishes: on the business's page (Contacts, *Find email on website*) or for up to 100 businesses at a time (business list, *Find missing emails*: active businesses with a website, no email address and no lookup in the last 30 days). The owner asked for it because an email address is needed for every prospect and the scraped listings carry none.
+
+**What this departs from.** Until this decision the rules above said that address-harvesting software must not be used. The Spam Act prohibits using address-harvesting software, or lists made with it, in connection with unsolicited commercial email, and an automated website lookup can be seen as such software. The owner chose to build it anyway, behind a switch only an owner can turn on, and chose **not** to require a legal-review reference to turn it on. The decision and its risk are recorded here and, with the owner's reason, in the audit log for every change of the switch (`compliance.website_lookups_changed`). Addresses found this way are not marked harvested; they are treated like any other contact without consent.
+
+**Controls.**
+- **Off by default.** Only an owner can turn lookups on (Admin → Compliance → Website lookups), with a reason. Turning them on allows reading business websites and nothing else: email, provider calls and payments stay in simulation. Turning them off stops queued lookups before any site is read (the worker checks again for every business).
+- **Test businesses** never cause a request: they get a simulated result on a reserved `.example` address, whether lookups are on or off.
+- **Only the business's own site.** The domain on record and its `www.` form, over http or https on the standard ports, through the same guarded fetcher as provider calls (no private or reserved addresses, the checked address pinned for the connection). A redirect to another domain ends the lookup. Social, directory and site-builder domains (Facebook, Yelp, Wix sites and so on) are not read.
+- **robots.txt is obeyed** for the `ReputationIQ` token (otherwise `*`). A server error on robots.txt counts as "do not read". The requests identify themselves in the User-Agent.
+- **Little is read.** The home page and at most three same-site contact or about pages, each capped in size and time, HTML or plain text only.
+- **Only what the site shows.** Addresses are taken from mailto links, visible text and schema.org `email` values. Addresses a site hides from automated readers (scripts, Cloudflare email protection, "name [at] domain") are not decoded.
+- **Only the business's addresses.** Kept: the business's own domain, or a common personal mail service (Gmail, BigPond and similar). Addresses on any other domain, such as a web developer's credit, are skipped. At most 10 per business.
+- **No consent.** Found addresses are saved as contacts with source `website` and the page they were found on (APP 7: the source can be disclosed on request). Like every contact they are ineligible for commercial email until consent is recorded: express consent, or inferred consent from conspicuous publication under the owner's policy, verified by a second person.
+- **"No unsolicited email" notices.** If a page read says the business does not want unsolicited commercial email, its addresses are marked, and inferred consent from publication is refused for them (`private.marketing_eligibility`).
 
 ## 3. Privacy Act 1988 (Cth) and the Australian Privacy Principles
 
