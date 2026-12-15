@@ -480,10 +480,10 @@ export const EVENT_CATALOG = {
   "contact.unsubscribed": {
     version: 1,
     entityType: "business_contact",
-    description: "A recipient unsubscribed (link, one-click or reply).",
+    description: "A recipient unsubscribed (link, one-click, reply or the email provider).",
     metadata: z.strictObject({
       business_id: uuid,
-      channel: z.enum(["link", "one_click", "reply"]),
+      channel: z.enum(["link", "one_click", "reply", "provider"]),
       message_id: uuid.nullable(),
     }),
   },

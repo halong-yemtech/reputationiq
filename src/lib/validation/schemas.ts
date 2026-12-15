@@ -693,7 +693,7 @@ export const sendingIdentitySchema = z.object({
     .trim()
     .toLowerCase()
     .regex(/^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/, "Enter a domain such as reply.outreach.example."),
-  providerKey: z.enum(["simulated", "resend"]),
+  providerKey: z.enum(["simulated", "mailersend", "resend"]),
   companyName: z.string().trim().min(2).max(200),
   companyAbn: z.string().trim().max(20).optional(),
   postalAddress: z.string().trim().min(10, "Give a postal address (at least 10 characters).").max(300),

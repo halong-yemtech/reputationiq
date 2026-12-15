@@ -2,11 +2,11 @@
 
 Templates, outbound sending, inbound processing and the unified inbox (specification §9–12).
 
-**Status.** Implemented in Phase 4 against a simulated provider (see "Implementation notes" at the end). No real email can be sent: no live adapter exists.
+**Status.** Implemented in Phase 4 against a simulated provider (see "Implementation notes" at the end). The owner chose MailerSend as the live provider (2026-12-15); its adapter is installed but sends nothing until an organisation goes live (§5.1). Every email still goes to the simulated provider.
 
 **Previously:** Phase 4 design. Nothing in this document sends email yet. Phase 1 provides the safety rails it will run on: the `outbound_email`, `ai_replies` and `all_automation` kill switches (paused by default; missing rows count as paused), simulation execution mode, the event engine (idempotent events, outbox, retries, dead letters, circuit breakers), the cost ledger (`outbound_email` category) and the audit log.
 
-**No live email** is sent until the owner selects a provider (Resend or another configurable provider), supplies credentials, approves the templates and explicitly approves going live.
+**No live email** is sent until the owner supplies MailerSend credentials, verifies the sending domain, approves the identity and templates and explicitly approves going live.
 
 ## 1. Rules
 
@@ -150,7 +150,17 @@ interface EmailProvider {
 }
 ```
 
-Implementations: `SimulatedEmailProvider` (default, §7). The real provider is added after selection. Calls are gated like provider calls (kill switch, execution mode, circuit breaker `email:<provider>`, cost).
+Implementations: `SimulatedEmailProvider` (default, §7) and MailerSend (§5.1). Calls are gated like provider calls (kill switch, execution mode, circuit breaker `email:<provider>`, cost).
+
+### 5.1 MailerSend (owner decision, 2026-12-15)
+
+As built, the adapter is `send` only; webhooks are verified and parsed by the route.
+
+- **When it is used.** `email.send` resolves the provider for each message (`resolveEmailProvider`). An identity with provider `mailersend` sends through MailerSend only when the organisation's execution mode is `live` **and** the deployment sets `LIVE_SIDE_EFFECTS_ENABLED=true`; otherwise the simulated provider stands in. The `outbound_email` kill switch, approval of the identity (SPF, DKIM and DMARC verified) and every pre-send check still apply. The adapter is registered by `src/server/email` (server-only), which the worker route imports.
+- **Request.** `POST https://api.mailersend.com/v1/email` with the API token (`MAILERSEND_API_TOKEN`) as a bearer token. `buildMailerSendRequest` (`src/lib/email/mailersend.ts`) maps the composed message: from, to, `reply_to` (our `reply+<token>@` alias), subject, text and HTML parts, `list_unsubscribe` (RFC 8058) plus a custom `List-Unsubscribe-Post` header, and `settings` with open, click and content tracking **off**. MailerSend sets its own Message-ID, so replies are matched by the reply alias first (§6.1). The `list_unsubscribe` field and custom headers need a MailerSend Professional plan; on a lower plan MailerSend refuses the email and it is blocked with that reason, never sent without the header.
+- **Answers.** 202 with `x-message-id` is sent. 202 without an id means MailerSend suppressed the recipient: blocked. 429 and 5xx are retried with backoff. 401, 403 and 422 are blocked with MailerSend's message (recipient addresses masked). MailerSend has no idempotency key, so a send whose outcome is unknown (a timeout or a connection dropped after the request left) is **blocked, not retried**, with a note to check MailerSend's activity log; only connection set-up failures, which cannot have sent anything, are retried.
+- **Webhooks.** `POST /api/webhooks/email/mailersend`. The `Signature` header is HMAC-SHA256 of the raw body (hex): activity webhooks are signed with `MAILERSEND_WEBHOOK_SECRET`, inbound routes with `MAILERSEND_INBOUND_SECRET`, and each kind must carry its own secret's signature. The body's `created_at` must be within MailerSend's 3-day retry window. `activity.delivered`, `activity.hard_bounced`, `activity.soft_bounced` and `activity.spam_complaint` go through `ingest_email_event`; `activity.unsubscribed` goes through `ingest_provider_unsubscribe` (same effect as our own link); other activity (sent, opened, clicked, deferred) is acknowledged and ignored. `inbound.message` becomes an inbound event (sender, recipients, subject, text, HTML converted to text, threading headers when present, attachment metadata). MailerSend's `webhook.test` ping, signed with the documented test secret, is acknowledged.
+- **Not verified against a live account.** The adapter follows MailerSend's published API (read 2026-12-15). Before going live, send a test email to a staff address and confirm the headers, the webhook signature and an inbound reply end to end.
 
 ## 6. Inbound processing
 
