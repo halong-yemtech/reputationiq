@@ -55,6 +55,54 @@ export async function importBusinessBatch(input: unknown): Promise<ActionResult<
   });
 }
 
+/*
+ * Google Maps scrape (businesses.manage and providers.manage; reviews also
+ * reviews.analyse). Owner decision of 2026-12-15, docs/DATA_IMPORTS.md §9.
+ * Listing batches come first, then review batches, numbered on from them.
+ */
+export interface ScrapedListingsBatchResult {
+  seq: number;
+  items: number;
+  businesses_created: number;
+  businesses_matched: number;
+  candidates_created: number;
+  items_invalid: number;
+  duplicate: boolean;
+}
+
+export async function importScrapedListings(input: unknown): Promise<ActionResult<ScrapedListingsBatchResult>> {
+  const parsed = importBusinessBatchSchema.safeParse(input);
+  if (!parsed.success) return fail("The batch was not valid.");
+  return callAsUser("import_scraped_listings", {
+    p_import_id: parsed.data.importId,
+    p_seq: parsed.data.seq,
+    p_items: parsed.data.items,
+  });
+}
+
+export interface ScrapedReviewsBatchResult {
+  seq: number;
+  items: number;
+  reviews_stored: number;
+  reviews_new: number;
+  reviews_changed: number;
+  reviews_no_business: number;
+  reviews_busy: number;
+  reviews_repeated: number;
+  reviews_invalid: number;
+  duplicate: boolean;
+}
+
+export async function importScrapedReviews(input: unknown): Promise<ActionResult<ScrapedReviewsBatchResult>> {
+  const parsed = importBusinessBatchSchema.safeParse(input);
+  if (!parsed.success) return fail("The batch was not valid.");
+  return callAsUser("import_scraped_reviews", {
+    p_import_id: parsed.data.importId,
+    p_seq: parsed.data.seq,
+    p_items: parsed.data.items,
+  });
+}
+
 export async function finishBusinessImport(input: unknown): Promise<ActionResult<{ import_id: string; status: string }>> {
   const parsed = finishBusinessImportSchema.safeParse(input);
   if (!parsed.success) return fail("Check the highlighted fields.", fieldErrors(parsed.error));

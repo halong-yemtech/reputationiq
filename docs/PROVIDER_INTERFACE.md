@@ -101,7 +101,7 @@ The Integration Settings page includes a **mapping tester**. It applies a capabi
 
 | Field | Validation (SQL is authoritative; the form mirrors it) |
 | --- | --- |
-| Key, name, type (`mock` or `http`) | Key `^[a-z][a-z0-9_]{1,39}$`, unique per organisation. Key and type cannot change after creation |
+| Key, name, type (`mock` or `http`; `file` is created only by an import, below) | Key `^[a-z][a-z0-9_]{1,39}$`, unique per organisation. Key and type cannot change after creation |
 | Base URL | `https://` with a lowercase host on `provider_allowed_hosts`; no port, user info, query or fragment |
 | Authentication | `none`, `api_key_header`, `api_key_query`, `bearer`, `basic` or `oauth2_client_credentials`, plus a header or parameter name |
 | Credential | Write-only, 8–4,096 printable characters, stored in Vault. Only `credential_set_at` is shown |
@@ -112,6 +112,13 @@ The Integration Settings page includes a **mapping tester**. It applies a capabi
 | Status | `draft → approved → suspended → retired` (state machine `provider_config`). Approval requires an approved destination, a credential when authentication is used, and at least one enabled capability with permitted uses. Suspending or retiring needs a reason |
 
 Changing the address, authentication or capabilities of an approved or suspended HTTP configuration returns it to `draft` (`reverted_to_draft`), so a changed integration is re-approved before use. Removing an approved destination suspends every approved configuration that uses it.
+
+**File sources (type `file`).** A third type records where imported data came from without being callable. The only one is the Google Maps scrape (`gmaps_scrape`, owner decision of 2026-12-15, `DATA_IMPORTS.md` §9).
+- It is created and approved by its first import, never through the form.
+- Every capability is disabled. Triggers refuse enabling a capability or changing one, and refuse any edit to the configuration except its status.
+- `providerRuntimeSchema` does not accept the type, so a call to it fails before an adapter is chosen.
+- Its capability rows carry the permitted uses and retention for the stored data.
+- Approval needs an enabled capability, so a file source cannot be approved again once stopped. The only status action offered is *Retire*.
 
 ## 5. Calling a provider (the guarded path)
 

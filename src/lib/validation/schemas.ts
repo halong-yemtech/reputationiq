@@ -2,6 +2,7 @@ import { z } from "zod";
 import { ROLE_KEYS } from "@/lib/auth/permissions";
 import { AUTOMATION_CONTROL_KEYS } from "@/lib/jobs/types";
 import { INDUSTRY_KEYS, STATE_CODES } from "@/lib/discovery/reference";
+import { DATASET_KEYS } from "@/lib/imports/datasets";
 import { ACTOR_TYPES } from "@/lib/events/envelope";
 import { CLASSIFICATIONS } from "@/lib/intelligence/classification";
 import { scoringConfigSchema } from "@/lib/intelligence/scoring";
@@ -1156,7 +1157,7 @@ export const requestForecastSchema = z.object({
 // ---------------------------------------------------------------------------
 export const startBusinessImportSchema = z.object({
   organisationId: z.uuid(),
-  dataset: z.enum(["osm", "abr"]),
+  dataset: z.enum(DATASET_KEYS),
   regionLabel: z.string().trim().min(1, "Name the region, such as Perth.").max(80),
   fileName: z.string().trim().max(200).optional().default(""),
   isSynthetic: z.boolean(),

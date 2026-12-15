@@ -325,6 +325,15 @@ export interface BusinessDataProvider {
   listPlacesInRect(query: RatedRectQuery, ctx: CallContext): Promise<ProviderResponse<RatedPlaceList>>;
 }
 
+/**
+ * Provider configuration kinds. "file" records where imported data came from
+ * (the Google Maps scrape): it is never called, so the runtime below does not
+ * accept it and a call to one fails before any adapter is chosen.
+ */
+export const PROVIDER_KINDS = ["mock", "http", "file"] as const;
+export type ProviderKind = (typeof PROVIDER_KINDS)[number];
+export const PROVIDER_KIND_LABELS: Record<ProviderKind, string> = { mock: "Simulated", http: "HTTP", file: "File import" };
+
 /** Runtime view of a provider configuration, as returned by provider_call_begin (no secrets). */
 export const providerRuntimeSchema = z.object({
   id: z.uuid(),

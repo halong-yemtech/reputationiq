@@ -894,6 +894,32 @@ The owner asked for a less crowded sidebar with only the essential menus, and fo
 - The trade-off is recorded in `SECURITY.md`: installs are not reproducible and pick up new releases within the `package.json` ranges.
 - Checked by the pull request's CI run and Vercel preview deployment; `npx --yes pnpm@12.29.0` was tried locally (corepack 0.24 cannot run pnpm 12, so corepack is not used). Nothing was installed in the project, so the running dev server was not touched.
 
+## Google Maps scrape import (2026-12-15, branch `feat/gmaps-scrape-import`)
+
+The owner decided to store Google Maps listings and reviews scraped with scrape.ly, so the proof of concept runs on real Perth businesses (option C, after the conflicts with Google's terms, the 2026-12-12 no-scraping decision and reviewer privacy were set out). They also chose 3,650-day retention and full reviewer names. See `DATA_IMPORTS.md` §9 and `COMPLIANCE.md` §3 and §6.
+
+- Migration `20261215000100_gmaps_scrape_import`:
+  - Provider type `file`: a source that is never called. Its capabilities stay disabled, and triggers keep it read-only except its status.
+  - Dataset `gmaps_scrape` with its licence text "None (scraped)".
+  - Review counters on `business_imports`.
+  - `private.gmaps_scrape_source` creates the `gmaps_scrape` source on first use and audits it.
+  - Two RPCs:
+    - `import_scraped_listings` ingests listings through the discovery matcher, keeping rating, review count and place ID.
+    - `import_scraped_reviews` stores reviews in `review_cache` under one retrieval per business.
+  - `finish_business_import` now also completes those retrievals: complete or sample, by the listing's review count. When an import stops, it cancels them.
+- Data Sources: an *Import the Google Maps scrape* card (`businesses.manage` and `providers.manage`).
+  - It reads both exports in the browser and needs an acknowledgement before it imports.
+  - The imports table gains a Reviews column and a "Not licensed" badge.
+- Provider screens show the `file` type. A file source has a read-only summary instead of the form, and only *Retire* as a status action. Discovery campaigns cannot pick it.
+- Checked: typecheck and lint pass. Tests were not run before merging. The migration was applied to the hosted project on 2026-12-15, after PR #33.
+
+## Google Maps scrape import fixes (2026-12-15, branch `fix/gmaps-scrape-import`)
+
+- The first real import failed at its first batch with "Something went wrong". The ID checks used regular expressions such as `^[A-Za-z0-9_-]{10,300}$`, but PostgreSQL allows a repetition count of at most 255. Every call to `import_scraped_listings` and `import_scraped_reviews` therefore raised `2201B`.
+- Migration `20261215000200_gmaps_scrape_import_fixes` replaces both functions, checking lengths separately. Nothing else changes, and `20261215000100` is left as applied.
+- The import now sends 50 listings or 100 reviews per request, not 250. Each listing runs the full matcher, and signed-in requests on the hosted database stop after 8 seconds (`statement_timeout` of `authenticated`).
+- Checked by running both real exports through the RPCs on PGlite (a scratch script, not a committed test).
+
 ## Next
 
 Phases 1–9 and the Perth data POC are complete in simulation. For the POC (including place sweeps): the DB tests pass, the migrations are applied to the hosted project, and the owner's browser review and legal review are done (all 2026-12-12). Migration `20261212001000` (low-rated flag retention) is applied to the hosted project too. What remains are owner gates 2 to 5 above: the Google Cloud project and API key, the approved hosts and `http` provider configurations, live mode, and the approvals for the first real import and the first live Google call. Otherwise, what remains is outside the code: enable MFA (TOTP) in Supabase Auth, run the staging rehearsal, and take the go-live decisions in `docs/PRODUCTION_READINESS.md` §7.

@@ -60,7 +60,10 @@ export function ProviderStatusActions({ provider }: { provider: ProviderConfigRo
   };
   return (
     <div className="flex flex-wrap gap-2">
-      {nextStates(providerConfigMachine, provider.status).map((status) => {
+      {nextStates(providerConfigMachine, provider.status)
+        // A file source can never be approved again (approval needs an enabled capability), so the only stop is retiring it.
+        .filter((status) => provider.kind !== "file" || status === "retired")
+        .map((status) => {
         const action = ACTIONS[status];
         const Icon = action.icon;
         const needsReason = status === "suspended" || status === "retired";
