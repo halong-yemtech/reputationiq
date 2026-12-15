@@ -94,7 +94,7 @@ Never run it against production.
 
 ### 4.2 Vercel project
 
-1. Import the repository. Framework: Next.js. Build command `pnpm build`, install command `pnpm install --frozen-lockfile`.
+1. Import the repository. Framework: Next.js. `vercel.json` sets the install and build commands, overriding the dashboard: `pnpm install --no-frozen-lockfile` and `pnpm run build`, both run as `npx --yes pnpm@<version>`. No lockfile is tracked (`SECURITY.md`), and without one Vercel treats the project as npm and its own `pnpm` is a legacy version that fails on Node 22 (`ERR_INVALID_THIS`). Keep that version equal to `packageManager` in `package.json`, which CI uses.
 2. The function region is **`syd1`**, next to the database: `vercel.json` sets it, so a missed dashboard setting cannot leave functions in Vercel's default US region, where every query would cross the Pacific. Check it under Settings → Functions.
 3. Set the environment variables from §3 for Production (and separately for Preview, pointing at the staging project). Mark server-only values as sensitive.
 4. Deploy. Confirm `GET /api/health` reports `configured: true`.
