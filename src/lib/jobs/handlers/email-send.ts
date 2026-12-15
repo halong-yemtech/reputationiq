@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { composeEmail, type SendContext, type UnsubscribeLinks } from "@/lib/email/compose";
+import { composeEmail, EMAIL_LOGO, type SendContext, type UnsubscribeLinks } from "@/lib/email/compose";
 import {
   EmailProviderUnavailableError,
   resolveEmailProvider,
@@ -15,6 +15,8 @@ export interface EmailSendDeps {
   deploymentLive: () => boolean;
   /** Signed unsubscribe links, or null when not configured (commercial mail is then blocked). */
   unsubscribeLinks: (p: { organisationId: string; contactId: string; messageId: string }) => UnsubscribeLinks | null;
+  /** Absolute URL of the hosted email logo, or null to send HTML without it. */
+  logoUrl: () => string | null;
 }
 
 export function unsubscribeLinksFromEnv(env: Record<string, string | undefined> = process.env): EmailSendDeps["unsubscribeLinks"] {
@@ -27,10 +29,19 @@ export function unsubscribeLinksFromEnv(env: Record<string, string | undefined> 
   };
 }
 
+/** The logo is served from the app's public folder, so it needs the same public base URL as unsubscribe links. */
+export function logoUrlFromEnv(env: Record<string, string | undefined> = process.env): EmailSendDeps["logoUrl"] {
+  return () => {
+    const base = env.APP_BASE_URL?.replace(/\/+$/, "");
+    return base && /^https?:\/\//.test(base) ? `${base}${EMAIL_LOGO.path}` : null;
+  };
+}
+
 export const defaultEmailSendDeps: EmailSendDeps = {
   resolveProvider: resolveEmailProvider,
   deploymentLive: () => deploymentLiveFlag(),
   unsubscribeLinks: unsubscribeLinksFromEnv(),
+  logoUrl: logoUrlFromEnv(),
 };
 
 const sendContextSchema: z.ZodType<SendContext> = z.object({
@@ -123,7 +134,7 @@ export function createEmailSendHandler(deps: EmailSendDeps = defaultEmailSendDep
               messageId: send.message.id,
             })
           : null;
-      const composed = composeEmail(send, links);
+      const composed = composeEmail(send, links, deps.logoUrl());
       if (!composed.ok) {
         await block(composed.reason, composed.detail);
         return { result: { outcome: "blocked", reason: composed.reason } };
