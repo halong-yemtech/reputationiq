@@ -233,7 +233,12 @@ describe("suppression", () => {
 
 describe("provider contacts", () => {
   it("fetches published contacts under the licence, never as consent, and skips fresh data", async () => {
-    const b = businesses[0]!;
+    // Discovery inserts the seeded businesses in one transaction, so their order
+    // is random; the mock publishes an email only for a listing with a website.
+    const b = (await db.query<{ id: string }>(
+      "select id from public.businesses where id = any($1::uuid[]) and website_domain is not null order by id limit 1",
+      [businesses.map((x) => x.id)],
+    )).rows[0]!;
     await q("select public.request_contact_fetch($1)", [b.id]);
     await drainJobs(db);
     const rows = await db.query<{ id: string; kind: string; value: string; source: string; permitted_uses: string[]; is_synthetic: boolean }>(
