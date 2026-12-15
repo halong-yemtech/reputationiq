@@ -2044,6 +2044,79 @@ export async function fetchDeliveryStats(client: SupabaseClient, orgId: string, 
 }
 
 /* -------------------------------------------------------------------------- */
+/* Deliverability: warm-up, pacing, reputation, DNS                           */
+/* -------------------------------------------------------------------------- */
+
+const reputationSchema = z.object({
+  sent: z.number().int(),
+  delivered: z.number().int(),
+  hard_bounced: z.number().int(),
+  soft_bounced: z.number().int(),
+  complained: z.number().int(),
+});
+export type IdentityReputation = z.infer<typeof reputationSchema>;
+
+export const dnsCheckResultSchema = z.object({
+  key: z.enum(["spf", "dkim", "dmarc", "mx", "return_path"]),
+  status: z.enum(["pass", "warn", "fail"]),
+  host: z.string(),
+  expected: z.string(),
+  found: z.array(z.string()),
+  detail: z.string(),
+});
+
+export const deliverabilityIdentitySchema = z.object({
+  id: z.uuid(),
+  label: z.string(),
+  provider_key: z.string(),
+  status: z.enum(["pending_verification", "approved", "suspended", "retired"]),
+  status_reason: z.string().nullable(),
+  is_synthetic: z.boolean(),
+  from_address: z.string(),
+  from_domain: z.string(),
+  reply_domain: z.string(),
+  daily_limit: z.number().int(),
+  per_minute_limit: z.number().int(),
+  min_gap_seconds: z.number().int(),
+  per_domain_hourly_limit: z.number().int(),
+  warmup_enabled: z.boolean(),
+  warmup_started_on: z.string().nullable(),
+  warmup_day: z.number().int().nullable(),
+  today_cap: z.number().int(),
+  sent_today: z.number().int(),
+  queued: z.number().int(),
+  last_sent_at: z.string().nullable(),
+  week: reputationSchema,
+  month: reputationSchema,
+  spf_verified: z.boolean(),
+  dkim_verified: z.boolean(),
+  dmarc_verified: z.boolean(),
+  mx_verified: z.boolean(),
+  return_path_verified: z.boolean(),
+  spf_include: z.string(),
+  dkim_records: z.array(z.string()),
+  return_path_host: z.string(),
+  inbound_mx_host: z.string(),
+  dns_checked_at: z.string().nullable(),
+  // Stored by the DNS job; an unreadable value shows as "not checked".
+  dns_results: z.array(dnsCheckResultSchema).nullable().catch(null),
+});
+export type DeliverabilityIdentity = z.infer<typeof deliverabilityIdentitySchema>;
+
+export const deliverabilitySchema = z.object({
+  today: z.string(),
+  thresholds: z.object({ bounce_suspend_bp: z.number().int(), complaint_suspend_bp: z.number().int(), min_sample: z.number().int() }),
+  identities: z.array(deliverabilityIdentitySchema),
+  suppressions_30d: z.record(z.string(), z.number().int()),
+});
+export type Deliverability = z.infer<typeof deliverabilitySchema>;
+
+export async function fetchDeliverability(client: SupabaseClient, orgId: string): Promise<Deliverability> {
+  const data = check("get_deliverability", await client.rpc("get_deliverability", { p_organisation_id: orgId }));
+  return deliverabilitySchema.parse(data);
+}
+
+/* -------------------------------------------------------------------------- */
 /* Unified inbox (Phase 4)                                                     */
 /* -------------------------------------------------------------------------- */
 

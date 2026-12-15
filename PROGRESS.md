@@ -927,6 +927,15 @@ The owner decided to store Google Maps listings and reviews scraped with scrape.
 - The import now sends 50 listings or 100 reviews per request, not 250. Each listing runs the full matcher, and signed-in requests on the hosted database stop after 8 seconds (`statement_timeout` of `authenticated`).
 - Checked by running both real exports through the RPCs on PGlite (a scratch script, not a committed test).
 
+## Email deliverability guardrails (2026-12-15, branch `feat/email-deliverability`)
+
+- New page **Email → Deliverability**: per sending identity, the 7-day bounce and complaint rates against the suspension limits, today's volume against the warm-up cap, pacing, the latest DNS check, and a guide to the MailerSend DNS records (SPF, two DKIM CNAMEs, return path, DMARC, reply MX).
+- Real identities warm up from 20 emails a day to their daily limit over 42 days, send at least 90 seconds apart (with jitter) and at most 20 an hour to one receiving domain. A real identity over its 7-day limits (hard bounces 5%, complaints 0.3%, or three complaints) is suspended automatically and its campaigns pause; warnings at half.
+- *Check DNS* runs `email.check_dns`, which sets the SPF, DKIM and DMARC flags that approval needs. *Settings* per identity: warm-up, gap, domain limit and the DNS records to expect.
+- Template pages and the editor show a deliverability score with the reasons (subject, length, links, images, promotional wording, personalisation).
+- Migration `20261216000200_email_deliverability` (not yet applied to the hosted project); handler `email.check_dns`; RPCs `get_deliverability`, `request_identity_dns_check`, `set_identity_deliverability`, `email_dns_begin`, `email_dns_record`; events `email.dns_check_requested`, `email.dns_checked`.
+- Checked: typecheck and lint pass; the event-contract, parity and security tests pass with the new events, handler and RPCs; DNS evaluation and template scoring were run offline against sample records and copy (a scratch script). No real DNS was queried.
+
 ## Simulation badges removed (2026-12-15, branch `feat/remove-simulation-badges`)
 
 - At the owner's request, the badges that said "Simulation", "Simulation mode" or "Simulated" are gone: the top bar, the Control Centre, Go-live Readiness, Integration Settings and the synthetic opportunity cards on the Pipeline.

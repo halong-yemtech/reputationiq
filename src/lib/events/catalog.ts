@@ -521,6 +521,24 @@ export const EVENT_CATALOG = {
       added: z.number().int().nonnegative(),
     }),
   },
+  "email.dns_check_requested": {
+    version: 1,
+    entityType: "sending_identity",
+    description: "Staff asked for a sending identity's DNS records to be checked.",
+    metadata: z.strictObject({ domain: z.string().min(1).max(253) }),
+  },
+  "email.dns_checked": {
+    version: 1,
+    entityType: "sending_identity",
+    description: "A sending identity's SPF, DKIM, DMARC, MX and return-path records were checked.",
+    metadata: z.strictObject({
+      spf: z.boolean(),
+      dkim: z.boolean(),
+      dmarc: z.boolean(),
+      mx: z.boolean(),
+      return_path: z.boolean(),
+    }),
+  },
   "email.identity_changed": {
     version: 1,
     entityType: "sending_identity",
