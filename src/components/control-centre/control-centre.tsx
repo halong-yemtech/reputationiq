@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CircleAlertIcon, ClockIcon, FlaskConicalIcon, ZapIcon } from "lucide-react";
+import { CircleAlertIcon, ClockIcon, ZapIcon } from "lucide-react";
 import { useCallback, useMemo } from "react";
 import { RealtimeBadge } from "@/components/activity/realtime-badge";
 import { DateTime } from "@/components/common/date-time";
@@ -91,12 +91,7 @@ export function ControlCentre({
             <ZapIcon aria-hidden />
             Live mode
           </StatusBadge>
-        ) : (
-          <StatusBadge tone="info">
-            <FlaskConicalIcon aria-hidden />
-            Simulation mode
-          </StatusBadge>
-        )}
+        ) : null}
         <span className="inline-flex items-center gap-1.5">
           <ClockIcon className="size-3.5" aria-hidden />
           Snapshot <DateTime value={data.generated_at} />
