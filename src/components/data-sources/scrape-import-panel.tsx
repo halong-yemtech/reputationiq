@@ -11,7 +11,7 @@ import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { AU_STATES } from "@/lib/discovery/reference";
-import { DATASETS, GMAPS_SCRAPE_RETENTION_DAYS, IMPORT_BATCH_SIZE } from "@/lib/imports/datasets";
+import { DATASETS, GMAPS_SCRAPE_RETENTION_DAYS, SCRAPE_LISTING_BATCH_SIZE, SCRAPE_REVIEW_BATCH_SIZE } from "@/lib/imports/datasets";
 import {
   convertScrapedListings,
   convertScrapedReviews,
@@ -167,9 +167,9 @@ export function ScrapeImportPanel({ organisationId, canStoreReviews }: { organis
 
     let failure: string | null = null;
     let seq = 1;
-    for (let i = 0; i < listingItems.length && !failure; i += IMPORT_BATCH_SIZE, seq += 1) {
+    for (let i = 0; i < listingItems.length && !failure; i += SCRAPE_LISTING_BATCH_SIZE, seq += 1) {
       if (stop.current) break;
-      const batch = listingItems.slice(i, i + IMPORT_BATCH_SIZE);
+      const batch = listingItems.slice(i, i + SCRAPE_LISTING_BATCH_SIZE);
       let res = await importScrapedListings({ importId, seq, items: batch });
       // One retry: a repeated batch is recognised by its number and not applied twice.
       if (!res.ok) res = await importScrapedListings({ importId, seq, items: batch });
@@ -183,9 +183,9 @@ export function ScrapeImportPanel({ organisationId, canStoreReviews }: { organis
       totals.items_invalid += res.data.items_invalid;
       report(Math.min(listingItems.length, i + batch.length), 0);
     }
-    for (let i = 0; i < reviewItems.length && !failure; i += IMPORT_BATCH_SIZE, seq += 1) {
+    for (let i = 0; i < reviewItems.length && !failure; i += SCRAPE_REVIEW_BATCH_SIZE, seq += 1) {
       if (stop.current) break;
-      const batch = reviewItems.slice(i, i + IMPORT_BATCH_SIZE);
+      const batch = reviewItems.slice(i, i + SCRAPE_REVIEW_BATCH_SIZE);
       let res = await importScrapedReviews({ importId, seq, items: batch });
       if (!res.ok) res = await importScrapedReviews({ importId, seq, items: batch });
       if (!res.ok) {
