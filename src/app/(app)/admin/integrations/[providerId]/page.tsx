@@ -1,4 +1,4 @@
-import { ActivityIcon, ArchiveIcon, CloudIcon, FlaskConicalIcon, KeyRoundIcon, ListOrderedIcon, RadioIcon, WalletIcon } from "lucide-react";
+import { ActivityIcon, ArchiveIcon, CloudIcon, FileArchiveIcon, FlaskConicalIcon, KeyRoundIcon, ListOrderedIcon, RadioIcon, WalletIcon } from "lucide-react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { AccessDenied } from "@/components/common/access-denied";
@@ -20,6 +20,12 @@ import { can, requireOrganisation } from "@/server/auth/session";
 export const metadata: Metadata = { title: "Provider" };
 
 const REQUEST_LIMIT = 25;
+
+const KIND = {
+  mock: { label: "Simulated", icon: FlaskConicalIcon },
+  http: { label: "HTTP API", icon: CloudIcon },
+  file: { label: "File import", icon: FileArchiveIcon },
+} as const;
 
 export default async function ProviderPage(props: PageProps<"/admin/integrations/[providerId]">) {
   const { providerId } = await props.params;
@@ -53,7 +59,7 @@ export default async function ProviderPage(props: PageProps<"/admin/integrations
           title={provider.name}
           description={
             <>
-              <span className="font-mono">{provider.key}</span> · {provider.kind === "mock" ? "Simulated" : "HTTP API"}
+              <span className="font-mono">{provider.key}</span> · {KIND[provider.kind].label}
               {provider.base_url ? <> · {provider.base_url}</> : null}
             </>
           }
@@ -69,10 +75,16 @@ export default async function ProviderPage(props: PageProps<"/admin/integrations
       <StatCardGrid>
         <StatCard
           label="Type"
-          value={provider.kind === "mock" ? "Simulated" : "HTTP API"}
-          icon={provider.kind === "mock" ? FlaskConicalIcon : CloudIcon}
+          value={KIND[provider.kind].label}
+          icon={KIND[provider.kind].icon}
           tone={provider.kind === "mock" ? "info" : "default"}
-          hint={provider.kind === "mock" ? "Labelled synthetic data, no network calls" : `Authentication: ${humanise(provider.auth_type)}`}
+          hint={
+            provider.kind === "mock"
+              ? "Labelled synthetic data, no network calls"
+              : provider.kind === "file"
+                ? "Records imported data; never called"
+                : `Authentication: ${humanise(provider.auth_type)}`
+          }
         />
         <StatCard label="Priority" value={provider.priority} icon={ListOrderedIcon} hint="Lower numbers are preferred" />
         <StatCard
@@ -112,6 +124,28 @@ export default async function ProviderPage(props: PageProps<"/admin/integrations
             description="It can no longer be changed. It is kept for the history of its requests."
             className="py-8"
           />
+        </SectionCard>
+      ) : provider.kind === "file" ? (
+        <SectionCard
+          title="Source"
+          icon={FileArchiveIcon}
+          description="A file source records where imported data came from and what it may be used for. It is never called, and it cannot be edited: retire it to stop it taking data."
+        >
+          <div className="space-y-3 text-sm">
+            {provider.notes ? <p className="text-foreground-light">{provider.notes}</p> : null}
+            <ul className="divide-y rounded-md border">
+              {capabilities
+                .filter((c) => c.may_store)
+                .map((c) => (
+                  <li key={c.capability} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                    <span className="font-medium text-foreground">{humanise(c.capability)}</span>
+                    <span className="text-xs text-foreground-lighter">
+                      {c.permitted_uses.map(humanise).join(", ") || "No uses"} · kept {c.retention_days?.toLocaleString("en-AU") ?? "—"} days
+                    </span>
+                  </li>
+                ))}
+            </ul>
+          </div>
         </SectionCard>
       ) : (
         <ProviderForm

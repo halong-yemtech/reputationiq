@@ -3,6 +3,8 @@ import { z } from "zod";
 import { ACTOR_TYPES, activityEventSchema } from "@/lib/events/envelope";
 import { controlCentreSnapshotSchema, type ControlCentreSnapshot } from "@/lib/control-centre/snapshot";
 import { discoveryCriteriaSchema } from "@/lib/discovery/criteria";
+import { DATASET_KEYS } from "@/lib/imports/datasets";
+import { PROVIDER_KINDS } from "@/lib/providers/types";
 
 /**
  * Read queries shared by Server Components (initial render) and Client
@@ -324,7 +326,7 @@ export const providerConfigRowSchema = z.object({
   id: z.uuid(),
   key: z.string(),
   name: z.string(),
-  kind: z.enum(["mock", "http"]),
+  kind: z.enum(PROVIDER_KINDS),
   status: z.enum(["draft", "approved", "suspended", "retired"]),
   priority: z.number().int(),
   base_url: z.string().nullable(),
@@ -416,7 +418,7 @@ export const providerOverviewRowSchema = z.object({
   id: z.uuid(),
   key: z.string(),
   name: z.string(),
-  kind: z.enum(["mock", "http"]),
+  kind: z.enum(PROVIDER_KINDS),
   status: z.string(),
   priority: z.number().int(),
   is_synthetic: z.boolean(),
@@ -3577,11 +3579,11 @@ export async function fetchListStatistics(
 // Perth data POC: open-data imports, Google place links, market map
 // ---------------------------------------------------------------------------
 export const BUSINESS_IMPORT_COLUMNS =
-  "id, dataset, status, file_name, region_label, licence, attribution, batches_received, items_received, businesses_created, businesses_matched, businesses_enriched, candidates_created, items_unmatched, items_ambiguous, items_invalid, failure_reason, is_synthetic, started_at, finished_at";
+  "id, dataset, status, file_name, region_label, licence, attribution, batches_received, items_received, businesses_created, businesses_matched, businesses_enriched, candidates_created, items_unmatched, items_ambiguous, items_invalid, reviews_received, reviews_stored, reviews_skipped, failure_reason, is_synthetic, started_at, finished_at";
 
 const businessImportSchema = z.object({
   id: z.uuid(),
-  dataset: z.enum(["osm", "abr"]),
+  dataset: z.enum(DATASET_KEYS),
   status: z.enum(["running", "completed", "failed", "cancelled"]),
   file_name: z.string().nullable(),
   region_label: z.string(),
@@ -3596,6 +3598,9 @@ const businessImportSchema = z.object({
   items_unmatched: z.number().int(),
   items_ambiguous: z.number().int(),
   items_invalid: z.number().int(),
+  reviews_received: z.number().int(),
+  reviews_stored: z.number().int(),
+  reviews_skipped: z.number().int(),
   failure_reason: z.string().nullable(),
   is_synthetic: z.boolean(),
   started_at: z.string(),
@@ -3785,7 +3790,7 @@ const marketProviderSchema = z.object({
   id: z.uuid(),
   key: z.string(),
   name: z.string(),
-  kind: z.enum(["mock", "http"]),
+  kind: z.enum(PROVIDER_KINDS),
   is_synthetic: z.boolean(),
   fx_rate_to_aud: z.coerce.number(),
   provider_capabilities: z.array(
@@ -3900,7 +3905,7 @@ const sweepProviderSchema = z.object({
   id: z.uuid(),
   key: z.string(),
   name: z.string(),
-  kind: z.enum(["mock", "http"]),
+  kind: z.enum(PROVIDER_KINDS),
   is_synthetic: z.boolean(),
   store_place_ids: z.boolean(),
   fx_rate_to_aud: z.coerce.number(),

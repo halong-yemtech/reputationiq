@@ -1,10 +1,11 @@
-import { ArrowRightIcon, CloudIcon, FlaskConicalIcon } from "lucide-react";
+import { ArrowRightIcon, CloudIcon, FileArchiveIcon, FlaskConicalIcon } from "lucide-react";
 import Link from "next/link";
 import { DateTime } from "@/components/common/date-time";
 import { StatusBadge, humanise, type Tone } from "@/components/common/status-badge";
 import { Checklist, checklistSummary, type CheckItem } from "@/components/visual/checklist";
 import type { AllowedHostRow, ProviderConfigRow } from "@/lib/data/queries";
 import { formatAudMicros } from "@/lib/money";
+import { PROVIDER_KIND_LABELS } from "@/lib/providers/types";
 import { cn } from "@/lib/utils";
 
 const STATUS_ORDER = ["approved", "draft", "suspended", "retired"] as const;
@@ -25,6 +26,17 @@ function hostOf(url: string | null): string | null {
  * every call (and nothing is called in simulation).
  */
 export function providerChecklist(p: ProviderConfigRow, hosts: readonly AllowedHostRow[]): CheckItem[] {
+  if (p.kind === "file") {
+    // A record of imported data: never called, so nothing else applies.
+    return [
+      {
+        key: "approval",
+        label: "Accepting imports",
+        state: p.status === "approved" ? "done" : p.status === "retired" ? "skip" : "blocked",
+        detail: p.status === "approved" ? "Never called: data arrives only as files." : "Takes no more data.",
+      },
+    ];
+  }
   const simulated = p.kind === "mock";
   const host = hostOf(p.base_url);
   const allowed = host !== null && hosts.some((h) => h.host.toLowerCase() === host);
@@ -60,7 +72,7 @@ export function ProviderCards({ providers, hosts }: { providers: readonly Provid
       {sorted.map((p) => {
         const checks = providerChecklist(p, hosts);
         const summary = checklistSummary(checks);
-        const Icon = p.kind === "mock" ? FlaskConicalIcon : CloudIcon;
+        const Icon = p.kind === "mock" ? FlaskConicalIcon : p.kind === "file" ? FileArchiveIcon : CloudIcon;
         return (
           <li key={p.id} className={cn("flex flex-col rounded-xl border bg-card shadow-card", p.status === "retired" && "opacity-70")}>
             <div className="flex items-start gap-3 px-4 pt-4">
@@ -75,7 +87,7 @@ export function ProviderCards({ providers, hosts }: { providers: readonly Provid
                   <StatusBadge tone={STATUS_TONE[p.status]}>{humanise(p.status)}</StatusBadge>
                 </div>
                 <p className="truncate text-xs text-foreground-lighter">
-                  <span className="font-mono">{p.key}</span> · {p.kind === "mock" ? "Simulated" : "HTTP"} · priority {p.priority}
+                  <span className="font-mono">{p.key}</span> · {PROVIDER_KIND_LABELS[p.kind]} · priority {p.priority}
                 </p>
               </div>
             </div>
