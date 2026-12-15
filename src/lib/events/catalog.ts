@@ -480,10 +480,10 @@ export const EVENT_CATALOG = {
   "contact.unsubscribed": {
     version: 1,
     entityType: "business_contact",
-    description: "A recipient unsubscribed (link, one-click or reply).",
+    description: "A recipient unsubscribed (link, one-click, reply or the email provider).",
     metadata: z.strictObject({
       business_id: uuid,
-      channel: z.enum(["link", "one_click", "reply"]),
+      channel: z.enum(["link", "one_click", "reply", "provider"]),
       message_id: uuid.nullable(),
     }),
   },
@@ -519,6 +519,24 @@ export const EVENT_CATALOG = {
       provider_key: z.string(),
       outcome: z.enum(["fetched", "fresh", "not_found", "not_stored"]),
       added: z.number().int().nonnegative(),
+    }),
+  },
+  "email.dns_check_requested": {
+    version: 1,
+    entityType: "sending_identity",
+    description: "Staff asked for a sending identity's DNS records to be checked.",
+    metadata: z.strictObject({ domain: z.string().min(1).max(253) }),
+  },
+  "email.dns_checked": {
+    version: 1,
+    entityType: "sending_identity",
+    description: "A sending identity's SPF, DKIM, DMARC, MX and return-path records were checked.",
+    metadata: z.strictObject({
+      spf: z.boolean(),
+      dkim: z.boolean(),
+      dmarc: z.boolean(),
+      mx: z.boolean(),
+      return_path: z.boolean(),
     }),
   },
   "email.identity_changed": {

@@ -11,6 +11,7 @@ import { businessRefreshHandler } from "@/lib/jobs/handlers/business-refresh";
 import { caseCheckStatusHandler } from "@/lib/jobs/handlers/case-check-status";
 import { casesOpenForAgreementHandler } from "@/lib/jobs/handlers/cases-open-for-agreement";
 import { contactsFetchHandler } from "@/lib/jobs/handlers/contacts-fetch";
+import { emailCheckDnsHandler } from "@/lib/jobs/handlers/email-check-dns";
 import { emailProcessInboundHandler } from "@/lib/jobs/handlers/email-process-inbound";
 import { emailSendHandler } from "@/lib/jobs/handlers/email-send";
 import { emailSimulateEventsHandler } from "@/lib/jobs/handlers/email-simulate-events";
@@ -98,6 +99,7 @@ export const testRegistry: ReadonlyMap<string, JobHandler<unknown>> = new Map([
   [marketCountCellHandler.key, marketCountCellHandler as JobHandler<unknown>],
   [placeSweepCellHandler.key, placeSweepCellHandler as JobHandler<unknown>],
   [websiteFindEmailsHandler.key, websiteFindEmailsHandler as JobHandler<unknown>],
+  [emailCheckDnsHandler.key, emailCheckDnsHandler as JobHandler<unknown>],
 ]);
 
 export async function registerTestHandlers(db: Db): Promise<void> {

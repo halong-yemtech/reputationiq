@@ -8,9 +8,12 @@ import { verifyBearer } from "@/lib/security/bearer";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { consoleLogger } from "@/server/jobs/logger";
 // Registers the reviewed live adapters (unused unless a provider is live).
+import "@/server/email";
 import "@/server/providers";
 // Registers the website page fetcher (used only for owner-approved website email lookups).
 import "@/server/website";
+// Registers the DNS lookup for sending-identity checks (own domains only).
+import "@/server/dns";
 import { createSupabaseJobStore, createSupabaseRpc } from "@/server/jobs/supabase-job-store";
 
 /**

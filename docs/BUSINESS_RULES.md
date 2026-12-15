@@ -159,6 +159,14 @@ Details in `EMAIL_ENGINE.md` §11 and `COMPLIANCE.md` §2.
 - **Campaigns** need an administrator's approval before the first activation and after any material change. One active sequence per business. Any real reply, unsubscribe, hard bounce, complaint, decline, loss of eligibility or of the opportunity's qualification stops the sequence; automatic replies pause it.
 - **Inbox:** a person can take over a conversation, which holds automated mail until someone with `inbox.resume_automation` resumes it with a reason. Staff replies answer a message from the contact and take over automatically.
 
+### 2.14a Deal journey
+
+**Pipeline → Deal tracker** (`get_deal_journeys`) and the *Deal journey* card on a business follow one business from outreach to payment: **emailed** (first campaign email sent) → **replied** (first matched reply that is not an automatic reply) → **negotiating** → **agreed** (agreement accepted) → **case submitted** → **removal verified** → **invoiced** → **paid** (every issued invoice paid). Read-only: the stages are derived from the records, never set by hand.
+
+- *Removal verified* is a case outcome (not void): the disputed review was verified as removed by Google's decision or the agreed verification. A review that is merely missing is never counted.
+- *Next* shows what waits on us, in this order: an overdue invoice, a verified removal not yet invoiced, an escalated negotiation, a reply needing attention, an agreement unsigned for five days, an agreement with no case submitted after seven days, an expired quote.
+- *Outcome* is in progress, paid, closed (declined, or every case unsuccessful) or stopped (bounced or suppressed before any reply).
+
 ## 2d. Implemented processes (Perth data POC)
 
 Details in `DATA_IMPORTS.md`, `PROVIDER_INTERFACE.md` §11, `AUTOMATION_RULES.md` §12 and `COMPLIANCE.md` §6. Place sweeps (§2.19) were added after the first POC slice.

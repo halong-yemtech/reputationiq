@@ -27,6 +27,11 @@ const serverEnvSchema = z.object({
   WORKER_BUDGET_MS: z.coerce.number().int().min(5_000).max(50_000).default(45_000),
   /** Signing secret for email provider webhooks (the simulated provider's own; a real one comes from the provider). */
   EMAIL_WEBHOOK_SECRET: z.string().min(32).optional(),
+  /** MailerSend API token; read by the adapter (src/server/email) only when an organisation is live. */
+  MAILERSEND_API_TOKEN: z.string().min(20).optional(),
+  /** Signing secrets for MailerSend activity webhooks and inbound routes. */
+  MAILERSEND_WEBHOOK_SECRET: z.string().min(16).optional(),
+  MAILERSEND_INBOUND_SECRET: z.string().min(16).optional(),
   /** HMAC secret for unsubscribe links. Without it (and APP_BASE_URL) commercial email is blocked. */
   UNSUBSCRIBE_TOKEN_SECRET: z.string().min(32).optional(),
   /** Public base URL of the app, for unsubscribe links (e.g. https://crm.example.com.au). */
@@ -52,6 +57,9 @@ export function serverEnv(): ServerEnv {
     LIVE_SIDE_EFFECTS_ENABLED: process.env.LIVE_SIDE_EFFECTS_ENABLED || undefined,
     WORKER_BUDGET_MS: process.env.WORKER_BUDGET_MS || undefined,
     EMAIL_WEBHOOK_SECRET: process.env.EMAIL_WEBHOOK_SECRET || undefined,
+    MAILERSEND_API_TOKEN: process.env.MAILERSEND_API_TOKEN || undefined,
+    MAILERSEND_WEBHOOK_SECRET: process.env.MAILERSEND_WEBHOOK_SECRET || undefined,
+    MAILERSEND_INBOUND_SECRET: process.env.MAILERSEND_INBOUND_SECRET || undefined,
     UNSUBSCRIBE_TOKEN_SECRET: process.env.UNSUBSCRIBE_TOKEN_SECRET || undefined,
     APP_BASE_URL: process.env.APP_BASE_URL || undefined,
     AI_PROVIDER: process.env.AI_PROVIDER || undefined,

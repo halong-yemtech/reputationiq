@@ -39,7 +39,7 @@ export function IdentityDialog({ organisationId, identity }: { organisationId: s
           fromName: identity.from_name,
           fromAddress: identity.from_address,
           replyDomain: identity.reply_domain,
-          providerKey: identity.provider_key as "simulated" | "resend",
+          providerKey: identity.provider_key as "simulated" | "mailersend" | "resend",
           companyName: identity.company_name,
           companyAbn: identity.company_abn ?? "",
           postalAddress: identity.postal_address,
@@ -99,8 +99,9 @@ export function IdentityDialog({ organisationId, identity }: { organisationId: s
           <DialogHeader>
             <DialogTitle>{identity ? "Edit sending identity" : "New sending identity"}</DialogTitle>
             <DialogDescription>
-              The simulated provider only accepts reserved example domains, so nothing it produces can be mistaken for real mail. A real
-              provider needs its domain&apos;s SPF, DKIM and DMARC verified before approval. Changing the address, domain or provider of an
+              The simulated provider only accepts reserved example domains, so nothing it produces can be mistaken for real mail.
+              MailerSend needs the sending domain&apos;s SPF, DKIM and DMARC verified before approval, and sends only while the organisation
+              is in live mode; until then its messages go to the simulated provider. Changing the address, domain or provider of an
               approved identity suspends it until it is approved again.
             </DialogDescription>
           </DialogHeader>
@@ -118,7 +119,10 @@ export function IdentityDialog({ organisationId, identity }: { organisationId: s
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="simulated">Simulated (no email leaves the system)</SelectItem>
-                      <SelectItem value="resend">Resend (not connected; cannot be approved yet)</SelectItem>
+                      <SelectItem value="mailersend">MailerSend (sends only in live mode, after DNS checks pass)</SelectItem>
+                      {identity?.provider_key === "resend" ? (
+                        <SelectItem value="resend">Resend (no adapter; cannot send)</SelectItem>
+                      ) : null}
                     </SelectContent>
                   </Select>
                 )}

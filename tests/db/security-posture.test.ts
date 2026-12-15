@@ -84,6 +84,9 @@ const AUTHENTICATED_RPC_ALLOWLIST = [
   "record_manual_payment",
   "resolve_bank_transaction",
   "update_invoice",
+  // Deal journey: first email to paid invoice
+  "get_deal_journey",
+  "get_deal_journeys",
   // Phase 8: analytics
   "create_experiment",
   "get_cohorts",
@@ -118,6 +121,10 @@ const AUTHENTICATED_RPC_ALLOWLIST = [
   "upsert_email_campaign",
   "upsert_email_template",
   "upsert_sending_identity",
+  // Email deliverability: warm-up, pacing, DNS checks
+  "get_deliverability",
+  "request_identity_dns_check",
+  "set_identity_deliverability",
   "add_member_by_email",
   "add_opportunity_note",
   "control_discovery_run",
@@ -206,6 +213,8 @@ const SERVICE_ONLY_RPCS = [
   "contacts_fetch_record",
   "email_lookup_begin",
   "email_lookup_record",
+  "email_dns_begin",
+  "email_dns_record",
   "email_send_begin",
   "email_send_block",
   "email_send_record",
@@ -215,6 +224,7 @@ const SERVICE_ONLY_RPCS = [
   "inbound_process_begin",
   "inbound_process_record",
   "ingest_email_event",
+  "ingest_provider_unsubscribe",
   "process_unsubscribe",
   "defer_job",
   "discovery_begin_page",
