@@ -83,6 +83,7 @@
 - Webhook signature verification with replay windows (Phase 4).
 - Supabase Storage private buckets with signed URLs for evidence and invoices (Phases 6–7).
 - Dependency audit (`pnpm audit`) and a review of the security advisors on the production project before go-live (`PRODUCTION_READINESS.md` §5). The Phase 9 sweeps above are the automated part of the security test pass.
+- **No lockfile is tracked** (owner's decision, 2026-12-15). Every install, locally, in CI and on Vercel, resolves the newest versions `package.json` allows, so builds are not reproducible and a compromised or broken release within those ranges is picked up on the next install. `pnpm audit` needs a lockfile: run it after a local `pnpm install`, which writes an untracked one, and it covers only that install. Tracking `pnpm-lock.yaml` again, and going back to `--frozen-lockfile` in CI and `vercel.json`, restores both.
 
 ## Reporting
 

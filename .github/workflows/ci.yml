@@ -29,7 +29,9 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
+          # No lockfile is tracked (docs/SECURITY.md): key the pnpm store cache on package.json.
+          cache-dependency-path: package.json
+      - run: pnpm install --no-frozen-lockfile
       - name: Check branch, pull request text and commits
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
@@ -52,7 +54,9 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
+          # No lockfile is tracked (docs/SECURITY.md): key the pnpm store cache on package.json.
+          cache-dependency-path: package.json
+      - run: pnpm install --no-frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm test

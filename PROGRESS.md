@@ -887,6 +887,13 @@ The owner asked for a less crowded sidebar with only the essential menus, and fo
 - **Email:** HTML parts get the logo at the top, a static PNG at `public/brand/email-logo.png` on a white tile for dark mode. Non-commercial messages from text-only templates (payment requests, reminders) now get an HTML copy of their text so the logo shows; commercial messages from text-only templates and staff replies are unchanged. The image URL comes from `APP_BASE_URL` and carries no recipient token (`EMAIL_ENGINE.md` §2.3).
 - Checked: typecheck and lint pass; a sample invoice PDF, a text-only invoice email and an HTML commercial email were rendered and inspected. Tests were not run.
 
+## Install without a lockfile (2026-12-15, branch `ci/install-without-lockfile`)
+
+- At the owner's request, `pnpm-lock.yaml` is no longer tracked (it is in `.gitignore`, with `/temp_data`).
+- CI installs with `pnpm install --no-frozen-lockfile` and keys the pnpm store cache on `package.json`; Vercel's install command is set to the same in `vercel.json`, overriding the dashboard (`DEPLOYMENT.md` §4.2).
+- The trade-off is recorded in `SECURITY.md`: installs are not reproducible and pick up new releases within the `package.json` ranges.
+- Checked by the pull request's CI run and Vercel preview deployment; nothing was installed locally, so the running dev server was not touched.
+
 ## Next
 
 Phases 1–9 and the Perth data POC are complete in simulation. For the POC (including place sweeps): the DB tests pass, the migrations are applied to the hosted project, and the owner's browser review and legal review are done (all 2026-12-12). Migration `20261212001000` (low-rated flag retention) is applied to the hosted project too. What remains are owner gates 2 to 5 above: the Google Cloud project and API key, the approved hosts and `http` provider configurations, live mode, and the approvals for the first real import and the first live Google call. Otherwise, what remains is outside the code: enable MFA (TOTP) in Supabase Auth, run the staging rehearsal, and take the go-live decisions in `docs/PRODUCTION_READINESS.md` §7.
