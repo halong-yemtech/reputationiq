@@ -948,8 +948,17 @@ The owner decided to store Google Maps listings and reviews scraped with scrape.
 - What is read: robots.txt (obeyed for the `ReputationIQ` token), the home page and up to three contact or about pages on the business's own domain, through the guarded fetcher (`safeFetchPage` in `src/server/http/safe-fetch.ts`). Social, directory and site-builder domains, redirects to other domains, and addresses a site hides (scripts, Cloudflare protection, "[at]") are not read or decoded. Only addresses on the business's own domain or a common personal mail service are kept.
 - Found addresses are contacts with source `website` and the page they were on. They carry no consent and stay ineligible until consent is recorded. A page saying "no unsolicited email" marks them, and eligibility then refuses inferred consent from publication.
 - Test businesses get a simulated `.example` address and no request is made.
-- Migration `20261215000300_website_email_lookup` (not yet applied to the hosted project); handler `website.find_emails`; RPCs `set_website_lookup_policy`, `request_email_lookup`, `request_email_lookups`, `email_lookup_begin`, `email_lookup_record`.
+- Migration `20261215000300_website_email_lookup` (applied to the hosted project 2026-12-15; it had been run by hand, so only its history row was recorded); handler `website.find_emails`; RPCs `set_website_lookup_policy`, `request_email_lookup`, `request_email_lookups`, `email_lookup_begin`, `email_lookup_record`.
 - Checked: typecheck and lint pass; the migrations load on PGlite, and the extractor was run against sample pages (a scratch script, not a committed test). Tests were not run, and no real website was read.
+
+## Deal tracker (2026-12-15, branch `feat/deal-journey`)
+
+- New page **Pipeline → Deal tracker**: every business in outreach with its progress through eight stages (emailed, replied, negotiating, agreed, case submitted, removal verified, invoiced, paid), a funnel with step-to-step conversion, what needs action next (overdue invoice, removal to invoice, escalation, reply waiting, unsigned agreement, no case submitted) and the money invoiced and received. Filters by stage, next action and outcome; CSV export and analysis come with the table.
+- A *Deal journey* card on each business shows the same stages as a timeline with dates and links to the conversation, negotiation, agreement and invoice.
+- "Removal verified" uses the existing case outcomes: the disputed review verified as removed, never a review that is merely missing.
+- Quotations is no longer one of the Pipeline section's essential sidebar links (the section allows four); it stays in the full menu.
+- Migration `20261216000300_deal_journey` (not yet applied to the hosted project); RPCs `get_deal_journeys`, `get_deal_journey`; stage logic in `src/lib/journey/stages.ts`.
+- Checked: typecheck and lint pass; the RPCs returned the complete journey (emailed to paid) for the business in the full event-contract scenario (a temporary check, not committed).
 
 ## Next
 

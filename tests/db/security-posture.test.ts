@@ -84,6 +84,9 @@ const AUTHENTICATED_RPC_ALLOWLIST = [
   "record_manual_payment",
   "resolve_bank_transaction",
   "update_invoice",
+  // Deal journey: first email to paid invoice
+  "get_deal_journey",
+  "get_deal_journeys",
   // Phase 8: analytics
   "create_experiment",
   "get_cohorts",

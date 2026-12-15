@@ -2657,6 +2657,61 @@ export async function fetchSalesPipeline(client: SupabaseClient, orgId: string):
 }
 
 // ---------------------------------------------------------------------------
+// Deal journey: first email to paid invoice, one row per business
+// ---------------------------------------------------------------------------
+
+const journeyTime = z.string().nullable();
+export const dealJourneySchema = z.object({
+  business_id: z.uuid(),
+  business_name: z.string(),
+  suburb: z.string().nullable(),
+  state: z.string().nullable(),
+  is_synthetic: z.boolean(),
+  emailed_at: journeyTime,
+  delivered_at: journeyTime,
+  emails_sent: z.number().int(),
+  bounced: z.boolean(),
+  suppressed: z.boolean(),
+  replied_at: journeyTime,
+  last_inbound_at: journeyTime,
+  conversation_id: z.uuid().nullable(),
+  conversation_status: z.string().nullable(),
+  negotiation_id: z.uuid().nullable(),
+  negotiation_status: z.string().nullable(),
+  negotiating_at: journeyTime,
+  agreement_id: z.uuid().nullable(),
+  agreement_status: z.string().nullable(),
+  agreement_sent_at: journeyTime,
+  agreed_at: journeyTime,
+  cases_total: z.number().int(),
+  cases_submitted: z.number().int(),
+  submitted_at: journeyTime,
+  cases_unsuccessful: z.number().int(),
+  removals_verified: z.number().int(),
+  verified_at: journeyTime,
+  uninvoiced_cents: numeric,
+  invoice_id: z.uuid().nullable(),
+  invoice_status: z.string().nullable(),
+  invoiced_at: journeyTime,
+  invoiced_cents: numeric,
+  paid_cents: numeric,
+  paid_at: journeyTime,
+  overdue: z.boolean(),
+  last_activity_at: journeyTime,
+});
+export type DealJourney = z.infer<typeof dealJourneySchema>;
+
+export async function fetchDealJourneys(client: SupabaseClient, orgId: string): Promise<DealJourney[]> {
+  const data = check("get_deal_journeys", await client.rpc("get_deal_journeys", { p_organisation_id: orgId }));
+  return z.array(dealJourneySchema).parse(data);
+}
+
+export async function fetchDealJourney(client: SupabaseClient, businessId: string): Promise<DealJourney | null> {
+  const data = check("get_deal_journey", await client.rpc("get_deal_journey", { p_business_id: businessId }));
+  return dealJourneySchema.nullable().parse(data);
+}
+
+// ---------------------------------------------------------------------------
 // Phase 6: review cases, evidence, submissions, status checks, outcomes
 // ---------------------------------------------------------------------------
 export const CASE_VIEWS = ["open", "preparation", "reporting", "monitoring", "appeals", "successful", "closed", "all"] as const;

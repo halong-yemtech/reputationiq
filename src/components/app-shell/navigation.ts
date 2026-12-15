@@ -43,6 +43,7 @@ import {
   RadarIcon,
   ReceiptTextIcon,
   RocketIcon,
+  RouteIcon,
   ScanSearchIcon,
   ScrollTextIcon,
   SendIcon,
@@ -180,8 +181,9 @@ export const NAVIGATION: NavGroup[] = [
     area: "revenue",
     items: [
       { title: "Overview", href: "/pipeline", icon: SquareKanbanIcon, permission: "negotiations.read", essential: true },
+      { title: "Deal tracker", href: "/pipeline/journey", icon: RouteIcon, permission: "negotiations.read", essential: true },
       { title: "Negotiations", href: "/negotiations", icon: HandshakeIcon, permission: "negotiations.read", essential: true },
-      { title: "Quotations", href: "/quotations", icon: BadgeDollarSignIcon, permission: "pricing.read", essential: true },
+      { title: "Quotations", href: "/quotations", icon: BadgeDollarSignIcon, permission: "pricing.read" },
       { title: "Agreements", href: "/agreements", icon: FileSignatureIcon, permission: "agreements.read", essential: true },
       { title: "Clients", href: "/clients", icon: UsersRoundIcon, permission: "agreements.read" },
       { title: "Pricing rules", href: "/pricing", icon: TagsIcon, permission: "pricing.read" },
