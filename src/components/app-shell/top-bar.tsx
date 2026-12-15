@@ -4,7 +4,7 @@ import { ChevronRightIcon, MoonIcon, SunIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useTheme } from "next-themes";
-import { Fragment } from "react";
+import { Fragment, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { activeItem, visibleNavigation } from "./navigation";
@@ -69,10 +69,23 @@ function humanisePath(path: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+const subscribeNever = () => () => {};
+
+/** False while the server renders and the page hydrates, true afterwards. */
+function useHydrated(): boolean {
+  return useSyncExternalStore(subscribeNever, () => true, () => false);
+}
+
+/**
+ * The theme is known only in the browser (next-themes reads it from local
+ * storage), so the server cannot render a theme-specific label. Until the
+ * page has hydrated the label is neutral; the icon follows the theme by CSS.
+ */
 export function ThemeToggle() {
   const { resolvedTheme, setTheme } = useTheme();
+  const hydrated = useHydrated();
   const dark = resolvedTheme !== "light";
-  const label = dark ? "Switch to light theme" : "Switch to dark theme";
+  const label = !hydrated ? "Toggle theme" : dark ? "Switch to light theme" : "Switch to dark theme";
   return (
     <Tooltip>
       <TooltipTrigger asChild>
