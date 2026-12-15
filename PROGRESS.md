@@ -865,6 +865,15 @@ The owner asked for a less crowded sidebar with only the essential menus, and fo
 - The public website (`../reputationiq-website`) uses the same grey direction.
 - Checked: typecheck and lint pass.
 
+## Brand identity (2026-12-15, branch `style/brand-identity`)
+
+- The owner supplied the ReputationIQ logo (a magnifier with an emerald star and tick, and the "ReputationIQ" wordmark with "IQ" in emerald) and a palette. This replaces the grey brand colour above.
+- **Logo:** `BrandMark` draws the new logo inline from `src/components/app-shell/brand-paths.ts` (the icon traced from the owner's artwork, the wordmark in Plus Jakarta Sans Bold as outlines). Its navy parts follow the `logo-ink` token, so it is navy on light pages, white in the navy sidebar and light in the dark theme. The default Next.js `favicon.ico` is replaced by `src/app/icon.svg` (it switches to a light ring when the browser is dark) and `src/app/apple-icon.png` (the reversed mark on navy). The proxy already lets `.svg` and `.png` through, so both load before sign-in. The full logo set is in the website's `public/brand`.
+- **Palette:** Deep Navy `#0F294A` is the brand: primary buttons, page and card headings (new `heading` token), focus rings and the sidebar. Links use a lighter navy step (`#1F5393`, 7.7:1 on white) so they stand out from navy headings. Emerald `#10B981` is the logo accent and the `success` colour (`#047857` for text on light surfaces, so it passes AA). Neutrals are the palette's cool slates: page `#F8FAFC`, cards white, soft surfaces `#F1F5F9`, lines `#E2E8F0`, body text `#1E293B`, captions `#64748B`. The dark theme keeps the same roles on a navy-tinted near black, with pale navy buttons.
+- **Navy navigation:** the sidebar, the mobile menu and the sign-in page's side panel are navy in both themes, using a `dark surface-navy` scope: text and controls come from the dark theme tokens, the scope sets the navy surfaces, a white logo and an emerald mark for the current page.
+- The data-visualisation palette (`--viz-*`) and rating colours are unchanged, because they are validated for colour-vision deficiency. Email footers use the palette's line and caption greys.
+- Checked: typecheck and lint pass; the sidebar, page header, badges and sign-in page were checked in light and dark themes on the owner's dev server. Tests were not run.
+
 ## Next
 
 Phases 1–9 and the Perth data POC are complete in simulation. For the POC (including place sweeps): the DB tests pass, the migrations are applied to the hosted project, and the owner's browser review and legal review are done (all 2026-12-12). Migration `20261212001000` (low-rated flag retention) is applied to the hosted project too. What remains are owner gates 2 to 5 above: the Google Cloud project and API key, the approved hosts and `http` provider configurations, live mode, and the approvals for the first real import and the first live Google call. Otherwise, what remains is outside the code: enable MFA (TOTP) in Supabase Auth, run the staging rehearsal, and take the go-live decisions in `docs/PRODUCTION_READINESS.md` §7.

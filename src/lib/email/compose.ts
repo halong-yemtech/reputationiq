@@ -76,8 +76,8 @@ function footerText(ctx: SendContext, unsubscribeUrl: string): string {
 function footerHtml(ctx: SendContext, unsubscribeUrl: string): string {
   const id = ctx.identity;
   return [
-    '<hr style="border:none;border-top:1px solid #ddd;margin:24px 0 12px" />',
-    '<p style="font-size:12px;color:#666;line-height:1.5">',
+    '<hr style="border:none;border-top:1px solid #e2e8f0;margin:24px 0 12px" />',
+    '<p style="font-size:12px;color:#64748b;line-height:1.5">',
     `${escapeHtml(id.company_name)}${id.company_abn ? ` (ABN ${escapeHtml(id.company_abn)})` : ""}<br />`,
     `${escapeHtml(id.postal_address)}<br />`,
     `Email: ${escapeHtml(id.from_address)}<br />`,
