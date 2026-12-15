@@ -2,6 +2,7 @@ import "server-only";
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import { publicEnv } from "@/lib/env/public";
+import { supabaseServerFetch } from "./server-fetch";
 
 /**
  * Supabase client for Server Components, Server Actions and Route Handlers,
@@ -12,7 +13,7 @@ export async function createClient() {
   const cookieStore = await cookies();
   const env = publicEnv();
   return createServerClient(env.NEXT_PUBLIC_SUPABASE_URL, env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, {
-    ...(process.env.RIQ_DB_TRACE === "1" ? { global: { fetch: tracedFetch } } : {}),
+    global: { fetch: process.env.RIQ_DB_TRACE === "1" ? tracedFetch : supabaseServerFetch },
     cookies: {
       getAll() {
         return cookieStore.getAll();
@@ -37,7 +38,7 @@ const tracedFetch: typeof fetch = async (input, init) => {
   const started = performance.now();
   const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
   try {
-    return await fetch(input, init);
+    return await supabaseServerFetch(input, init);
   } finally {
     const ms = Math.round(performance.now() - started);
     console.log(`[db] ${String(Math.round(started)).padStart(9)} +${String(ms).padStart(5)}ms ${init?.method ?? "GET"} ${url.pathname}`);

@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Synthetic sample in the ABN Bulk Extract layout. Invented entities and names; ABNs are checksum-valid synthetic numbers built like the mock provider's (src/lib/providers/mock/world.ts). -->
+<Transfer>
+  <ABR recordLastUpdatedDate="20261201" replaced="N">
+    <ABN status="ACT" ABNStatusFromDate="20150101">71000100001</ABN>
+    <EntityType><EntityTypeInd>PRV</EntityTypeInd><EntityTypeText>Australian Private Company</EntityTypeText></EntityType>
+    <MainEntity>
+      <NonIndividualName type="MN"><NonIndividualNameText>SWAN QUAY TEST CAFE PTY LTD</NonIndividualNameText></NonIndividualName>
+      <BusinessAddress><AddressDetails><State>WA</State><Postcode>6000</Postcode></AddressDetails></BusinessAddress>
+    </MainEntity>
+    <ASICNumber ASICNumberType="undetermined">000100001</ASICNumber>
+    <OtherEntity><NonIndividualName type="BN"><NonIndividualNameText>Swan Quay Test Cafe</NonIndividualNameText></NonIndividualName></OtherEntity>
+  </ABR>
+  <ABR recordLastUpdatedDate="20261201" replaced="N">
+    <ABN status="ACT" ABNStatusFromDate="20180301">52000100002</ABN>
+    <EntityType><EntityTypeInd>PRV</EntityTypeInd><EntityTypeText>Australian Private Company</EntityTypeText></EntityType>
+    <MainEntity>
+      <NonIndividualName type="MN"><NonIndividualNameText>KINGS PARK TEST DENTAL PTY LTD</NonIndividualNameText></NonIndividualName>
+      <BusinessAddress><AddressDetails><State>WA</State><Postcode>6008</Postcode></AddressDetails></BusinessAddress>
+    </MainEntity>
+    <ASICNumber ASICNumberType="undetermined">000100002</ASICNumber>
+  </ABR>
+  <ABR recordLastUpdatedDate="20261201" replaced="N">
+    <ABN status="ACT" ABNStatusFromDate="20200101">33000100003</ABN>
+    <EntityType><EntityTypeInd>IND</EntityTypeInd><EntityTypeText>Individual/Sole Trader</EntityTypeText></EntityType>
+    <LegalEntity>
+      <IndividualName type="LGL"><GivenName>SAMPLE</GivenName><FamilyName>PERSON</FamilyName></IndividualName>
+      <BusinessAddress><AddressDetails><State>WA</State><Postcode>6160</Postcode></AddressDetails></BusinessAddress>
+    </LegalEntity>
+    <OtherEntity><NonIndividualName type="BN"><NonIndividualNameText>Fremantle Mock Hair Studio</NonIndividualNameText></NonIndividualName></OtherEntity>
+  </ABR>
+  <ABR recordLastUpdatedDate="20261201" replaced="N">
+    <ABN status="ACT" ABNStatusFromDate="20190101">14000100004</ABN>
+    <EntityType><EntityTypeInd>IND</EntityTypeInd><EntityTypeText>Individual/Sole Trader</EntityTypeText></EntityType>
+    <LegalEntity>
+      <IndividualName type="LGL"><GivenName>EXAMPLE</GivenName><FamilyName>OWNER</FamilyName></IndividualName>
+      <BusinessAddress><AddressDetails><State>WA</State><Postcode>6100</Postcode></AddressDetails></BusinessAddress>
+    </LegalEntity>
+  </ABR>
+  <ABR recordLastUpdatedDate="20261201" replaced="N">
+    <ABN status="CAN" ABNStatusFromDate="20221231">84000100005</ABN>
+    <EntityType><EntityTypeInd>PRV</EntityTypeInd><EntityTypeText>Australian Private Company</EntityTypeText></EntityType>
+    <MainEntity>
+      <NonIndividualName type="MN"><NonIndividualNameText>CANCELLED TEST HOLDINGS PTY LTD</NonIndividualNameText></NonIndividualName>
+      <BusinessAddress><AddressDetails><State>WA</State><Postcode>6000</Postcode></AddressDetails></BusinessAddress>
+    </MainEntity>
+  </ABR>
+  <ABR recordLastUpdatedDate="20261201" replaced="N">
+    <ABN status="ACT" ABNStatusFromDate="20160101">65000100006</ABN>
+    <EntityType><EntityTypeInd>PRV</EntityTypeInd><EntityTypeText>Australian Private Company</EntityTypeText></EntityType>
+    <MainEntity>
+      <NonIndividualName type="MN"><NonIndividualNameText>BRISBANE OUT OF AREA TEST PTY LTD</NonIndividualNameText></NonIndividualName>
+      <BusinessAddress><AddressDetails><State>QLD</State><Postcode>4000</Postcode></AddressDetails></BusinessAddress>
+    </MainEntity>
+  </ABR>
+</Transfer>

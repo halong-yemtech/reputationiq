@@ -157,6 +157,14 @@ Rules for branches, commit messages, pull requests and identity are in `docs/GIT
   - the GitHub branch ruleset and merge settings (`GIT_WORKFLOW.md` §7);
   - moving the push token out of the remote URL (§8).
 
+### Long-lived branches (2026-12-12)
+
+- **`develop` and `staging`** were created from `main` (`eb74bfe`). Work branches now start from `develop` and are squash-merged into it. Releases are promoted `develop` → `staging` → `main` with merge commits, and `fix/` branches may go straight to `staging` or `main` as hotfixes (`GIT_WORKFLOW.md` §3).
+- **Enforced locally:** the hooks treat all three branches like `main`: no commits on them, no pushes to them, no deletion.
+- **Enforced in CI:** it runs on pushes to all three and rejects a pull request into `staging` or `main` from any other branch.
+- **Enforced by GitHub:** the owner made the repository public, which allows rulesets on the free plan. Both rulesets from `.github/rulesets/` are active: `develop` (squash only, linear history) and `staging` and `main` (merge commits only). Each requires a pull request and the two CI checks, and blocks force pushes and deletion. Rebase merging is turned off for the repository.
+- **CI** had not run before the repository was made public; it runs on every pull request now.
+
 ## Phase 3: Review intelligence ✅ (code complete, simulation only; see "Not yet verified")
 
 Work is on branch `feat/review-intelligence`, not yet committed.
@@ -678,6 +686,7 @@ Specification §38–41. Work is on branch `feat/p9-readiness`.
   - Names for activity, audit logs, opportunities and leads come from one parallel read of the people you can see (`fetchStaffNames`), not a read that waits for the list.
   - The signed-in person's context (`get_my_context`) is kept in memory for a minute. It is cleared when memberships change.
   - Measured from this machine (about 170 ms to Sydney per round trip): the businesses page went from four waves of database calls to one. The list and its statistics now run side by side, about 0.55 s each.
+- **Fixed: `/login`, `/onboarding`, `/agree/…` and `/u/…` returned 404 in `next dev`.** Next 16.5 turns on strict route matching. The drawer's catch-all (`(app)/@drawer/[...catchAll]`) also matches those URLs, and the `(app)` layout's implicit `children` slot had no default file, so Next dropped those routes. `src/app/(app)/default.tsx` (calls `notFound()`) completes them; the production build did not report the problem.
 - **Slow queries (migration `20261212000500_query_performance.sql`).** Measured on the hosted project with `EXPLAIN ANALYZE`:
   - five indexes: the verification queue, a covering index for dashboard trends, the current-review check, activity statistics, and open outbox rows;
   - the assessments, activity and audit statistics make one pass with `GROUPING SETS` instead of 8–11 scans of spilled copies (assessments about 0.7 s to 0.3 s warm, and far less cold);
@@ -699,6 +708,185 @@ Specification §38–41. Work is on branch `feat/p9-readiness`.
 - Activity and audit filters on a rare record type or actor can scan many rows to fill a page. Add a composite index if that proves slow at volume.
 - The breadcrumbs follow the URL, so while a drawer is open they name the record rather than the list underneath.
 
+## Perth data POC (2026-12-12, branch `feat/p10-perth-data-poc`, simulation only)
+
+Goal: build the business list for Perth from open data, link each business to its Google listing, show Google ratings and reviews live without storing them, and size the market by rating. There is no scraping, and no vendor that resells Google reviews. Only place IDs are stored from Google. How to run it: `docs/DATA_IMPORTS.md`.
+
+### Delivered
+- **Migrations:**
+  - `20261212000600_open_data_imports.sql`:
+    - `business_imports` and `business_import_batches`;
+    - `ingest_business` gains a source (`discovery` or `import`);
+    - match-only ABN enrichment;
+    - RPCs `start_business_import`, `import_business_batch` and `finish_business_import`;
+    - state machine `business_import` and 2 events.
+  - `20261212000700_google_places_poc.sql`:
+    - capabilities `find_place_ids`, `check_place_match`, `get_live_listing` and `count_places`;
+    - `business_place_links` with state machine `place_link`;
+    - handler `place.link_business`;
+    - user RPCs `request_place_links`, `request_place_link`, `resolve_place_link`, `live_listing_begin` and `live_listing_finish`;
+    - service RPCs `place_link_begin`, `place_link_record`, `place_link_fail` and `provider_live_credential`;
+    - 3 events.
+  - `20261212000800_market_map.sql`:
+    - `market_areas` (Perth seeded), `market_map_runs`, `market_map_cells` and `market_counts`;
+    - handler `market.count_cell`;
+    - RPCs `start_market_map_run`, `cancel_market_map_run`, and the service RPCs `market_map_begin`, `market_map_record` and `market_map_fail_cell`;
+    - 2 events;
+    - maintenance purges and orphan checks.
+  - `20261212000900_place_sweeps.sql` (place sweeps and the low-rated finder):
+    - capabilities `sweep_place_ids` and `find_rated_places` (disabled on live configurations until an admin sets them);
+    - `place_sweep_runs` with state machine `place_sweep_run`, `place_sweep_cells`, `known_places` (place IDs only) and `place_rating_flags` (licence-bound, with `retain_until`);
+    - a trigger keeping `known_places.business_id` in step with place links;
+    - handler `place.sweep_cell`;
+    - user RPCs `start_place_sweep`, `cancel_place_sweep`, `place_live_begin` and `get_place_sweep_summary`; service RPCs `place_sweep_begin`, `place_sweep_record` and `place_sweep_fail_cell`;
+    - 2 events, and maintenance for expired flags, old boxes and orphaned sweeps.
+  - `20261212001000_rating_flag_retention.sql`: `place_sweep_record` keeps a low-rated flag for the licence's full retention period instead of at most 30 days, after the legal review. Market counts keep the 30-day limit.
+- **Converters:**
+  - OpenStreetMap: `src/lib/imports/osm.ts`, from Overpass JSON to import rows, mapped to the 20 industries, with a 50 km filter and no emails.
+  - ABN Bulk Extract: `src/lib/imports/abr.ts`, plus the streaming CLI `scripts/data/abr-to-ndjson.mts`. It keeps no individuals' names.
+- **Providers:**
+  - The mock gains synthetic place IDs, address checks, live listings and counts.
+  - Live Google adapters: `src/server/providers/google-places.ts` (Places API (New) and the Places Aggregate API), registered by host and used only in live mode with a just-in-time credential.
+  - The address comparison is in `src/lib/places/match.ts`.
+  - Sweeps: `sweepPlaceIds`, `countPlacesInRect` and `listPlacesInRect` on the interface. The mock has a synthetic world per area and industry (`src/lib/providers/mock/sweep.ts`) with Google's 60-result cap and page tokens. The live adapters use Text Search (IDs only, rectangle restriction) and `computeInsights` over a polygon (`INSIGHT_COUNT`, then `INSIGHT_PLACES`).
+- **UI:**
+  - **Data Sources** (`/data-sources`): the import panel, with a browser-side preview and batched upload; bulk Google linking; the "Needs a decision" list; recent imports.
+  - **Market Map** (`/market-map`): a counts-by-band table with Under 4.0 and per-10k figures, runs with progress and cancel, and a start dialog with a budget suggestion.
+  - The business page gains a **Google listing** section: link status and checks, find, re-check, confirm or reject, and **Show live listing** with attribution and browser-only policy hints.
+  - **Place Sweeps** (`/place-sweeps`): start a sweep of every place or of low-rated places; progress and cancel; low-rated places marked In CRM or Not in CRM, each with a **Live** side panel; coverage by industry; recent sweeps.
+  - All three pages are in the navigation. `LiveListingPanel` now takes a business or a swept place.
+- **Fixtures:** `tests/fixtures/imports/perth-sample.overpass.json` and `abr-sample.xml`, both synthetic.
+- **Docs:**
+  - New `docs/DATA_IMPORTS.md`.
+  - `COMPLIANCE.md` §6, §9, §10 and §11 (gate 8).
+  - `PROVIDER_INTERFACE.md` §11, `AUTOMATION_RULES.md` §12 (§12.4 for sweeps), `BUSINESS_RULES.md` §2.15–2.19 and the new state machines, and `DATABASE_SCHEMA.md`.
+  - `DATA_IMPORTS.md` §6 explains sweeps, their request parameters and costs.
+
+### Checked (2026-12-12)
+- `pnpm typecheck` passes, and `pnpm lint` passes with no warnings.
+- All migrations apply on PGlite.
+- A temporary end-to-end run on PGlite in simulation, using the fixtures, the real job worker and the test handler registry:
+  - **OpenStreetMap:** 11 rows gave 8 businesses. 1 was not a business, 1 had no name and 1 was outside 50 km; no emails were kept, and a repeated batch was recognised and not reapplied.
+  - **ABN:** 3 ABNs were added to the matching businesses. The cancelled, individual and out-of-state records were dropped by the converter.
+  - **Google links:** all 8 jobs succeeded, with 6 linked, 1 needing a decision (confirmed) and 1 with no match.
+  - **Live listing:** returned 5 reviews and stored nothing; only the request's outcome and cost were logged.
+  - **Market map:** 10 cells completed for A$0.15 (test costs), and the bands add up. A second run reused all 10 fresh cells.
+  - **Safety:** linking real businesses with only the test provider was refused with a clear message.
+- **Place sweeps,** in a second temporary run on PGlite in simulation, using the mock provider:
+  - *Every place,* dental and plumbing over Perth: 138 boxes (34 split, none at the depth limit), 2,520 synthetic place IDs from 275 free calls. Run again for dental, it found nothing new.
+  - *Low-rated (≤ 3.9),* same industries: 10 boxes and A$0.27 in test costs; 430 places flagged, every one rated 3.9 or below in the mock world, with flags kept for 30 days.
+  - *Flaky provider* (30% failures): retries worked; one box dead-lettered and was marked failed, and the sweep still completed.
+  - A live listing for a swept place worked. Linking a test business to a swept place set its CRM link, unlinking cleared it, and a real business was not attached to a synthetic place.
+  - *Guards:* an unknown kind, a missing threshold, a place not in the sweeps, a provider without `store_place_ids`, and a live provider without place types were all refused with clear messages. The budget stop and cancel worked, and the summary and events were right.
+- **Researched defaults and Google's terms** (2026-12-12, after the owner asked for research):
+  - Every industry now has built-in searches (57 in all) and Google Table A place types, checked against Google's place-types page. Builders, cleaners and landscapers have no Google type, so live low-rated searches and market maps refuse them up front. Overrides go in request parameters (`DATA_IMPORTS.md` §6).
+  - The provider form now has a *Request parameters (JSON)* field. Before this, saving an HTTP provider wiped its request and pagination parameters, because the form never sent them.
+  - From Google's policy pages and the archived Service Specific Terms (31 March 2025): place IDs may be kept indefinitely, and Aggregate API counts for 30 days. The low-rated flag is not mentioned, so it waits for legal review. That version also limits the Aggregate API to pre-production testing. Counts and flags are now capped at 30 days, and both pages show "Google Maps" attribution for real data.
+  - Checked on PGlite: one box per industry and search, a 30-day cap with a 90-day licence, refusals naming the industries without types, and overrides accepted.
+- **Found and fixed by that run:** `run_maintenance` (since the market map migration) failed every time: its loop variable `r` hid the `r` alias in the provider-request purge. Fixed in `20261212000800` and `20261212000900`.
+- **Found and fixed by the first run:**
+  - A place-ID pattern used `{1,300}`, which Postgres rejects (the limit is 255). Every lookup failed, and the provider's concurrency slot made the rest wait.
+  - `candidates_checked` was counted only on mismatches.
+  - The ABR fixture's ABNs failed the checksum the database enforces.
+
+### Not yet verified
+- `pnpm test` passed on 2026-12-12 (43 files, 548 tests), and CI passed on the pull request. `event-contracts.test.ts` now drives every POC event through one scenario: an OpenStreetMap import, Google links, a market map and a low-rated sweep. CI also ran the production build and `pnpm test:e2e` on each pull request, and they passed. The new RPCs have no dedicated DB tests yet, and the new queries (place links, market map, place sweeps) have no read-model contract tests.
+- The owner reviewed the pages in a browser on 2026-12-12. The ten POC page queries, including the low-rated list's embedded query (flags → known places → businesses), ran without errors against the hosted project (read-only, with no data yet), so they have not yet run with real rows.
+- **Applied to the hosted project on 2026-12-12** with `supabase db push --remote`: migrations `20261212000600` to `20261212000900`, 31 in all, none pending. A read-only check found the Perth market area, both sweep capabilities on the existing provider configurations, the two `place_sweep` events and the three new job handlers. The new tables are empty.
+- **No real data and no live Google call.** The Google adapters follow Google's published API reference but have never run against the service.
+
+### Owner gates before real data (`COMPLIANCE.md` §11, gate 8)
+1. **Legal review: done (owner, 2026-12-12).** Cleared: the OpenStreetMap (ODbL) and ABR (CC BY 3.0 AU) data for internal use, the privacy notice, place IDs kept indefinitely, and production use of the Places Aggregate API. Low-rated flags may be kept indefinitely; they now follow the licence's retention period (`20261212001000`, `DATA_IMPORTS.md` §8).
+2. A Google Cloud project with billing alerts, and an API key restricted to the Places API (New) and the Places Aggregate API, entered by the owner in Integration Settings.
+3. Approved hosts `places.googleapis.com` and `areainsights.googleapis.com`; `http` provider configurations with reviewed licence fields and `types.<industry>` parameters; a probe.
+4. The organisation set to `live`, `LIVE_SIDE_EFFECTS_ENABLED=true`, and `provider_calls` resumed.
+5. Separate approvals for the first real import and for the first live Google call.
+
+### Known limitations and decisions
+- **ABN matching** is strict: the same postcode and a matching name, with exactly one candidate. ABNs registered at a head-office postcode will not match a branch.
+- **The market map** has one area (Perth). Counts are of rated listings only; unrated listings are not counted.
+- **Without live mode,** the market map and live listings show synthetic data, labelled as such.
+- **Low-rated flags** are kept for the `find_rated_places` licence's retention period, at most 3,650 days, as no licence may set a longer one. Market counts stay at 30 days at most. Flags stored before `20261212001000` keep their old `retain_until` until a sweep lists the place again.
+- **The rating drawer** has no live-listing tab. Imported businesses have no stored rating, so the drawer does not open for them. The live listing is on the business page.
+
+## Navigation and connection fixes (2026-12-13)
+
+Found in the owner's dev server log, which showed slow pages and errors.
+
+- **Pages beside drawer routes reloaded in full.** These are `/negotiations/decisions`, `/businesses/duplicates`, `/cases/evidence`, `/discovery/new`, `/email/campaigns/new`, `/opportunities/scoring` and `/admin/integrations/new`.
+  - The proxy drops the `next-url` header for them so they open as pages, not drawers. Next 16.5 checks a hash of that header against the `_rsc` search parameter, so every client navigation or refresh got a 307.
+  - The router then failed ("Failed to fetch RSC payload … `chunk.reason.enqueueModel` is not a function") after about 20 attempts in 3.5 s, and reloaded the whole page.
+  - Fixed by setting `experimental.validateRSCRequestHeaders: false`. The check protects CDNs that cache by URL alone, and every response here is `private, no-store`. On a production build, an RSC request with a mismatched `_rsc` now gets 200, not 307.
+- **New connection to Supabase on most page loads.** Node's `fetch` closes idle connections after 4 s, while Supabase keeps them open for at least 45 s.
+  - From the owner's machine, a new connection cost about 1.4 s, sometimes 3 s, before the first query; a warm one took about 0.5 s.
+  - `src/lib/supabase/server-fetch.ts` (`undici` agent, 30 s keep-alive) is now used by the user, service and proxy clients. Measured after 6 s idle: about 0.5 s instead of about 1.4 s.
+- **"fetch failed" crashed pages** when a connection dropped (`/place-sweeps`, `/leads`). Reads (GET and HEAD) are now retried once on a fresh connection; writes and RPCs are never retried.
+- **Next.js DevTools button hidden** in development (`devIndicators: false`), as the owner asked; errors still show a badge when they happen. `undici` is loaded from `node_modules` at run time, not bundled (`serverExternalPackages`).
+- **Region pinned to Sydney.** `vercel.json` sets the Vercel function region to `syd1`, next to the database, instead of relying on a dashboard setting.
+- **Checked:**
+  - `pnpm build`: no errors or warnings.
+  - The ten POC page queries, an auth call and an RPC work through the new fetch against the hosted project.
+  - The owner's dev server restarted cleanly with the change.
+- **Not fixable in code:**
+  - In `next dev`, a page compiles on its first visit (1–2 s).
+  - Every database round trip from outside Australia costs about 0.5 s.
+  - Production (`syd1`, next to the database) avoids both. `pnpm build && pnpm start` shows production speed locally.
+
+## Navigation and visual components (2026-12-13, branch `feat/navigation-and-visual-components`)
+
+The owner asked for a less crowded sidebar with only the essential menus, and for components other than tables where they show the logic better.
+
+- **Sidebar.** Eleven sections instead of ten groups of 58 links: Home and Inbox; Grow (Prospects, Opportunities, Outreach); Revenue (Pipeline, Cases, Finance); Insight (Analytics); Automation and Settings at the foot.
+  - Only the open section lists its pages, and only its essential ones (two to four). Other sections can be peeked open with their chevron, remembered in the browser.
+  - Search moved from the top bar to the top of the sidebar. The collapsed rail opens a menu of each section's pages, with the rest under *More*.
+  - Shorter page names (Businesses, Market map, Review cases, Bank transfers). The page headings are unchanged.
+  - The case views (reporting queue, monitoring, appeals) and the inbox's taken-over view are no longer sidebar items; they are already tabs on their pages.
+- **Section bar.** Under the top bar, every page of the open section is a tab, with the less used ones under *More*. Nothing is reachable only by URL: every page is in the section bar and the command palette.
+- **Visual components** (`src/components/visual/`), each with its numbers written out or described to screen readers:
+  - **Pipeline:** the stages from qualified lead to active client as one connected strip, with the ratio between neighbouring counts (labelled as a comparison of counts, not a conversion rate). Open negotiations as a board by stage (in conversation, quote sent, counter offer, escalated, expired), with quote totals per column. Agreements and closed negotiations as 100% bars with a table view.
+  - **Review cases:** a Table / Board switch (`?layout=board`) that keeps the case view, and a bar of where the cases in the view are by stage.
+  - **Case page:** a lifecycle stepper (Agreement, Preparation, Approval, Google decision, Outcome). It shows attention for appeals and still-visible reviews, and the step where a closed case stopped, with the reason in words.
+  - **Market map:** the rating mix per industry as 100% bars (under 3.0 to 4.5+), industries with the most under 4.0 first, above the exact-count table. New diverging `--rate-1..4` tokens, validated for colour-vision deficiency in light and dark; the light middle steps are below 3:1 contrast, so the legend carries values and the table has the exact counts.
+  - **Integration Settings:** providers as cards (the table is a switch away). Each card has a "ready to use" checklist (approved, credential, approved destination) and its limits.
+  - **Dashboard:** review cases by lifecycle stage as one bar, instead of a donut of about twenty statuses.
+- **Checked:** typecheck, lint, `pnpm test` (45 files, 558 tests, including new navigation, case-lifecycle and component tests) and `pnpm build` all pass. The owner's dev server reports no compile or runtime errors. The new pages need a signed-in session to render, so they still need a look in the browser.
+
+## App shell polish (2026-12-14, branch `feat/app-shell-polish`)
+
+- The app shell sits 8px in from every edge of the window, in a rounded, bordered frame on a slightly darker background (`background-alternative`).
+- The record drawer and the mobile menu are inset the same 8px and rounded, so every panel keeps the same margin.
+- The sidebar's *Collapse* button at the foot is replaced by a round button on the sidebar's right edge, just above the first sections: an 18px circle with a green (brand) border and a double arrow, which fills green on hover and shows a tooltip ("Collapse sidebar" / "Expand sidebar"). The arrow points the way the sidebar will move and turns over with a spring when it changes width. On hover the button pops up slightly and the two chevrons stretch that way, the leading one first, then settle with a bounce; on click it squeezes in. The spring is a theme easing, `ease-spring` (CSS `linear()`, about 18% overshoot), for transforms only. Motion is off for people who ask for reduced motion.
+- Checked: typecheck and lint pass; the owner's dev server reports no compile or runtime errors.
+
+## Grey brand colour (2026-12-14, branch `style/grey-brand`)
+
+- The brand colour is now grey (charcoal) instead of green, in light and dark themes, as the owner asked: brand, links, primary buttons, focus rings, the active navigation marks, the sidebar handle, the product mark and the first chart colour. Light theme buttons are charcoal with white text; dark theme buttons are light grey with dark text.
+- Green is kept for meaning only, as a new `success` token: the success badge (and every `ok` status), good deltas on stat cards, healthy meters and circuit breakers, running kill switches, system health and readiness passes, granted permissions, passed AI decisions, matched signals, a verified banking session, an active website, and done checklist items.
+- The public website (`../reputationiq-website`) uses the same grey direction.
+- Checked: typecheck and lint pass.
+
+## Brand identity (2026-12-15, branch `style/brand-identity`)
+
+- The owner supplied the ReputationIQ logo (a magnifier with an emerald star and tick, and the "ReputationIQ" wordmark with "IQ" in emerald) and a palette. This replaces the grey brand colour above.
+- **Logo:** `BrandMark` draws the new logo inline from `src/components/app-shell/brand-paths.ts` (the icon traced from the owner's artwork, the wordmark in Plus Jakarta Sans Bold as outlines). Its navy parts follow the `logo-ink` token, so it is navy on light pages, white in the navy sidebar and light in the dark theme. The default Next.js `favicon.ico` is replaced by `src/app/icon.svg` (it switches to a light ring when the browser is dark) and `src/app/apple-icon.png` (the reversed mark on navy). The proxy already lets `.svg` and `.png` through, so both load before sign-in. The full logo set is in the website's `public/brand`.
+- **Palette:** Deep Navy `#0F294A` is the brand: primary buttons, page and card headings (new `heading` token), focus rings and the sidebar. Links use a lighter navy step (`#1F5393`, 7.7:1 on white) so they stand out from navy headings. Emerald `#10B981` is the logo accent and the `success` colour (`#047857` for text on light surfaces, so it passes AA). Neutrals are the palette's cool slates: page `#F8FAFC`, cards white, soft surfaces `#F1F5F9`, lines `#E2E8F0`, body text `#1E293B`, captions `#64748B`. The dark theme keeps the same roles on a navy-tinted near black, with pale navy buttons.
+- **Navy navigation:** the sidebar, the mobile menu and the sign-in page's side panel are navy in both themes, using a `dark surface-navy` scope: text and controls come from the dark theme tokens, the scope sets the navy surfaces, a white logo and an emerald mark for the current page.
+- The data-visualisation palette (`--viz-*`) and rating colours are unchanged, because they are validated for colour-vision deficiency. Email footers use the palette's line and caption greys.
+- Checked: typecheck and lint pass; the sidebar, page header, badges and sign-in page were checked in light and dark themes on the owner's dev server. Tests were not run.
+
+## Git checks and GitHub squash commits (2026-12-15, branch `fix/git-squash-commits`)
+
+- **Pre-push:** checks only the commits the remote does not already have. Before, a work branch rebased onto `develop` was rejected for `develop`'s own squash commits (GitHub records the author under the account's profile name, not the local git name).
+- **Squash commits:** the checks recognise a squash commit GitHub made (committer `noreply@github.com`). The ` (#123)` GitHub appends to the title no longer counts towards the 72-character header limit, and the body, which is the pull request description in Markdown, is not held to the 100-character wrap. These two rules made the *Repository policy* check fail on pushes to `develop` (#24, #26) and would have failed every promotion into `staging`. Local commits keep the full rules (`GIT_WORKFLOW.md` §2, §4 to §6).
+- Checked: the CI policy check passes again on the `develop` pushes of #24 and #26 and on the current `staging..develop` range; local commits are still held to both limits. No new tests were written.
+
+## Logo on invoices and emails (2026-12-15, branch `feat/brand-documents`)
+
+- The logo artwork moved from `src/components/app-shell/brand-paths.ts` to `src/lib/brand/logo.ts`, so the PDF and email code can use it outside the UI.
+- **Invoice PDF:** the logo sits at the top left, with the document heading (now navy) and number on the right. It is drawn as vector paths (`src/lib/brand/pdf.ts` converts the SVG paths to PDF operators), so the PDF needs no image files (`FINANCIAL_LOGIC.md` §4.5).
+- **Email:** HTML parts get the logo at the top, a static PNG at `public/brand/email-logo.png` on a white tile for dark mode. Non-commercial messages from text-only templates (payment requests, reminders) now get an HTML copy of their text so the logo shows; commercial messages from text-only templates and staff replies are unchanged. The image URL comes from `APP_BASE_URL` and carries no recipient token (`EMAIL_ENGINE.md` §2.3).
+- Checked: typecheck and lint pass; a sample invoice PDF, a text-only invoice email and an HTML commercial email were rendered and inspected. Tests were not run.
+
 ## Next
 
-Phases 1–9 are complete in simulation. What remains is outside the code: apply migrations `20261211001400` to `20261211001900` to the hosted project, enable MFA (TOTP) in Supabase Auth, run the staging rehearsal, and take the go-live decisions in `docs/PRODUCTION_READINESS.md` §7.
+Phases 1–9 and the Perth data POC are complete in simulation. For the POC (including place sweeps): the DB tests pass, the migrations are applied to the hosted project, and the owner's browser review and legal review are done (all 2026-12-12). Migration `20261212001000` (low-rated flag retention) is applied to the hosted project too. What remains are owner gates 2 to 5 above: the Google Cloud project and API key, the approved hosts and `http` provider configurations, live mode, and the approvals for the first real import and the first live Google call. Otherwise, what remains is outside the code: enable MFA (TOTP) in Supabase Auth, run the staging rehearsal, and take the go-live decisions in `docs/PRODUCTION_READINESS.md` §7.

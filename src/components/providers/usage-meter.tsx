@@ -1,7 +1,7 @@
 /** A used-of-limit meter. The numbers are always shown as text; the bar only reinforces them. */
 export function UsageMeter({ label, used, limit, format }: { label: string; used: number; limit: number; format: (n: number) => string }) {
   const share = limit > 0 ? Math.min(used / limit, 1) : 0;
-  const level = share >= 0.9 ? "bg-destructive" : share >= 0.75 ? "bg-warning" : "bg-brand";
+  const level = share >= 0.9 ? "bg-destructive" : share >= 0.75 ? "bg-warning" : "bg-success";
   return (
     <div className="space-y-1">
       <div className="flex items-baseline justify-between gap-2 text-xs">

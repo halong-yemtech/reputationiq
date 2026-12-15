@@ -1,0 +1,17 @@
+{
+  "version": 0.6,
+  "generator": "Synthetic sample for ReputationIQ tests: invented businesses, not real OpenStreetMap data",
+  "elements": [
+    { "type": "node", "id": 9100000001, "lat": -31.9535, "lon": 115.8570, "tags": { "amenity": "cafe", "name": "Swan Quay Test Cafe", "addr:housenumber": "12", "addr:street": "Example Street", "addr:suburb": "Perth", "addr:postcode": "6000", "addr:state": "WA", "phone": "+61 8 5550 0101", "website": "https://swanquay.example" } },
+    { "type": "node", "id": 9100000002, "lat": -31.9440, "lon": 115.8655, "tags": { "amenity": "restaurant", "name": "Northbridge Sample Noodle House", "addr:housenumber": "88", "addr:street": "Sample Lane", "addr:suburb": "Northbridge", "addr:postcode": "6003", "email": "owner@noodle.example" } },
+    { "type": "node", "id": 9100000003, "lat": -31.9810, "lon": 115.8190, "tags": { "amenity": "dentist", "name": "Kings Park Test Dental", "addr:housenumber": "4", "addr:street": "Fictional Road", "addr:suburb": "Subiaco", "addr:postcode": "6008", "addr:state": "WA" } },
+    { "type": "node", "id": 9100000004, "lat": -32.0560, "lon": 115.7470, "tags": { "shop": "hairdresser", "name": "Fremantle Mock Hair Studio", "addr:housenumber": "21", "addr:street": "Demo Terrace", "addr:suburb": "Fremantle", "addr:postcode": "6160" } },
+    { "type": "way", "id": 9200000001, "center": { "lat": -31.9020, "lon": 115.8050 }, "tags": { "shop": "car_repair", "name": "Osborne Park Sample Auto", "addr:housenumber": "7", "addr:street": "Placeholder Avenue", "addr:suburb": "Osborne Park", "addr:postcode": "6017", "addr:state": "WA", "contact:phone": "08 5550 0202" } },
+    { "type": "way", "id": 9200000002, "center": { "lat": -31.8900, "lon": 115.9500 }, "tags": { "craft": "plumber", "name": "Bassendean Test Plumbing", "addr:suburb": "Bassendean", "addr:postcode": "6054" } },
+    { "type": "node", "id": 9100000005, "lat": -31.9600, "lon": 115.8700, "tags": { "amenity": "veterinary", "name": "East Perth Example Vet", "addr:housenumber": "150", "addr:street": "Example Street", "addr:suburb": "East Perth", "addr:postcode": "6004" } },
+    { "type": "node", "id": 9100000006, "lat": -31.9500, "lon": 115.8600, "tags": { "office": "accountant", "name": "CBD Synthetic Accounting", "addr:housenumber": "1", "addr:street": "Test Plaza", "addr:suburb": "Perth", "addr:postcode": "6000" } },
+    { "type": "node", "id": 9100000007, "lat": -31.9520, "lon": 115.8580, "tags": { "amenity": "cafe" } },
+    { "type": "node", "id": 9100000008, "lat": -31.9525, "lon": 115.8590, "tags": { "amenity": "bench" } },
+    { "type": "node", "id": 9100000009, "lat": -32.5300, "lon": 115.7230, "tags": { "amenity": "cafe", "name": "Mandurah Out Of Area Test Cafe", "addr:suburb": "Mandurah", "addr:postcode": "6210" } }
+  ]
+}

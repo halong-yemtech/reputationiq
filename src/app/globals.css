@@ -7,22 +7,36 @@
 @custom-variant page-fit (@media (width >= 64rem) and (height >= 40rem));
 
 /*
- * Theme: dark-first, cool slate neutrals with a green brand accent, soft
- * elevation and compact controls. Colours are HSL so
- * every token supports Tailwind's opacity modifier (bg-brand/10).
+ * Theme: the ReputationIQ brand palette. Deep Navy (#0F294A) is the brand:
+ * primary buttons, page headings, links (a lighter navy step), focus rings and
+ * the navigation sidebar. Emerald (#10B981) is the brand's accent: the logo,
+ * and the `success` token, which marks healthy, passed, granted, done and
+ * verified states; in the navy sidebar it also marks the current page. Cool
+ * slate neutrals for text, surfaces and lines. Colours are HSL or hex so every
+ * token supports Tailwind's opacity modifier (bg-brand/10).
  *
  * Text tokens and contrast on their usual backgrounds (WCAG AA, 4.5:1 for text):
  *   foreground, foreground-light, foreground-lighter : body, secondary, tertiary text
  *   foreground-muted                                  : disabled/decorative only
- *   brand-link, warning, info, destructive            : coloured text and badges
+ *   brand-link, success, warning, info, destructive   : coloured text and badges
  */
 @theme inline {
+  /* `ease-spring`: a damped spring (overshoots about 18%, settles with one
+     small dip). Use on transforms only; colours should not overshoot. */
+  --ease-spring: linear(
+    0, 0.262 5%, 0.542 10%, 0.791 15%, 0.98 20%, 1.102 25%, 1.164 30%, 1.177 35%,
+    1.158 40%, 1.121 45%, 1.079 50%, 1.04 55%, 1.01 60%, 0.989 65%, 0.977 70%,
+    0.974 75%, 0.975 80%, 0.98 85%, 0.986 90%, 0.993 95%, 1
+  );
   --color-background: var(--background);
   --color-background-alternative: var(--background-alternative);
   --color-foreground: var(--foreground);
   --color-foreground-light: var(--foreground-light);
   --color-foreground-lighter: var(--foreground-lighter);
   --color-foreground-muted: var(--foreground-muted);
+  --color-heading: var(--heading);
+  --color-logo-ink: var(--logo-ink);
+  --color-logo-accent: var(--logo-accent);
   --color-surface-75: var(--surface-75);
   --color-surface-100: var(--surface-100);
   --color-surface-200: var(--surface-200);
@@ -48,6 +62,7 @@
   --color-brand-button-hover: var(--brand-button-hover);
   --color-brand-button-border: var(--brand-button-border);
   --color-brand-button-foreground: var(--brand-button-foreground);
+  --color-success: var(--success);
   --color-border: var(--border);
   --color-border-muted: var(--border-muted);
   --color-border-strong: var(--border-strong);
@@ -71,6 +86,10 @@
   --color-viz-6: var(--viz-6);
   --color-viz-7: var(--viz-7);
   --color-viz-8: var(--viz-8);
+  --color-rate-1: var(--rate-1);
+  --color-rate-2: var(--rate-2);
+  --color-rate-3: var(--rate-3);
+  --color-rate-4: var(--rate-4);
   --shadow-card: var(--shadow-card);
   --shadow-raised: var(--shadow-raised);
   --font-sans: var(--font-sans);
@@ -89,55 +108,64 @@
   color-scheme: light;
   --radius: 0.5rem;
 
-  /* Canvas and text: cool neutrals (slate-tinted) for a calmer, more authoritative surface. */
-  --background: hsl(220 20% 97.6%);
-  --background-alternative: hsl(220 16% 95.5%);
-  --foreground: hsl(222 24% 11%);
-  --foreground-light: hsl(220 11% 31%);
-  --foreground-lighter: hsl(220 8% 42%);
-  --foreground-muted: hsl(220 8% 68%);
+  /* Canvas and text: Crisp Off-White page, Slate Charcoal body text, Cool Slate captions. */
+  --background: #f8fafc;
+  --background-alternative: #eef2f6;
+  --foreground: #1e293b;
+  --foreground-light: #475569;
+  --foreground-lighter: #64748b;
+  --foreground-muted: #94a3b8;
+  /* Headings and the logo's navy parts. */
+  --heading: #0f294a;
+  --logo-ink: #0f294a;
+  --logo-accent: #10b981;
 
-  --surface-75: hsl(0 0% 100%);
-  --surface-100: hsl(220 18% 96.6%);
-  --surface-200: hsl(220 15% 94.2%);
-  --surface-300: hsl(220 13% 91.2%);
-  --card: hsl(0 0% 100%);
+  /* Surfaces: white cards on Soft Mist Gray. */
+  --surface-75: #ffffff;
+  --surface-100: #f1f5f9;
+  --surface-200: #e9eef4;
+  --surface-300: #e2e8f0;
+  --card: #ffffff;
   --card-foreground: var(--foreground);
-  --popover: hsl(0 0% 100%);
+  --popover: #ffffff;
   --popover-foreground: var(--foreground);
-  --sidebar: hsl(0 0% 100%);
-  --sidebar-accent: hsl(220 16% 95%);
+  --sidebar: #0f294a;
+  --sidebar-accent: hsl(213 50% 22%);
 
-  --primary: hsl(152.9 60% 52.9%);
-  --primary-foreground: hsl(0 0% 9%);
-  --secondary: hsl(220 15% 94.2%);
+  --primary: #0f294a;
+  --primary-foreground: #ffffff;
+  --secondary: #f1f5f9;
   --secondary-foreground: var(--foreground);
-  --muted: hsl(220 15% 94.2%);
+  --muted: #f1f5f9;
   --muted-foreground: var(--foreground-lighter);
-  --accent: hsl(220 13% 92%);
+  --accent: #e9eef4;
   --accent-foreground: var(--foreground);
 
-  --brand: hsl(152.9 60% 52.9%);
-  --brand-link: hsl(156.5 86.5% 26.1%);
-  --brand-button: hsl(151.3 66.9% 66.9%);
-  --brand-button-hover: hsl(152.9 60% 58%);
-  --brand-button-border: hsl(155.3 78.4% 40%);
-  --brand-button-foreground: hsl(0 0% 9%);
+  /* Deep Navy brand; links one step lighter so they stand out from navy headings (7.7:1 on white). */
+  --brand: #0f294a;
+  --brand-link: #1f5393;
+  --brand-button: #0f294a;
+  --brand-button-hover: #1a3b66;
+  --brand-button-border: #0a1e37;
+  --brand-button-foreground: #ffffff;
+  /* Emerald, darkened for text on light backgrounds (5.5:1 on white). */
+  --success: #047857;
   --destructive: hsl(9.9 82% 43.5%);
   --warning: hsl(30.3 80.3% 36%);
   --info: hsl(206 100% 35%);
   /* Star ratings: the yellow everyone reads as "rating". Always shown with the number. */
   --rating: #f2a900;
-  --rating-empty: hsl(220 12% 84%);
+  --rating-empty: #cbd5e1;
 
-  --border: hsl(220 14% 89%);
-  --border-muted: hsl(220 15% 93%);
-  --border-strong: hsl(220 11% 82%);
-  --input: hsl(220 11% 84%);
-  --control: hsl(0 0% 100%);
-  --ring: hsl(155.3 78.4% 40%);
+  /* Hairline Frost lines. */
+  --border: #e2e8f0;
+  --border-muted: #edf1f6;
+  --border-strong: #cbd5e1;
+  --input: #cbd5e1;
+  --control: #ffffff;
+  --ring: #1f5393;
 
-  --chart-1: hsl(152.9 60% 52.9%);
+  --chart-1: #1f5393;
   --chart-2: hsl(206 90% 50%);
   --chart-3: hsl(247.8 80% 65%);
   --chart-4: hsl(33 90% 52%);
@@ -154,60 +182,75 @@
   --viz-7: #6a4ce2;
   --viz-8: #ec4647;
 
-  --shadow-card: 0 1px 2px hsl(220 30% 20% / 0.04), 0 1px 1px hsl(220 30% 20% / 0.03);
-  --shadow-raised: 0 4px 16px -4px hsl(220 30% 20% / 0.12), 0 1px 3px hsl(220 30% 20% / 0.06);
+  /* Rating bands, diverging from under 3.0 (warm) to 4.5+ (cool); no neutral
+     midpoint because the bands are ordered, not centred. Validated for
+     colour-vision deficiency on this surface; the light middle steps are below
+     3:1 contrast, so every use carries a legend with values and a table view. */
+  --rate-1: #d6393a;
+  --rate-2: #f19c8f;
+  --rate-3: #84b9f3;
+  --rate-4: #1b64be;
+
+  --shadow-card: 0 1px 2px hsl(213 66% 17% / 0.05), 0 1px 1px hsl(213 66% 17% / 0.03);
+  --shadow-raised: 0 4px 16px -4px hsl(213 66% 17% / 0.14), 0 1px 3px hsl(213 66% 17% / 0.07);
 }
 
 .dark {
   color-scheme: dark;
 
-  --background: hsl(222 16% 6.3%);
-  --background-alternative: hsl(222 16% 5%);
-  --foreground: hsl(220 14% 94%);
-  --foreground-light: hsl(220 10% 72%);
-  --foreground-lighter: hsl(220 7% 56%);
-  --foreground-muted: hsl(220 6% 33%);
+  /* Navy-tinted near black. */
+  --background: hsl(216 30% 7%);
+  --background-alternative: hsl(216 32% 5.4%);
+  --foreground: #f1f5f9;
+  --foreground-light: #cbd5e1;
+  --foreground-lighter: #94a3b8;
+  --foreground-muted: #4b5a70;
+  --heading: #f1f5f9;
+  --logo-ink: #f1f5f9;
+  --logo-accent: #10b981;
 
-  --surface-75: hsl(222 14% 8.8%);
-  --surface-100: hsl(222 13% 11.2%);
-  --surface-200: hsl(222 12% 13.6%);
-  --surface-300: hsl(222 11% 16.2%);
-  --card: hsl(222 14% 8.8%);
+  --surface-75: hsl(216 26% 9.6%);
+  --surface-100: hsl(216 24% 12%);
+  --surface-200: hsl(216 22% 14.5%);
+  --surface-300: hsl(216 20% 17%);
+  --card: hsl(216 26% 9.6%);
   --card-foreground: var(--foreground);
-  --popover: hsl(222 13% 10.5%);
+  --popover: hsl(216 25% 11%);
   --popover-foreground: var(--foreground);
-  --sidebar: hsl(222 16% 7.4%);
-  --sidebar-accent: hsl(222 12% 12.5%);
+  --sidebar: hsl(213 60% 11%);
+  --sidebar-accent: hsl(213 45% 17%);
 
-  --primary: hsl(153.1 60.2% 52.7%);
-  --primary-foreground: hsl(0 0% 7.1%);
-  --secondary: hsl(222 12% 13.6%);
+  --primary: hsl(213 45% 88%);
+  --primary-foreground: #0f294a;
+  --secondary: hsl(216 22% 14.5%);
   --secondary-foreground: var(--foreground);
-  --muted: hsl(222 13% 11.2%);
+  --muted: hsl(216 24% 12%);
   --muted-foreground: var(--foreground-lighter);
-  --accent: hsl(222 11% 15.5%);
+  --accent: hsl(216 20% 16.5%);
   --accent-foreground: var(--foreground);
 
-  --brand: hsl(153.1 60.2% 52.7%);
-  --brand-link: hsl(154.9 59.5% 70%);
-  --brand-button: hsl(154.9 100% 19.2%);
-  --brand-button-hover: hsl(154.9 80% 24%);
-  --brand-button-border: hsl(153.1 60.2% 52.7% / 0.3);
-  --brand-button-foreground: hsl(0 0% 98%);
+  /* Navy lightened to read on dark surfaces; buttons are pale navy with navy text. */
+  --brand: hsl(213 60% 72%);
+  --brand-link: hsl(213 75% 76%);
+  --brand-button: hsl(213 45% 88%);
+  --brand-button-hover: hsl(213 50% 95%);
+  --brand-button-border: hsl(213 45% 88% / 0.4);
+  --brand-button-foreground: #0f294a;
+  --success: #10b981;
   --destructive: hsl(9.7 85.2% 62.9%);
   --warning: hsl(38.9 100% 50%);
   --info: hsl(206 100% 65%);
   --rating: #fbbf24;
-  --rating-empty: hsl(222 9% 26%);
+  --rating-empty: hsl(216 16% 26%);
 
-  --border: hsl(222 11% 15.5%);
-  --border-muted: hsl(222 12% 12.5%);
-  --border-strong: hsl(222 10% 20.5%);
-  --input: hsl(222 10% 20.5%);
-  --control: hsl(222 14% 9.6%);
-  --ring: hsl(153.1 60.2% 52.7%);
+  --border: hsl(216 20% 15.5%);
+  --border-muted: hsl(216 22% 12.5%);
+  --border-strong: hsl(216 18% 21%);
+  --input: hsl(216 18% 21%);
+  --control: hsl(216 26% 10%);
+  --ring: hsl(213 60% 65%);
 
-  --chart-1: hsl(153.1 60.2% 52.7%);
+  --chart-1: hsl(213 60% 72%);
   --chart-2: hsl(206 100% 65%);
   --chart-3: hsl(247.8 100% 70%);
   --chart-4: hsl(38.9 100% 50%);
@@ -220,9 +263,49 @@
   --viz-6: #0aac23;
   --viz-7: #9887ef;
   --viz-8: #eb6263;
+  /* Dark steps chosen separately (validated on the dark card surface). */
+  --rate-1: #ee6a5f;
+  --rate-2: #9f3d36;
+  --rate-3: #1d5fb4;
+  --rate-4: #5aa2ee;
 
   --shadow-card: 0 1px 2px hsl(0 0% 0% / 0.3);
   --shadow-raised: 0 8px 24px -6px hsl(0 0% 0% / 0.55), 0 1px 3px hsl(0 0% 0% / 0.35);
+}
+
+/*
+ * The navy navigation surface: the sidebar, the mobile menu and the sign-in
+ * panel. Use it with the `dark` class on the same element (`dark surface-navy`):
+ * text and control tokens come from the dark theme, these set the navy
+ * surfaces, white logo and the emerald current-page mark.
+ */
+.surface-navy {
+  --background: #0f294a;
+  --background-alternative: hsl(213 66% 14%);
+  --sidebar: #0f294a;
+  --sidebar-accent: hsl(213 48% 21%);
+  --surface-100: hsl(213 50% 19%);
+  --card: hsl(213 55% 18%);
+  --control: hsl(213 58% 18%);
+  --border: hsl(213 44% 23%);
+  --border-muted: hsl(213 50% 20%);
+  --border-strong: hsl(213 40% 30%);
+  --input: hsl(213 40% 30%);
+  --foreground-muted: #8fa3bf;
+  --brand: #10b981;
+  --logo-ink: #ffffff;
+}
+.dark .surface-navy {
+  --background: hsl(213 60% 11%);
+  --sidebar: hsl(213 60% 11%);
+  --sidebar-accent: hsl(213 45% 17%);
+  --surface-100: hsl(213 45% 15%);
+  --card: hsl(213 50% 14%);
+  --control: hsl(213 55% 13%);
+  --border: hsl(213 40% 18%);
+  --border-muted: hsl(213 45% 15%);
+  --border-strong: hsl(213 36% 24%);
+  --input: hsl(213 36% 24%);
 }
 
 @layer base {
@@ -310,9 +393,9 @@ tr[data-selected="true"] > td:last-child {
     inset 0 -2px 0 var(--ring);
 }
 
-/* Overview cards (All Businesses): a soft brand glow at the top left and a cooler one at the right. */
+/* Page headers and overview cards: a faint navy glow at the top left and an emerald one at the right. */
 @utility bg-hero-glow {
   background-image:
-    radial-gradient(52rem 15rem at 0% 0%, color-mix(in srgb, var(--brand) 14%, transparent), transparent 70%),
-    radial-gradient(40rem 13rem at 100% 0%, color-mix(in srgb, var(--viz-1) 10%, transparent), transparent 70%);
+    radial-gradient(52rem 15rem at 0% 0%, color-mix(in srgb, var(--brand) 8%, transparent), transparent 70%),
+    radial-gradient(40rem 13rem at 100% 0%, color-mix(in srgb, var(--logo-accent) 9%, transparent), transparent 70%);
 }

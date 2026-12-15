@@ -12,7 +12,10 @@ import { emailSimulateEventsHandler } from "./handlers/email-simulate-events";
 import { discoveryFetchPageHandler } from "./handlers/discovery-fetch-page";
 import { negotiationRespondHandler } from "./handlers/negotiation-respond";
 import { invoiceCreateForOutcomesHandler } from "./handlers/invoice-create-for-outcomes";
+import { marketCountCellHandler } from "./handlers/market-count-cell";
+import { placeSweepCellHandler } from "./handlers/place-sweep-cell";
 import { paymentsReconcileHandler } from "./handlers/payments-reconcile";
+import { placeLinkBusinessHandler } from "./handlers/place-link-business";
 import { opportunityRescoreSweepHandler } from "./handlers/opportunity-rescore-sweep";
 import { opportunityScoreHandler } from "./handlers/opportunity-score";
 import { reviewAssessHandler } from "./handlers/review-assess";
@@ -48,6 +51,9 @@ export const JOB_HANDLERS: readonly JobHandler<unknown>[] = [
   billingSendReminderHandler as JobHandler<unknown>,
   experimentsCheckGuardrailsHandler as JobHandler<unknown>,
   forecastRunHandler as JobHandler<unknown>,
+  placeLinkBusinessHandler as JobHandler<unknown>,
+  marketCountCellHandler as JobHandler<unknown>,
+  placeSweepCellHandler as JobHandler<unknown>,
 ];
 
 export const handlerRegistry: ReadonlyMap<string, JobHandler<unknown>> = new Map(

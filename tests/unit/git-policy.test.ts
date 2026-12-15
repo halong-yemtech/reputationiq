@@ -4,6 +4,7 @@ import {
   checkCommitMessage,
   checkIdentity,
   checkPullRequest,
+  checkPullRequestTarget,
   checkTagName,
   cleanMessage,
   forbiddenPath,
@@ -18,8 +19,8 @@ const fake = (prefix: string, length: number, char = "a") => prefix + char.repea
 const assistant = ["Cla", "ude"].join("");
 
 describe("branch names", () => {
-  it("accepts <type>/<kebab-description> and the protected branch", () => {
-    for (const ok of ["feat/review-retrieval", "fix/p2-cron-schedules", "docs/git-workflow", "chore/deps-2026-12", "main"]) {
+  it("accepts <type>/<kebab-description> and the long-lived branches", () => {
+    for (const ok of ["feat/review-retrieval", "fix/p2-cron-schedules", "docs/git-workflow", "chore/deps-2026-12", "main", "staging", "develop"]) {
       expect(checkBranchName(ok), ok).toEqual([]);
     }
   });
@@ -29,6 +30,34 @@ describe("branch names", () => {
       expect(checkBranchName(bad).length, bad).toBeGreaterThan(0);
     }
     expect(rules(checkBranchName(`feat/${assistant.toLowerCase()}-changes`))).toContain("no-ai-attribution");
+  });
+
+  it("promotes develop → staging → main, with fix/ hotfixes", () => {
+    for (const [head, base] of [
+      ["feat/review-retrieval", "develop"],
+      ["main", "develop"],
+      ["develop", "staging"],
+      ["staging", "main"],
+      ["fix/p2-cron-schedules", "staging"],
+      ["fix/p2-cron-schedules", "main"],
+      ["feat/a", "feat/b"],
+    ]) {
+      expect(checkPullRequestTarget(head!, base!), `${head} → ${base}`).toEqual([]);
+    }
+    for (const [head, base] of [
+      ["feat/review-retrieval", "main"],
+      ["feat/review-retrieval", "staging"],
+      ["develop", "main"],
+      ["chore/deps-2026-12", "staging"],
+    ]) {
+      expect(rules(checkPullRequestTarget(head!, base!)), `${head} → ${base}`).toEqual(["pull-request-target"]);
+    }
+  });
+
+  it("says what to do instead of a pull request it rejects", () => {
+    expect(checkPullRequestTarget("develop", "main")[0]?.message).toContain("Promote develop into staging first, then staging into main.");
+    expect(checkPullRequestTarget("feat/review-retrieval", "main")[0]?.message).toContain("Open it into develop instead");
+    expect(checkPullRequestTarget("feat/review-retrieval", "staging")[0]?.message).toContain("Open it into develop instead");
   });
 
   it("accepts only release tags", () => {

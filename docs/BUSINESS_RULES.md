@@ -159,6 +159,62 @@ Details in `EMAIL_ENGINE.md` §11 and `COMPLIANCE.md` §2.
 - **Campaigns** need an administrator's approval before the first activation and after any material change. One active sequence per business. Any real reply, unsubscribe, hard bounce, complaint, decline, loss of eligibility or of the opportunity's qualification stops the sequence; automatic replies pause it.
 - **Inbox:** a person can take over a conversation, which holds automated mail until someone with `inbox.resume_automation` resumes it with a reason. Staff replies answer a message from the contact and take over automatically.
 
+## 2d. Implemented processes (Perth data POC)
+
+Details in `DATA_IMPORTS.md`, `PROVIDER_INTERFACE.md` §11, `AUTOMATION_RULES.md` §12 and `COMPLIANCE.md` §6. Place sweeps (§2.19) were added after the first POC slice.
+
+### 2.15 Open-data imports
+
+- **Who:** staff with `businesses.manage`, on the Data Sources page.
+- **How:** the file is read and converted in the browser, and only mapped rows are uploaded, in numbered batches of up to 250.
+  - A repeated batch number returns the first result and changes nothing, so a retried upload is safe.
+  - An import idle for 24 hours is failed by maintenance.
+- **OpenStreetMap** rows go through the same matching as discovery (§2.9), so an imported business that is already on record is matched, not duplicated.
+  - Unclear matches go to the duplicate review queue.
+  - Imported businesses have `source = 'import'` and a `dataset_osm` identifier (`osm:node/…`).
+- **ABN Bulk Extract** rows only enrich. An ABN is added when exactly one business has the same postcode and a matching name; otherwise the row is counted as unmatched or ambiguous and nothing changes.
+- A test import marks every business it creates as synthetic.
+
+### 2.16 Google place links
+
+- One link per business (`business_place_links`).
+  - Requested in bulk with filters: state, industry, postcode range, synthetic or real, and whether to retry businesses with no match or a failed lookup. Up to 500 businesses at a time.
+  - Or requested one at a time from the business page.
+- **Outcomes:**
+  - A clear address match links the business: its place ID becomes a `place_id` identifier.
+  - A partial match waits for a person (`uncertain`).
+  - Two mismatches, or no candidates, give `no_match`.
+  - A place ID already linked to another business is never linked twice; it waits for a person.
+- **Decisions:** confirming an uncertain link links it. Rejecting needs a note and removes the identifier. Re-checking starts again from the search.
+- **Real and synthetic apart:** test providers link only synthetic businesses, and real providers only real ones.
+
+### 2.17 Live listing
+
+- **Who:** staff with `reviews.read`, on a linked business's page, when they ask for it.
+- **What they see:** Google's rating, review count and up to five reviews, with the attribution. Nothing is stored.
+- **Policy hints** run the Phase 3 rules on those reviews in the browser, as a prompt for a closer look. They are not assessments and cannot make an opportunity eligible.
+
+### 2.18 Market map
+
+- **Who:** staff with `discovery.manage` start a run (provider, areas, industries, budget, and whether to recount fresh cells); staff with `discovery.read` see the results.
+- **What it counts:** each area × industry × rating band is one count. Fresh counts are reused instead of paid for again.
+- **One at a time:** a single active run per organisation. It can be cancelled with a reason, and counted cells are kept.
+- **What the table shows:** one provider's counts at a time. Real counts are preferred over test counts, which are labelled. "Under 4.0" is the sum of the under-3.0 and 3.0–3.9 bands.
+
+### 2.19 Place sweeps and the low-rated finder
+
+- **Who:** staff with `discovery.manage` start a sweep (search, provider, area, industries, threshold for the finder, budget); staff with `discovery.read` see the results; a live listing needs `reviews.read`.
+- **Two searches:** *every place* (place IDs only) and *low-rated places* (rated from 1.0 up to a threshold between 1.0 and 4.9). Places with no rating are never low-rated.
+- **What is kept:**
+  - Place IDs only, in `known_places`, for as long as needed (Google allows it).
+  - For the finder, a flag that the place matched the threshold on a date, only when the licence permits analysis and storage, and deleted at `retain_until` (the licence's retention period).
+- **Searches and types:** each industry has built-in searches and Google place types (`DATA_IMPORTS.md` §6), which a provider's request parameters can override. Builders, cleaners and landscapers have no Google type, so a live low-rated search or market map refuses them.
+  - Names, ratings and reviews are never stored; a person opens a place to see them live.
+- **Licence checks** (fail closed): the provider must be approved and allow storing place IDs; the finder needs `analysis`, `may_store` and a retention period, and a live provider needs its place types per industry before the sweep starts.
+- **In the CRM or not:** a place is *In CRM* when a business of the same kind (real or test) has it as its `place_id` identifier. A trigger keeps this in step as links are added and removed. Sweeps never create businesses or contacts.
+- **One at a time:** a single active sweep per organisation. It can be cancelled with a reason; what was found is kept.
+- **Real and synthetic apart:** test providers' places and flags are marked synthetic and labelled on the page, and a real business is never shown against a synthetic place.
+
 ## 3. Implemented state machines
 
 Enforced by the `private.enforce_state_machine` trigger (an invalid move raises `RQ001`). Mirrored in `src/lib/state-machines/definitions.ts`, and the tables below are generated from that file. `tests/db/parity.test.ts` proves the mirror equals the database.
@@ -323,6 +379,54 @@ Initial: `identified` · Terminal: none (outreach states arrive in Phase 4)
 | `disqualified` | `assessed` |
 | `identified` | `assessed`, `disqualified` |
 | `qualified` | `assessed`, `disqualified` |
+
+#### `business_import`
+
+Initial: `running` · Terminal: `completed`, `failed`, `cancelled`
+
+| From | Allowed next states |
+| --- | --- |
+| `cancelled` | — (terminal) |
+| `completed` | — (terminal) |
+| `failed` | — (terminal) |
+| `running` | `completed`, `failed`, `cancelled` |
+
+#### `place_link`
+
+Initial: `queued` · Terminal: none
+
+| From | Allowed next states |
+| --- | --- |
+| `failed` | `queued` |
+| `linked` | `rejected`, `queued` |
+| `no_match` | `queued` |
+| `queued` | `linked`, `uncertain`, `no_match`, `failed` |
+| `rejected` | `queued` |
+| `uncertain` | `linked`, `rejected`, `queued` |
+
+#### `market_map_run`
+
+Initial: `queued` · Terminal: `completed`, `failed`, `cancelled`
+
+| From | Allowed next states |
+| --- | --- |
+| `cancelled` | — (terminal) |
+| `completed` | — (terminal) |
+| `failed` | — (terminal) |
+| `queued` | `running`, `completed`, `failed`, `cancelled` |
+| `running` | `completed`, `failed`, `cancelled` |
+
+#### `place_sweep_run`
+
+Initial: `queued` · Terminal: `completed`, `failed`, `cancelled`
+
+| From | Allowed next states |
+| --- | --- |
+| `cancelled` | — (terminal) |
+| `completed` | — (terminal) |
+| `failed` | — (terminal) |
+| `queued` | `running`, `completed`, `failed`, `cancelled` |
+| `running` | `completed`, `failed`, `cancelled` |
 
 ## 4. Specified processes and draft state machines (later phases)
 

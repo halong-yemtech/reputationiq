@@ -27,7 +27,7 @@ export function MatchSignals({ score, signals }: { score: number; signals: Signa
       </div>
       {same.length > 0 ? (
         <div className="flex items-start gap-1 text-foreground-light">
-          <CheckIcon className="mt-px size-3.5 shrink-0 text-brand-link" aria-hidden />
+          <CheckIcon className="mt-px size-3.5 shrink-0 text-success" aria-hidden />
           <span>Same {same.join(", ")}</span>
         </div>
       ) : null}

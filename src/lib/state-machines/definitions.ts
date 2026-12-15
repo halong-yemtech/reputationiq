@@ -359,6 +359,45 @@ export const experimentMachine = define({
   transitions: [["draft", "running"], ["draft", "cancelled"], ["running", "completed"], ["running", "stopped"]],
 });
 
+export const businessImportMachine = define({
+  key: "business_import",
+  initial: ["running"],
+  terminal: ["completed", "failed", "cancelled"],
+  transitions: [["running", "completed"], ["running", "failed"], ["running", "cancelled"]],
+});
+
+export const placeLinkMachine = define({
+  key: "place_link",
+  initial: ["queued"],
+  terminal: [],
+  transitions: [
+    ["queued", "linked"], ["queued", "uncertain"], ["queued", "no_match"], ["queued", "failed"],
+    ["uncertain", "linked"], ["uncertain", "rejected"], ["uncertain", "queued"],
+    ["linked", "rejected"], ["linked", "queued"],
+    ["no_match", "queued"], ["failed", "queued"], ["rejected", "queued"],
+  ],
+});
+
+export const marketMapRunMachine = define({
+  key: "market_map_run",
+  initial: ["queued"],
+  terminal: ["completed", "failed", "cancelled"],
+  transitions: [
+    ["queued", "running"], ["queued", "completed"], ["queued", "failed"], ["queued", "cancelled"],
+    ["running", "completed"], ["running", "failed"], ["running", "cancelled"],
+  ],
+});
+
+export const placeSweepRunMachine = define({
+  key: "place_sweep_run",
+  initial: ["queued"],
+  terminal: ["completed", "failed", "cancelled"],
+  transitions: [
+    ["queued", "running"], ["queued", "completed"], ["queued", "failed"], ["queued", "cancelled"],
+    ["running", "completed"], ["running", "failed"], ["running", "cancelled"],
+  ],
+});
+
 export const STATE_MACHINES = [
   backgroundJobMachine,
   workflowExecutionMachine,
@@ -390,6 +429,10 @@ export const STATE_MACHINES = [
   invoiceMachine,
   bankTransactionMachine,
   experimentMachine,
+  businessImportMachine,
+  placeLinkMachine,
+  marketMapRunMachine,
+  placeSweepRunMachine,
 ] as const;
 
 export type BackgroundJobStatus = (typeof backgroundJobMachine.transitions)[number][number];

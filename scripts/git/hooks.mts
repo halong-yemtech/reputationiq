@@ -14,6 +14,7 @@ import {
   checkCommitMessage,
   checkIdentity,
   checkPullRequest,
+  checkPullRequestTarget,
   checkTagName,
   cleanMessage,
   forbiddenPath,
@@ -69,8 +70,10 @@ function checkCommit(
   const short = sha.slice(0, 8);
   const message = cleanMessage(git(["log", "-1", "--format=%B", sha]), commentChar());
   const [an = "", ae = "", cn = "", ce = ""] = git(["log", "-1", "--format=%an%x00%ae%x00%cn%x00%ce", sha]).split("\0");
+  // GitHub commits a squash merge made in its interface (merge commits are skipped by --no-merges).
+  const squashMerge = ce.toLowerCase() === "noreply@github.com";
   return [
-    ...checkCommitMessage(message, { allowAutosquash }),
+    ...checkCommitMessage(message, { allowAutosquash, squashMerge }),
     ...checkIdentity("author", { name: an, email: ae }, expected),
     ...checkIdentity("committer", { name: cn, email: ce }, expected),
   ].map((v) => ({ ...v, message: `${short} ${message.split("\n")[0]}: ${v.message}` }));
@@ -173,14 +176,16 @@ function prePush(remote: string | undefined, url: string | undefined): void {
         });
         continue;
       }
-      // Creating main on an empty remote (the initial import) is allowed.
+      // Creating a long-lived branch the remote does not have yet is allowed: main at the first import, staging and develop once.
     } else {
       violations.push(...checkBranchName(branch));
     }
     branchUpdates += 1;
 
+    // Only commits the remote does not have yet. Commits already on any remote branch were checked
+    // when they got there, so a branch rebased onto develop is not blamed for develop's squash commits.
     const known = !ZERO_SHA.test(remoteSha) && gitOrNull(["cat-file", "-e", `${remoteSha}^{commit}`]) !== null;
-    const range = known ? [`${remoteSha}..${localSha}`] : [localSha, "--not", `--remotes=${remote ?? "origin"}`];
+    const range = [localSha, "--not", ...(known ? [remoteSha] : []), `--remotes=${remote ?? "origin"}`];
     const commits = git(["rev-list", "--no-merges", ...range]).split("\n").filter(Boolean);
     for (const sha of commits) violations.push(...checkCommit(sha, { identity: expected ?? undefined }, true));
   }
@@ -207,6 +212,7 @@ function ci(): void {
 
   if (env.GITHUB_EVENT_NAME === "pull_request") {
     if (env.HEAD_REF) violations.push(...checkBranchName(env.HEAD_REF));
+    if (env.HEAD_REF && env.BASE_REF) violations.push(...checkPullRequestTarget(env.HEAD_REF, env.BASE_REF));
     violations.push(...checkPullRequest(env.PR_TITLE ?? "", env.PR_BODY ?? ""));
   }
 

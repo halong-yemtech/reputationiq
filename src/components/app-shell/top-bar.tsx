@@ -1,15 +1,13 @@
 "use client";
 
-import { ChevronRightIcon, MoonIcon, SearchIcon, SunIcon } from "lucide-react";
+import { ChevronRightIcon, MoonIcon, SunIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useTheme } from "next-themes";
 import { Fragment } from "react";
 import { Button } from "@/components/ui/button";
-import { Kbd } from "@/components/ui/kbd";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { activeItem, visibleNavigation } from "./navigation";
-import { openCommandPalette } from "./command-palette";
 
 /** Where the page sits: section, page, and "Details" below a list page. */
 export function Breadcrumbs({ permissions }: { permissions: string[] }) {
@@ -69,22 +67,6 @@ function humanisePath(path: string): string {
   const last = path.split("/").filter(Boolean).pop() ?? "Home";
   const text = last.replace(/[-_]/g, " ");
   return text.charAt(0).toUpperCase() + text.slice(1);
-}
-
-/** Opens the command palette; shows the shortcut on wider screens. */
-export function SearchTrigger() {
-  return (
-    <button
-      type="button"
-      onClick={openCommandPalette}
-      className="flex h-8 w-full max-w-sm min-w-0 items-center gap-2 rounded-lg border border-border bg-control px-2.5 text-[13px] text-foreground-lighter transition-colors outline-none hover:border-border-strong hover:text-foreground-light focus-visible:ring-2 focus-visible:ring-ring/50"
-      aria-label="Search pages and records"
-    >
-      <SearchIcon className="size-3.5 shrink-0" aria-hidden />
-      <span className="truncate">Search businesses, cases, invoices…</span>
-      <Kbd className="ml-auto hidden sm:inline-flex">⌘K</Kbd>
-    </button>
-  );
 }
 
 export function ThemeToggle() {

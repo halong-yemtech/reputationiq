@@ -1,6 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { publicEnv } from "@/lib/env/public";
+import { supabaseServerFetch } from "./server-fetch";
 
 /**
  * Refreshes the Supabase session cookie for a request and reports whether a
@@ -21,6 +22,7 @@ export async function updateSession(
   let response = NextResponse.next(forward());
   const env = publicEnv();
   const supabase = createServerClient(env.NEXT_PUBLIC_SUPABASE_URL, env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, {
+    global: { fetch: supabaseServerFetch },
     cookies: {
       getAll() {
         return request.cookies.getAll();

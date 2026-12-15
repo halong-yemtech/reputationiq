@@ -61,7 +61,7 @@ export function PageHeader({
           <div className={cn("min-w-0", compact ? "" : "space-y-0.5")}>
             <h1
               className={cn(
-                "font-semibold tracking-tight text-foreground",
+                "font-semibold tracking-tight text-heading",
                 "text-lg leading-6",
               )}
             >

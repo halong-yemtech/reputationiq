@@ -4,6 +4,9 @@ import { aiClassifyInboundHandler } from "@/lib/jobs/handlers/ai-classify-inboun
 import { billingSendReminderHandler } from "@/lib/jobs/handlers/billing-send-reminder";
 import { experimentsCheckGuardrailsHandler } from "@/lib/jobs/handlers/experiments-check-guardrails";
 import { forecastRunHandler } from "@/lib/jobs/handlers/forecast-run";
+import { marketCountCellHandler } from "@/lib/jobs/handlers/market-count-cell";
+import { placeSweepCellHandler } from "@/lib/jobs/handlers/place-sweep-cell";
+import { placeLinkBusinessHandler } from "@/lib/jobs/handlers/place-link-business";
 import { businessRefreshHandler } from "@/lib/jobs/handlers/business-refresh";
 import { caseCheckStatusHandler } from "@/lib/jobs/handlers/case-check-status";
 import { casesOpenForAgreementHandler } from "@/lib/jobs/handlers/cases-open-for-agreement";
@@ -90,6 +93,9 @@ export const testRegistry: ReadonlyMap<string, JobHandler<unknown>> = new Map([
   [billingSendReminderHandler.key, billingSendReminderHandler as JobHandler<unknown>],
   [experimentsCheckGuardrailsHandler.key, experimentsCheckGuardrailsHandler as JobHandler<unknown>],
   [forecastRunHandler.key, forecastRunHandler as JobHandler<unknown>],
+  [placeLinkBusinessHandler.key, placeLinkBusinessHandler as JobHandler<unknown>],
+  [marketCountCellHandler.key, marketCountCellHandler as JobHandler<unknown>],
+  [placeSweepCellHandler.key, placeSweepCellHandler as JobHandler<unknown>],
 ]);
 
 export async function registerTestHandlers(db: Db): Promise<void> {
