@@ -42,7 +42,7 @@ export function RouteDrawer({ title, children }: { title: string; children: Reac
       <SheetContent
         side="right"
         showCloseButton={false}
-        className="gap-0 p-0 data-[side=right]:w-full data-[side=right]:sm:max-w-[min(76rem,calc(100vw-2.5rem))]"
+        className="gap-0 overflow-hidden p-0 data-[side=right]:inset-y-2 data-[side=right]:right-2 data-[side=right]:h-auto data-[side=right]:w-[calc(100%-1rem)] data-[side=right]:rounded-xl data-[side=right]:border data-[side=right]:sm:max-w-[min(76rem,calc(100vw-2.5rem))]"
       >
         <div className="flex h-12 shrink-0 items-center justify-between gap-3 border-b px-4">
           <div className="min-w-0">

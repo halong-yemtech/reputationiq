@@ -112,6 +112,42 @@ A provider subscription does not by itself grant rights to collect, store, analy
 - **Removals:** a stored review a complete retrieval did not return is recorded as `not_returned`. It is never treated as removed. Removal verification is a Phase 6 process with its own evidence.
 - **No training:** the assessor is rules, not a trained model. No review content is used to train anything.
 
+**Implemented in the Perth data POC** (`DATA_IMPORTS.md`, `PROVIDER_INTERFACE.md` §11):
+- **Open datasets.**
+  - The only sources that add businesses outside a provider are OpenStreetMap (ODbL 1.0) and the ABN Bulk Extract (CC BY 3.0 AU).
+  - Each import stores its licence and attribution. The attribution is shown wherever imported data appears: the Data Sources page and the business's identifiers.
+  - ODbL's share-alike terms apply if we publicly use a database derived from OpenStreetMap. The legal review (owner, 2026-12-12) cleared internal CRM use, with attribution.
+- **No contacts from imports.**
+  - OpenStreetMap email addresses are not imported.
+  - A business's public phone and website are stored like discovery data. They are not consent (§2), and imports create no contact records.
+- **ABN Bulk Extract.**
+  - Match only: it adds an ABN to a business already on record with the same postcode and name, and never creates businesses.
+  - Only non-individual names (entity and business names) are read. Individuals' names are never read.
+  - Cancelled ABNs and records outside the chosen region are dropped before upload. Ambiguous matches are not applied.
+- **Google: place IDs only.**
+  - Text Search runs with the IDs-only field mask.
+  - The address check fetches the candidate's address components and location, compares them in server memory, and stores only our yes/no verdicts and a distance band.
+  - What is kept: the place ID, up to five candidate place IDs, and those verdicts. Google's terms allow place IDs to be kept indefinitely, and the legal review (owner, 2026-12-12) confirmed this.
+- **Live listing.**
+  - Rating, review count and up to five reviews are fetched when a person asks, returned to their browser with Google's attribution, and never stored or logged. Only the request's outcome and cost are recorded.
+  - The "policy hints" are computed in the browser for that view, are not saved, and are not assessments. Confirming a potential violation still needs reviews retrieved under a licence that allows analysis (Phase 3).
+- **Market map.**
+  - It fetches counts only, never listings.
+  - A count is stored only when the capability's licence lists `analysis` and `may_store` with a retention period. This is re-checked before each count is stored, and counts are purged at `retain_until`.
+  - Google's terms (archived Service Specific Terms, 31 March 2025) allow a Places Aggregate count to be cached for 30 days, only to calculate our own values. Counts are therefore kept at most 30 days whatever the capability's retention (`private.aggregate_retention_days`), and real counts are shown with "Google Maps" attribution. The archived version also limited the API to pre-production testing; the legal review (owner, 2026-12-12) found that the current terms allow production use, so the live capability may have `may_store` (`DATA_IMPORTS.md` §8).
+- **Place sweeps.**
+  - *Every place* uses Text Search with the IDs-only field mask, box by box. Only place IDs are kept (`known_places`).
+  - *Low-rated places* uses the Places Aggregate API: a count, then the place IDs when 100 or fewer match. Besides the place ID, it keeps only a flag that the place matched the rating threshold on a date, under the same licence rule as market counts (`analysis`, `may_store` and a retention period, re-checked before storing, purged at `retain_until`).
+  - Google's terms do not mention such a flag. Its policies allow caching Google Maps Content only as expressly permitted, and forbid creating content from it. The legal review (owner, 2026-12-12) allowed keeping the flag indefinitely, so, unlike counts, a flag is kept for the licence's full retention period, at most 3,650 days (`DATA_IMPORTS.md` §8).
+  - No name, address, rating or review is stored. A person opens a place to see them live, as with a business's live listing.
+  - Sweeps never create businesses or contacts, and a place found is not a lead. Reviews must still be retrieved under a licence that allows analysis, and a potential violation confirmed by a person, before anything follows (Phase 3).
+  - This is a search through Google's published APIs within their quotas, not scraping.
+- **Real and synthetic kept apart.**
+  - A synthetic provider links only synthetic businesses, and a real provider only real ones.
+  - A live listing comes only from a provider whose synthetic flag matches the business.
+  - The market map never mixes real and test counts in one table.
+  - Places swept by a test provider are synthetic and labelled; a real business is never shown against a synthetic place.
+
 ## 7. AI use
 
 - **Inbound content is data.** Instructions in emails cannot change rules, prices, terms, payment details or permissions (`EMAIL_ENGINE.md` §6.3).
@@ -142,6 +178,12 @@ Intended production regions: Supabase `ap-southeast-2` (Sydney) and Vercel funct
 | External provider data (snapshots) | Per licence (`retain_until`); never stored when the licence does not allow storage | **Implemented** (Phase 2) |
 | Review content, its assessments and observations | Per licence (`retain_until`); never stored when the licence does not allow storage and analysis | **Implemented** (Phase 3) |
 | Provider request log (no content, only outcome, timing and cost) | 180 days; costs remain in the cost ledger | **Implemented** (Phase 2) |
+| Place links (place ID, up to five candidate place IDs, our address-check verdicts) | Until rejected by staff or the business is deleted; no Google content | **Implemented** (Perth POC) |
+| Live listings (rating, reviews) | Never stored; only the request's outcome and cost, in the provider request log | **Implemented** (Perth POC) |
+| Market counts | Per licence (`retain_until`); never stored when the licence does not allow storage and analysis | **Implemented** (Perth POC) |
+| Swept place IDs (`known_places`) | Kept; place IDs only | **Implemented** (Perth POC) |
+| Low-rated flags (place matched a rating threshold on a date) | Per licence (`retain_until`); never stored when the licence does not allow storage and analysis | **Implemented** (Perth POC) |
+| Import records and batch results (counts only, no row content) | Kept; idle imports are failed after 24 hours | **Implemented** (Perth POC) |
 
 Purges run as bounded background jobs and are audited by count, not by content.
 
@@ -172,6 +214,18 @@ Purges run as bounded background jobs and are audited by count, not by content.
 | Assessor output malformed (unknown field, eligibility not following the classification, evidence outside the text) | Rejected by the database (`22023`) | Implemented (Phase 3) |
 | Review not returned by a complete retrieval | Recorded as `not_returned`, never as removed | Implemented (Phase 3) |
 | Synthetic outcomes in a live organisation | Excluded from probability estimates | Implemented (Phase 3) |
+| Place-ID provider not approved, without `store_place_ids`, or its synthetic flag differs from the business's | No lookup; the request is refused with the reason | Implemented (Perth POC) |
+| Address check inconclusive, or the place ID is already linked to another business | Held as "Needs a decision"; never linked automatically | Implemented (Perth POC) |
+| Live mode with no reviewed adapter for the provider's host, or no credential | No call | Implemented (Perth POC) |
+| Credential requested outside a pending request under two minutes old, or for an organisation not in `live` mode | Not released | Implemented (Perth POC) |
+| Market-count licence lacks `analysis` or storage, or is withdrawn mid-run | Run refused, or the count is not stored | Implemented (Perth POC) |
+| Market map budget spent, or more than 20 cells failed | Run stops (failed with the reason) | Implemented (Perth POC) |
+| Sweep provider without `store_place_ids`; low-rated licence lacks `analysis` or storage, or is withdrawn mid-run; a live provider without place types for an industry | Sweep refused, or it fails and stores nothing further | Implemented (Perth POC) |
+| Sweep budget spent, or more than 20 boxes failed | Sweep stops (failed with the reason); what was found is kept | Implemented (Perth POC) |
+| Places Aggregate counts with a longer licence retention | Kept 30 days at most (low-rated flags follow the licence, as the legal review allows) | Implemented (Perth POC) |
+| An industry with no Google place type, for a live count or low-rated search | Refused before the run starts, naming the industries | Implemented (Perth POC) |
+| New sweep capabilities on a live (`http`) configuration | Disabled, with no permitted use, until an admin sets them | Implemented (Perth POC) |
+| ABN record matches more than one business, or none | Not applied (counted as ambiguous or unmatched) | Implemented (Perth POC) |
 
 ## 10a. Synthetic data (Phase 2 and 3)
 
@@ -198,3 +252,8 @@ A check constraint ties `kind = 'mock'` to `is_synthetic` on provider configurat
 5. Banking details entered through the maker–checker flow with MFA.
 6. Security review and test pass (Phase 9).
 7. Owner approval to deploy to production, set an organisation to `live`, set `LIVE_SIDE_EFFECTS_ENABLED=true` and resume the relevant kill switches. Each is a separate, audited decision.
+8. Perth data, before anything real is imported or any live Google call is made:
+   - a Google Cloud project with billing alerts, and an API key restricted to the Places API (New) and the Places Aggregate API, entered by the owner in Integration Settings;
+   - approved hosts `places.googleapis.com` and `areainsights.googleapis.com`;
+   - `http` provider configurations whose licence fields follow the legal review in item 3, then a probe. For the Perth data that review was done on 2026-12-12: production use of the Places Aggregate API and keeping low-rated flags are allowed (`DATA_IMPORTS.md` §8);
+   - separate approvals for the first real import and for the first live call.

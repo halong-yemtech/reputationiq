@@ -35,7 +35,7 @@ import { can, requireOrganisation } from "@/server/auth/session";
 export const metadata: Metadata = { title: "System Health" };
 
 const TILE_TONES: Record<Tone, string> = {
-  ok: "bg-brand/12 text-brand-link",
+  ok: "bg-success/12 text-success",
   info: "bg-info/12 text-info",
   warning: "bg-warning/12 text-warning",
   critical: "bg-destructive/12 text-destructive",

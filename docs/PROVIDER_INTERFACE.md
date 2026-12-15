@@ -43,6 +43,15 @@ interface BusinessDataProvider {
   refreshBusiness(id: string, ctx: CallContext): Promise<ProviderResponse<BusinessDetails>>;
   getProviderUsage(ctx: CallContext): Promise<ProviderResponse<ProviderUsage>>;
   getProviderHealth(ctx: CallContext): Promise<ProviderResponse<ProviderHealth>>;
+  // Perth data POC (§11)
+  findPlaceIds(query: PlaceQuery, ctx: CallContext): Promise<ProviderResponse<PlaceCandidates>>;
+  checkPlaceMatch(placeId: string, query: PlaceQuery, ctx: CallContext): Promise<ProviderResponse<PlaceMatch>>;
+  getLiveListing(placeId: string, ctx: CallContext): Promise<ProviderResponse<LiveListing>>;
+  countPlaces(query: AreaCountQuery, ctx: CallContext): Promise<ProviderResponse<PlaceCount>>;
+  // Place sweeps and the low-rated finder (§11)
+  sweepPlaceIds(query: PlaceSweepQuery, ctx: CallContext): Promise<ProviderResponse<PlaceIdPage>>;
+  countPlacesInRect(query: RatedRectQuery, ctx: CallContext): Promise<ProviderResponse<PlaceCount>>;
+  listPlacesInRect(query: RatedRectQuery, ctx: CallContext): Promise<ProviderResponse<RatedPlaceList>>;
 }
 
 type ProviderResponse<T> =
@@ -70,7 +79,7 @@ The intended data use is not part of `CallContext`. It is passed to `provider_ca
 
 ## 3. Capability registry
 
-Table `provider_capabilities`: one row per `(provider_config_id, capability)` for all eleven capabilities, seeded from `private.default_provider_capabilities(kind)` when a configuration is created.
+Table `provider_capabilities`: one row per `(provider_config_id, capability)` for all seventeen capabilities (the eleven of Phase 2 plus the six in §11), seeded from `private.default_provider_capabilities(kind)` when a configuration is created.
 
 | Column | Meaning |
 | --- | --- |
@@ -184,6 +193,69 @@ Not yet built: reconciling a provider's self-reported usage (`getProviderUsage`)
 
 1. The owner selects the provider and confirms the commercial terms. Its **terms of service and data licence are reviewed** for storage, retention, display, analysis and training rights.
 2. An owner adds its host under Integration Settings → Approved destinations.
-3. Implement the adapter in `src/server/providers/<key>.ts` (server-only) using `safeFetchJson`, against recorded fixtures (no live calls in tests). It must pass the same tests as the mock: normalisation, pagination, error mapping, completeness. Register it in `resolveBusinessDataProvider` for live mode only.
+3. Implement the adapter in `src/server/providers/<key>.ts` (server-only) using `safeFetchJson`, against recorded fixtures (no live calls in tests). It must pass the same tests as the mock: normalisation, pagination, error mapping, completeness. Register it with `registerLiveAdapter(host, factory)` in `src/server/providers/index.ts`; it is used in live mode only, for configurations whose base URL has that host.
 4. Create the configuration as a draft with its capabilities, permitted uses and retention; set the credential; use the mapping tester on documented sample responses.
 5. An admin approves the configuration. Live calls additionally need the organisation in `live` mode, `LIVE_SIDE_EFFECTS_ENABLED=true` and the `provider_calls` switch resumed. These are separate decisions by the owner.
+
+## 11. Place IDs, live listings and counts (Perth data POC)
+
+Six capabilities let the CRM use Google without storing Google content. Only place IDs are stored, as Google's terms allow; everything else is compared in memory, shown and discarded, or reduced to a count.
+
+| Capability | Method | Intended use | What is kept | Mock cost |
+| --- | --- | --- | --- | --- |
+| `find_place_ids` | `findPlaceIds(query)` | `discovery` | Up to five candidate place IDs | 0 (Google's IDs-only Text Search is free) |
+| `check_place_match` | `checkPlaceMatch(placeId, query)` | `discovery` | Our verdict (`match`, `unsure` or `mismatch`), yes/no for postcode, street number and street, and a distance band | A$0.005 |
+| `get_live_listing` | `getLiveListing(placeId)` | `display` | Nothing (outcome and cost only) | A$0.04 |
+| `count_places` | `countPlaces({area, industry, band})` | `analysis` | The count, per licence (`may_store`, `retain_until`) | A$0.015 |
+| `sweep_place_ids` | `sweepPlaceIds({area, rect, industry, text_query, included_type, page_token})` | `discovery` | Place IDs (`known_places`) | 0 (IDs-only Text Search is free) |
+| `find_rated_places` | `countPlacesInRect(query)`, then `listPlacesInRect(query)` | `analysis` | Place IDs, and a dated "matched the threshold" flag per licence (`place_rating_flags.retain_until`) | A$0.015 per call |
+
+**Types** (`src/lib/providers/types.ts`):
+- `PlaceQuery`: the business's own name and address.
+- `PlaceCandidates`: `{ place_ids }`. Each ID must match `^[A-Za-z0-9_-]{1,300}$`.
+- `PlaceMatch`: the verdict and checks above. It is computed by `comparePlace` (`src/lib/places/match.ts`) inside the adapter, so the provider's address never leaves the worker.
+- `LiveListing`: `place_id`, `name`, `rating`, `review_count`, `maps_url`, at most five `reviews`, and `attributions`, which must be shown.
+- `PlaceCount`: `{ count }`.
+- `GeoRect`: `{ south, west, north, east }`, a box in degrees.
+- `PlaceIdPage`: `{ place_ids (≤ 20), next_page_token }`.
+- `RatedRectQuery`: area, box, industry, `min_rating`, `max_rating` and the provider's `included_types`.
+- `RatedPlaceList`: `{ place_ids (≤ 100) }` (`RATED_PLACES_LIST_MAX`). Google lists IDs only when 100 or fewer match, so the finder counts first.
+
+**Flows:**
+- **Linking.** One `place.link_business` job per business (`AUTOMATION_RULES.md` §12): find, then check the best candidates, then link, leave for a decision, or record no match.
+  - The provider is chosen by `private.place_link_provider`: approved, `store_place_ids`, both capabilities enabled for `discovery`, and the same synthetic flag as the business.
+- **Live listing.** The `loadLiveListing` server action:
+  1. `live_listing_begin` checks `reviews.read`, a linked place ID and a matching provider, and opens a pending request.
+  2. The adapter is called with a 12-second cap.
+  3. `live_listing_finish` records the outcome and cost. The listing is returned to the browser only.
+- **Market map.** One `market.count_cell` job per area × industry × band (`AUTOMATION_RULES.md` §12).
+  - Band 0 is every rated listing, and bands 1–4 partition it: under 3.0, 3.0–3.9, 4.0–4.4, and 4.5 and above.
+  - HTTP configurations use the built-in place types for each industry, or the request parameter `types.<industry_key>` (a comma-separated list of Table A types, for example `types.cafes` = `cafe,coffee_shop`). An industry with neither is refused when the run starts (fail closed).
+- **Place sweeps.** One `place.sweep_cell` job per box (`AUTOMATION_RULES.md` §12; how to run it: `DATA_IMPORTS.md` §6).
+  - *Every place:* up to three `sweepPlaceIds` pages per box. The page token stays in the worker's memory. 60 results means the box may hold more, so it is split into four.
+  - *Low-rated:* `countPlacesInRect` with a 1.0 to threshold rating filter. 0 closes the box, more than 100 splits it, otherwise `listPlacesInRect` returns the IDs.
+  - `start_place_sweep` requires `store_place_ids`, and for the finder `analysis`, `may_store` and a retention period.
+  - Searches and place types per industry are built in (`private.default_place_queries`, `private.default_place_types`; table in `DATA_IMPORTS.md` §6). Request parameters `query.<industry>` (up to five searches separated by `|`), `type.<industry>` and `types.<industry>` override them. An ID sweep starts one box per industry and search.
+  - For an HTTP configuration, an industry with no place type (builders, cleaners, landscapers) is refused before a low-rated sweep or market map starts.
+  - Places Aggregate counts are kept 30 days at most (`private.aggregate_retention_days`), as Google's terms allow. Low-rated flags are kept for the licence's retention period, as the owner's legal review allows (`20261212001000`).
+  - `place_live_begin` opens a live listing for a swept place (it need not be in the CRM); `live_listing_finish` records it.
+
+**Live adapters** (`src/server/providers/google-places.ts`, server-only, registered in `src/server/providers/index.ts`):
+
+| Host | Adapter | Calls |
+| --- | --- | --- |
+| `places.googleapis.com` | `GooglePlacesAdapter` | `POST /v1/places:searchText` with field mask `places.id`, region AU, page size 5 and a location bias; `GET /v1/places/{id}` with `addressComponents,location` for the check; the same with `id,displayName,rating,userRatingCount,googleMapsUri,reviews` for a live listing |
+| `places.googleapis.com` (sweeps) | `GooglePlacesAdapter.sweepPlaceIds` | `POST /v1/places:searchText` with field mask `places.id,nextPageToken`, page size 20, region AU, a `locationRestriction` rectangle, and `includedType` with strict filtering when set |
+| `areainsights.googleapis.com` | `GoogleAggregateAdapter` | `POST /v1:computeInsights` with `INSIGHT_COUNT`, a circle, a type filter and a rating filter; for the finder, the same over a box (`customArea` polygon, counter-clockwise and closed) with `INSIGHT_COUNT`, then `INSIGHT_PLACES` |
+
+- Every other method throws `not_supported`.
+- The API key is read just in time. `provider_live_credential` releases it only for a pending request under two minutes old, in a `live` organisation, for an approved `http` configuration.
+- HTTP status mapping: 429 → `rate_limited`, 401 and 403 → `unauthorised`, 400 → `invalid_request`, 5xx → `unavailable`.
+- No live call has been made. The adapters follow Google's published API reference and have not been exercised against the real service.
+
+**Mock.**
+- Place IDs look like `synplace_<8 hex>_<rank>`. About 8% of businesses have no candidates, and the chance that a candidate matches falls with its rank.
+- Live listings reuse the synthetic review templates.
+- Counts come from per-100,000-resident rates by industry, scaled by the area's population and split across the bands so they add up.
+- Mock place IDs never produce a Google Maps link.
+- Sweeps search a synthetic world per area and industry: places scattered over the area's circle (`synsweep_<tag>_<n>_<hex>`), as many as the market map's per-100,000 rate implies, about 6% unrated, with ratings drawn so the bands match the market map. The 60-result cap and page tokens behave like Google's. A swept place's live listing uses the same rating.

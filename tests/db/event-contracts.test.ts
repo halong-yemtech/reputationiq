@@ -6,6 +6,8 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { EVENT_CATALOG, EVENT_TYPES, isEventType } from "@/lib/events/catalog";
+import { readFileSync } from "node:fs";
+import { convertOverpass } from "@/lib/imports/osm";
 import { DEFAULT_SCORING_CONFIG } from "@/lib/intelligence/scoring";
 import { runWorker } from "@/lib/jobs/worker";
 import {
@@ -471,6 +473,49 @@ beforeAll(async () => {
   await as3("select public.get_profitability($1, 12)", [p3.orgId]);
   await as3("select public.get_unit_economics($1, 90)", [p3.orgId]);
   await as3("select public.get_forecast_inputs($1, 1000)", [p3.orgId]);
+
+  // Perth data POC, in a fresh organisation with the mock provider:
+  // business.import_started / business.import_finished
+  const poc = await createOrgWithOwner(db, "poc-owner@example.com", "Perth POC");
+  await resumeAllControls(db, poc.orgId);
+  const asPoc = <T,>(sql: string, params: unknown[]) => asUser(db, poc.userId, (tx) => tx.query<T>(sql, params));
+  const imp = await asPoc<{ r: { import_id: string } }>(
+    "select public.start_business_import($1, 'osm', 'Perth', 'perth-sample.overpass.json', true) as r",
+    [poc.orgId],
+  );
+  const importId = imp.rows[0]!.r.import_id;
+  const osm = convertOverpass(JSON.parse(readFileSync("tests/fixtures/imports/perth-sample.overpass.json", "utf8")), {
+    defaultState: "WA",
+    within: { latitude: -31.9523, longitude: 115.8613, radiusKm: 50 },
+  });
+  await asPoc("select public.import_business_batch($1, 1, $2::jsonb)", [importId, JSON.stringify(osm.items)]);
+  await asPoc("select public.finish_business_import($1, 'completed', null)", [importId]);
+
+  // business.place_links_requested / business.place_link_finished / business.place_link_resolved
+  await asPoc("select public.request_place_links($1, $2::jsonb, 50)", [poc.orgId, JSON.stringify({ synthetic: true })]);
+  await drainJobs(db);
+  const linked = await db.query<{ business_id: string }>(
+    "select business_id from public.business_place_links where organisation_id = $1 and status = 'linked' limit 1",
+    [poc.orgId],
+  );
+  await asPoc("select public.resolve_place_link($1, 'reject', 'Contract test: wrong listing')", [linked.rows[0]!.business_id]);
+
+  // market_map.run_started / market_map.run_finished
+  const mock = await db.query<{ id: string }>("select id from public.provider_configs where organisation_id = $1 and key = 'mock'", [
+    poc.orgId,
+  ]);
+  await asPoc("select public.start_market_map_run($1, $2, array['perth'], array['dental'], 1000000, false)", [
+    poc.orgId,
+    mock.rows[0]!.id,
+  ]);
+  await drainJobs(db);
+
+  // place_sweep.run_started / place_sweep.run_finished
+  const sweep = await asPoc<{ r: { run_id: string } }>(
+    "select public.start_place_sweep($1, $2, 'rated', 'perth', array['dental'], 3.5, 1000000) as r",
+    [poc.orgId, mock.rows[0]!.id],
+  );
+  await asPoc("select public.cancel_place_sweep($1, 'Contract test: stop early')", [sweep.rows[0]!.r.run_id]);
 });
 
 afterAll(async () => {

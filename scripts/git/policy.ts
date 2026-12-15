@@ -67,7 +67,25 @@ export const COMMIT_SCOPES = [
 export const MAX_HEADER_LENGTH = 72;
 export const MAX_BODY_LINE_LENGTH = 100;
 export const MAX_BRANCH_LENGTH = 60;
-export const PROTECTED_BRANCHES = ["main"] as const;
+/**
+ * Long-lived branches. They change only by merging a pull request, are never
+ * force-pushed or deleted, and are never committed to directly:
+ * - develop: integration; every unit of work is squash-merged here;
+ * - staging: release candidates, merged from develop;
+ * - main: releases, merged from staging.
+ */
+export const PROTECTED_BRANCHES = ["main", "staging", "develop"] as const;
+
+/**
+ * The branches a pull request into staging or main may come from. A fix/
+ * branch may also go straight to either as a hotfix (then merge main back
+ * into develop). Pull requests into develop may come from any work branch,
+ * or from staging or main to bring a hotfix back.
+ */
+export const PULL_REQUEST_SOURCES: Readonly<Record<string, readonly string[]>> = {
+  staging: ["develop"],
+  main: ["staging"],
+};
 
 /**
  * Commit messages, pull request text, branch names and identities must not
@@ -120,6 +138,23 @@ export function checkBranchName(branch: string): Violation[] {
   return [...violations, ...forbiddenContent(branch, `Branch "${branch}"`)];
 }
 
+/** Promotions follow develop → staging → main (see PULL_REQUEST_SOURCES). */
+export function checkPullRequestTarget(head: string, base: string): Violation[] {
+  const sources = PULL_REQUEST_SOURCES[base];
+  if (!sources || sources.includes(head) || head.startsWith("fix/")) return [];
+  // develop is one step short of main; anything else starts its way in develop.
+  const next =
+    head === "develop"
+      ? "Promote develop into staging first, then staging into main."
+      : "Open it into develop instead; it reaches staging and main by promotion.";
+  return [
+    {
+      rule: "pull-request-target",
+      message: `Pull requests into ${base} come from ${sources.join(" or ")}, or from a fix/ branch for a hotfix; "${head}" cannot. ${next}`,
+    },
+  ];
+}
+
 /** Release tags only: `vMAJOR.MINOR.PATCH`. */
 export function checkTagName(tag: string): Violation[] {
   return /^v\d+\.\d+\.\d+$/.test(tag)
@@ -150,7 +185,17 @@ const NON_IMPERATIVE =
 export interface MessageOptions {
   /** Allow `fixup!`/`squash!` commits (local work in progress; never merged). */
   allowAutosquash?: boolean;
+  /**
+   * A squash commit GitHub made from a pull request. GitHub adds ` (#123)` to
+   * the title, which does not count towards the header limit, and the body is
+   * the pull request description (Markdown, not wrapped), so line length is not
+   * checked. The title and description were checked on the pull request.
+   */
+  squashMerge?: boolean;
 }
+
+/** What GitHub appends to a pull request title when it squash-merges it. */
+const SQUASH_SUFFIX = / \(#\d+\)$/;
 
 /** Validates a cleaned commit message (see cleanMessage). */
 export function checkCommitMessage(message: string, options: MessageOptions = {}): Violation[] {
@@ -169,7 +214,7 @@ export function checkCommitMessage(message: string, options: MessageOptions = {}
   if (/^Revert ".+"$/.test(header)) return violations;
   if (/^(fixup|squash|amend)! /.test(header)) {
     if (!options.allowAutosquash) {
-      add("autosquash", "fixup!/squash! commits must be squashed (git rebase -i --autosquash main) before they are merged.");
+      add("autosquash", "fixup!/squash! commits must be squashed (git rebase -i --autosquash develop) before they are merged.");
     }
     return violations;
   }
@@ -189,8 +234,9 @@ export function checkCommitMessage(message: string, options: MessageOptions = {}
   if (scope !== undefined && !(COMMIT_SCOPES as readonly string[]).includes(scope)) {
     add("scope", `Scope "${scope}" is not one of: ${COMMIT_SCOPES.join(", ")}. Leave it out, or add a new area to scripts/git/policy.ts.`);
   }
-  if (header.length > MAX_HEADER_LENGTH) {
-    add("header-length", `The first line is ${header.length} characters; the limit is ${MAX_HEADER_LENGTH}.`);
+  const measured = options.squashMerge ? header.replace(SQUASH_SUFFIX, "") : header;
+  if (measured.length > MAX_HEADER_LENGTH) {
+    add("header-length", `The first line is ${measured.length} characters; the limit is ${MAX_HEADER_LENGTH}.`);
   }
   if (subject.trim().length < 4) add("subject", "The subject is too short to say what changed.");
   if (subject !== subject.trim()) add("subject", "The subject has extra spaces.");
@@ -202,7 +248,7 @@ export function checkCommitMessage(message: string, options: MessageOptions = {}
     add("body", "Leave one blank line between the subject and the body.");
   }
   lines.slice(2).forEach((line, index) => {
-    if (line.length > MAX_BODY_LINE_LENGTH && !/:\/\//.test(line)) {
+    if (!options.squashMerge && line.length > MAX_BODY_LINE_LENGTH && !/:\/\//.test(line)) {
       add("body-line-length", `Body line ${index + 3} is ${line.length} characters; wrap at ${MAX_BODY_LINE_LENGTH}.`);
     }
   });

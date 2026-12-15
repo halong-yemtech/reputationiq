@@ -164,7 +164,7 @@ Each workflow instance (`workflow_executions`) tracks the stage, status (`pendin
 | `riq-discovery-scheduler` | every minute | `schedule_due_discovery_runs()`: abandon stale provider requests, fail orphaned runs, start due scheduled and continuous runs (§9.4) |
 | `riq-review-scheduler` | every minute | `schedule_review_analysis()`: fail orphaned review retrievals; when `review_analysis.auto_on_discovery` is on, queue analyses for recently discovered businesses (§10.3) |
 | `riq-intelligence-hourly` | hourly at :23 | `hourly_intelligence_sweep()`: request fresh probability estimates per organisation; score businesses with potential cases but no opportunity (§10.3) |
-| `riq-maintenance` | daily 03:17 UTC | Purge dispatched outbox > 7 d and worker runs > 30 d; fail worker runs stuck > 15 min; drop locks expired > 1 d; delete provider snapshots and stored reviews (with their assessments and observations, then recompute those businesses' indicators) past `retain_until`, and finished `provider_requests` > 180 d (costs stay in `cost_events`); delete pgmq archive rows > 30 d and cron run history > 7 d. Deletes run in batches of 50,000. |
+| `riq-maintenance` | daily 03:17 UTC | Purge dispatched outbox > 7 d and worker runs > 30 d; fail worker runs stuck > 15 min; drop locks expired > 1 d; delete provider snapshots and stored reviews (with their assessments and observations, then recompute those businesses' indicators) past `retain_until`, and finished `provider_requests` > 180 d (costs stay in `cost_events`); delete pgmq archive rows > 30 d and cron run history > 7 d. Deletes run in batches of 50,000. Perth POC additions: delete market counts past `retain_until` and cells of runs finished more than 30 d ago; fail orphaned market map runs, imports idle for 24 h, and queued place links whose job died (or never started within 1 h). Place sweeps: delete low-rated flags past `retain_until` and boxes of sweeps finished more than 30 d ago; fail orphaned sweeps. Place IDs in `known_places` are kept. |
 
 ## 9. Data acquisition (Phase 2)
 
@@ -289,3 +289,60 @@ Provider refusals and limits raise the `provider.*` exceptions of §9.5.
 
 **Exceptions:** `email.render_failed`, `email.blocked`, `email.complaint`, `email.security_threat` (critical), `email.unmatched_inbound` (info, daily), `campaign.paused` (budget or identity).
 
+## 12. Perth data POC: place links, the market map and place sweeps
+
+### 12.1 Handlers
+
+| Handler | Trigger | Queue | Attempts | Backoff | Lease | Timeout | Controls |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `place.link_business` | Queued by `request_place_links` / `request_place_link`, one job per business (idempotency key `place_link:<business>:<run>`) | `jobs_bulk` | 5 | 15–900 s | 90 s | 40 s | `all_automation`, `provider_calls` |
+| `market.count_cell` | Queued by `start_market_map_run` for the first cell, then by each cell for the next | `jobs_bulk` | 5 | 15–900 s | 60 s | 15 s | `all_automation`, `provider_calls` |
+| `place.sweep_cell` | Queued by `start_place_sweep` for the first box, then by each box for the next (idempotency key `place_sweep:<run>:<seq>`) | `jobs_bulk` | 5 | 15–900 s | 90 s | 40 s | `all_automation`, `provider_calls` |
+
+All three run in the bulk queue so they never hold up outreach or billing work, and both go through `provider_call_begin`, so rate limits, concurrency, spending limits and circuits apply exactly as in §9.2.
+
+### 12.2 One place link, step by step
+
+1. `place_link_begin` (lease checked) returns the next call, or `skip` when the link is no longer queued.
+   - The first call is `find_place_ids`; later calls are `check_place_match` for the next unchecked candidate.
+   - The request's idempotency key includes the step and candidate, so a retry never pays twice for the same call.
+2. The adapter is called, capped at 10 s per call. At most four steps run per job: one search and up to two checks, with room to spare.
+3. `place_link_record` stores what the step allows.
+   - **find:** up to five candidate IDs. With none, the link becomes `no_match`.
+   - **check:**
+     - `match` → `linked`, which also adds a `place_id` identifier;
+     - `unsure` → `uncertain`, waiting for a person;
+     - `mismatch` → the next candidate. After two mismatches the link becomes `no_match`.
+   - If the place ID already belongs to another business, the link is held as `uncertain` with a note rather than linked twice.
+4. On the final failed attempt, `place_link_fail` marks the link `failed` with the reason. The daily maintenance job does the same for queued links whose job died.
+
+Staff decide `uncertain` links with `resolve_place_link`: confirming links the business, and rejecting needs a note and removes the identifier. `request_place_link(..., relink)` starts again from the search.
+
+### 12.3 One market cell, step by step
+
+1. `market_map_begin` (lease checked) checks that the run is active.
+   - Budget: if spend plus this call would exceed the budget, the run fails with `budget_exhausted` and counted cells are kept.
+   - An HTTP provider needs the industry's `types.<industry_key>` request parameter, or the run fails with the reason.
+   - It then opens the provider request with the cell's area, industry and rating bounds. Fresh cells were already skipped when the run started.
+2. The adapter's `countPlaces` returns a count.
+3. `market_map_record` re-checks that the licence still allows storage, upserts `market_counts` with `retain_until`, advances the run and queues the next cell. The last cell completes the run (`market_map.run_finished`).
+4. Errors are retried with backoff. When a cell's last attempt fails, `market_map_fail_cell` records it and queues the next cell.
+   - `unauthorised` and `not_supported` are systemic: every cell would fail the same way, so the run fails at once with the reason.
+   - More than 20 failed cells also fail the run.
+
+### 12.4 One sweep box, step by step
+
+A box is one industry (and, for an ID sweep, one of its searches) over a rectangle. A run starts with one box per industry, or per industry and search, each the square around the area's circle. Split boxes keep their search.
+
+1. `place_sweep_begin` (lease checked) checks that the run is active and the job is the current one (`seq`).
+   - It resumes the job's own box on a retry, from its first call, or takes the next pending box.
+   - Budget, the live provider's request parameters and `provider_call_begin` are checked before **every** call, as for market cells. The request's idempotency key includes the box, step and page.
+2. The handler makes the call, capped at 10 s, and passes the answer to `place_sweep_record`, which says what to call next. At most three calls run per job.
+   - **Every place:** a page of up to 20 IDs is added to `known_places`. The next page follows while there is a page token, up to three pages; the token stays in the worker's memory.
+   - **Low-rated:** a count of 0 closes the box. A count over 100 splits it. Otherwise the list call follows, and `place_sweep_record` re-checks that the licence still allows storage, then adds the IDs to `known_places` and upserts their flags with `retain_until`.
+3. A box whose search filled the provider's limit (60 results, or a count over 100) is **split** into the quarters that touch the area's circle, down to the run's depth limit (8). At the limit it is marked `capped`, and what was found is kept.
+4. The next box is queued; when none is left the run completes (`place_sweep.run_finished`).
+5. Errors are retried with backoff. When a box's last attempt fails, `place_sweep_fail_cell` marks it failed and queues the next.
+   - `unauthorised` and `not_supported` fail the run at once.
+   - More than 20 failed boxes fail the run.
+   - A run that reaches 20,000 boxes stops splitting: later full boxes are marked `capped`.

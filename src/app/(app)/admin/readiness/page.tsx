@@ -31,7 +31,7 @@ import { can, requireOrganisation } from "@/server/auth/session";
 export const metadata: Metadata = { title: "Go-live Readiness" };
 
 const STATUS: Record<ReadinessCheck["status"], { tone: Tone; label: string; icon: LucideIcon; iconClass: string }> = {
-  pass: { tone: "ok", label: "Ready", icon: CircleCheckBigIcon, iconClass: "bg-brand/12 text-brand-link" },
+  pass: { tone: "ok", label: "Ready", icon: CircleCheckBigIcon, iconClass: "bg-success/12 text-success" },
   warn: { tone: "warning", label: "Review", icon: TriangleAlertIcon, iconClass: "bg-warning/12 text-warning" },
   fail: { tone: "critical", label: "Blocking", icon: CircleXIcon, iconClass: "bg-destructive/12 text-destructive" },
 };

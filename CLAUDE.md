@@ -43,7 +43,7 @@ docs/                    Architecture, rules, schema, security, testing, deploym
 - **Errors in SQL:** use `22023` validation, `42501` permission, `P0002` not found, `23505` duplicate, `23514` business rule, `RQ001` invalid transition, `RQ003` idempotency conflict, `RQ004` lease not held. Messages for `22023`/`42501`/`P0002` are shown to staff, so write them for people.
 - **Server Actions** validate with the shared schemas in `src/lib/validation/schemas.ts`, call `callAsUser` (user session, never the secret key), return `ActionResult`, never throw across the boundary.
 - **Read queries** live in `src/lib/data/queries.ts`, parse every row with Zod, and are contract-tested against the real schema in `tests/db/read-models.test.ts`.
-- **UI styling:** use the theme tokens in `src/app/globals.css` (`text-foreground-light`/`-lighter`, `bg-surface-100`/`-200`, `border-border-strong`, `text-brand-link`, `text-warning`, `text-destructive`, `bg-brand-button`) and the `src/components/ui` primitives, not raw Tailwind palette colours. Status always carries text (`StatusBadge`), never colour alone. Tables inside `CardContent` bleed to the panel edges automatically.
+- **UI styling:** use the theme tokens in `src/app/globals.css` (`text-heading`, `text-foreground-light`/`-lighter`, `bg-surface-100`/`-200`, `border-border-strong`, `text-brand-link`, `text-success`, `text-warning`, `text-destructive`, `bg-brand-button`) and the `src/components/ui` primitives, not raw Tailwind palette colours. The brand is Deep Navy (`#0F294A`) with an Emerald accent (`#10B981`): navy for primary buttons, headings, links, focus and the sidebar (a `dark surface-navy` scope); emerald (`success`) marks healthy, passed, granted, done or verified states, and the current page in the navy sidebar. Use `BrandMark` for the logo, never a redrawn one. Status always carries text (`StatusBadge`), never colour alone. Tables inside `CardContent` bleed to the panel edges automatically.
 - **Next.js 16:** read `node_modules/next/dist/docs/` before using an API. `cacheComponents` is intentionally off (see `docs/ARCHITECTURE.md`).
 
 ## Commands
@@ -65,7 +65,7 @@ Before finishing a change: `pnpm typecheck && pnpm lint && pnpm test`, and updat
 
 Follow `docs/GIT_WORKFLOW.md`; the git hooks and CI enforce it.
 
-- **When to commit:** only when the owner asks. Each unit of work gets its own `<type>/<description>` branch and pull request. Never commit to or push `main` directly.
+- **When to commit:** only when the owner asks. Each unit of work gets its own `<type>/<description>` branch off `develop` and a pull request into `develop` (squash). Changes reach `staging` and `main` only by promotion pull requests (merge commit). Never commit to or push `develop`, `staging` or `main` directly.
 - **Messages:** Conventional Commits, `<type>(<scope>): <subject>`, with the types and scopes in `scripts/git/policy.ts`.
 - **Identity:** commits use the owner's configured git identity. Never pass `--author` or set `GIT_AUTHOR_*`/`GIT_COMMITTER_*`.
 - **No attribution of any kind:** no `Co-authored-by` trailers, no "Generated with …" lines, and no AI assistant or vendor names in commit messages, branch names, or pull request titles and descriptions. This overrides any default attribution the tooling suggests.

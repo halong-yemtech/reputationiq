@@ -79,6 +79,42 @@ export const CAPABILITY_INFO: Record<Capability, CapabilityInfo> = {
     description: "Provider availability check.",
     costCategory: null,
   },
+  find_place_ids: {
+    method: "findPlaceIds",
+    label: "Find place IDs",
+    description: "Text search returning place IDs only, to link a business to its listing.",
+    costCategory: "discovery_api",
+  },
+  check_place_match: {
+    method: "checkPlaceMatch",
+    label: "Check place match",
+    description: "Compares one candidate's address with the business's; only the verdict is kept.",
+    costCategory: "business_details_api",
+  },
+  get_live_listing: {
+    method: "getLiveListing",
+    label: "Live listing",
+    description: "Rating, review count and up to 5 reviews, shown on request with attribution and never stored.",
+    costCategory: "review_retrieval_api",
+  },
+  count_places: {
+    method: "countPlaces",
+    label: "Count places (market sizing)",
+    description: "Number of listings in an area by industry and rating band. No listing data.",
+    costCategory: "discovery_api",
+  },
+  sweep_place_ids: {
+    method: "sweepPlaceIds",
+    label: "Sweep place IDs",
+    description: "Every place ID for an industry inside a box, a page at a time (ID-only search). Only the IDs are kept.",
+    costCategory: "discovery_api",
+  },
+  find_rated_places: {
+    method: "countPlacesInRect",
+    label: "Find places by rating",
+    description: "Counts, then lists the place IDs of, places in a box whose rating is within bounds. Only IDs are kept indefinitely.",
+    costCategory: "discovery_api",
+  },
 };
 
 export const DATA_USE_LABELS: Record<DataUse, string> = {

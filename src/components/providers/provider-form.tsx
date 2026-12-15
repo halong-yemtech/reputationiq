@@ -55,6 +55,8 @@ function capabilityDefaults(rows: CapabilityRow[]): CapabilityInput[] {
         retentionDays: "",
         freshnessHours: "24",
         responseMapping: "",
+        requestParams: "",
+        paginationParams: "",
       };
     }
     return {
@@ -71,6 +73,8 @@ function capabilityDefaults(rows: CapabilityRow[]): CapabilityInput[] {
       retentionDays: row.retention_days ? String(row.retention_days) : "",
       freshnessHours: String(Math.round((row.freshness_seconds / 3600) * 100) / 100),
       responseMapping: Object.keys(row.response_mapping).length ? JSON.stringify(row.response_mapping, null, 2) : "",
+      requestParams: Object.keys(row.request_params).length ? JSON.stringify(row.request_params, null, 2) : "",
+      paginationParams: Object.keys(row.pagination_params).length ? JSON.stringify(row.pagination_params) : "",
     };
   });
 }
@@ -319,6 +323,22 @@ function CapabilityEditor({
                   empty; nothing is guessed.
                 </FieldDescription>
                 <FieldError errors={[errors?.responseMapping]} />
+              </Field>
+              <Field data-invalid={Boolean(errors?.requestParams)}>
+                <FieldLabel htmlFor={`${base}.requestParams`}>Request parameters (JSON)</FieldLabel>
+                <Textarea
+                  id={`${base}.requestParams`}
+                  rows={3}
+                  className="font-mono text-xs"
+                  placeholder={'{\n  "types.cafes": "cafe,coffee_shop"\n}'}
+                  aria-invalid={Boolean(errors?.requestParams)}
+                  {...register(`${base}.requestParams`)}
+                />
+                <FieldDescription>
+                  Optional. Overrides such as <code>types.&lt;industry&gt;</code> or <code>query.&lt;industry&gt;</code>; built-in
+                  defaults apply where none is set. Never put a key or token here.
+                </FieldDescription>
+                <FieldError errors={[errors?.requestParams]} />
               </Field>
             </>
           ) : null}

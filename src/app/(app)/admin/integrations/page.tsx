@@ -18,7 +18,9 @@ import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader, SectionHeading } from "@/components/common/page-header";
 import { StatCard, StatCardGrid } from "@/components/common/stat-card";
 import { StatusBadge, humanise, toneForStatus } from "@/components/common/status-badge";
+import { SegmentedLinks } from "@/components/common/segmented-links";
 import { AllowedHosts } from "@/components/providers/allowed-hosts";
+import { ProviderCards } from "@/components/providers/provider-cards";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { fetchAllowedHosts, fetchProviderConfigs, type ProviderConfigRow } from "@/lib/data/queries";
@@ -41,7 +43,8 @@ function credentialState(p: ProviderConfigRow): "not_needed" | "set" | "missing"
   return p.credential_set_at ? "set" : "missing";
 }
 
-export default async function IntegrationsPage() {
+export default async function IntegrationsPage(props: PageProps<"/admin/integrations">) {
+  const layout = (await props.searchParams).layout === "table" ? "table" : "cards";
   const session = await requireOrganisation();
   const org = session.active;
   if (!can(org, "providers.manage")) return <AccessDenied permission="providers.manage" />;
@@ -188,55 +191,72 @@ export default async function IntegrationsPage() {
 
 
       <section className="space-y-3">
-        <SectionHeading title="Providers" description="Lower priority numbers are preferred. Retired providers are kept for their history." />
-        <DataTable
-          noun="providers"
-          searchPlaceholder="Name, key or address"
-          columns={[
-            { key: "provider", header: "Provider" },
-            { key: "kind", header: "Type", hideBelow: "lg" },
-            { key: "status", header: "Status" },
-            { key: "priority", header: "Priority", align: "right", format: "text" },
-            { key: "daily", header: "Daily limit", align: "right", format: "aud_micros", summary: "sum", hideBelow: "md" },
-            { key: "monthly", header: "Monthly limit", align: "right", format: "aud_micros", summary: "sum", hideBelow: "lg" },
-            { key: "credential", header: "Credential", hideBelow: "md" },
-            { key: "updated", header: "Updated", format: "date", hideBelow: "lg" },
-          ]}
-          facets={[
-            { key: "status", label: "Status", allLabel: "Any status", options: statuses.map((s) => ({ value: s, label: humanise(s) })) },
-            {
-              key: "kind",
-              label: "Type",
-              allLabel: "Any type",
-              options: [
-                { value: "mock", label: "Simulated" },
-                { value: "http", label: "HTTP" },
-              ],
-            },
-            {
-              key: "credential",
-              label: "Credential",
-              allLabel: "Any credential state",
-              options: (["missing", "set", "not_needed"] as const).map((c) => ({ value: c, label: CREDENTIAL_LABELS[c] })),
-            },
-          ]}
-          rows={rows}
-          defaultSort={{ key: "priority", dir: "asc" }}
-          empty={
-            <EmptyState
-              icon={BlocksIcon}
-              title="No providers configured"
-              description="Add a provider to start discovering businesses. New providers start as drafts."
-              action={
-                <Button variant="outline" asChild>
-                  <Link href="/admin/integrations/new">
-                    <PlusIcon /> Add provider
-                  </Link>
-                </Button>
-              }
+        <SectionHeading
+          title="Providers"
+          description="Most usable first. Lower priority numbers are preferred. Retired providers are kept for their history."
+          actions={
+            <SegmentedLinks
+              label="Layout"
+              value={layout}
+              options={[
+                { value: "cards", label: "Cards", href: "/admin/integrations" },
+                { value: "table", label: "Table", href: "/admin/integrations?layout=table" },
+              ]}
             />
           }
         />
+        {layout === "cards" && providers.length > 0 ? (
+          <ProviderCards providers={providers} hosts={hosts} />
+        ) : (
+          <DataTable
+            noun="providers"
+            searchPlaceholder="Name, key or address"
+            columns={[
+              { key: "provider", header: "Provider" },
+              { key: "kind", header: "Type", hideBelow: "lg" },
+              { key: "status", header: "Status" },
+              { key: "priority", header: "Priority", align: "right", format: "text" },
+              { key: "daily", header: "Daily limit", align: "right", format: "aud_micros", summary: "sum", hideBelow: "md" },
+              { key: "monthly", header: "Monthly limit", align: "right", format: "aud_micros", summary: "sum", hideBelow: "lg" },
+              { key: "credential", header: "Credential", hideBelow: "md" },
+              { key: "updated", header: "Updated", format: "date", hideBelow: "lg" },
+            ]}
+            facets={[
+              { key: "status", label: "Status", allLabel: "Any status", options: statuses.map((s) => ({ value: s, label: humanise(s) })) },
+              {
+                key: "kind",
+                label: "Type",
+                allLabel: "Any type",
+                options: [
+                  { value: "mock", label: "Simulated" },
+                  { value: "http", label: "HTTP" },
+                ],
+              },
+              {
+                key: "credential",
+                label: "Credential",
+                allLabel: "Any credential state",
+                options: (["missing", "set", "not_needed"] as const).map((c) => ({ value: c, label: CREDENTIAL_LABELS[c] })),
+              },
+            ]}
+            rows={rows}
+            defaultSort={{ key: "priority", dir: "asc" }}
+            empty={
+              <EmptyState
+                icon={BlocksIcon}
+                title="No providers configured"
+                description="Add a provider to start discovering businesses. New providers start as drafts."
+                action={
+                  <Button variant="outline" asChild>
+                    <Link href="/admin/integrations/new">
+                      <PlusIcon /> Add provider
+                    </Link>
+                  </Button>
+                }
+              />
+            }
+          />
+        )}
       </section>
 
       <SectionCard

@@ -15,7 +15,7 @@ import { cn } from "@/lib/utils";
 type Mark = "ok" | "warn" | "bad" | "none";
 
 const MARKS: Record<Mark, { icon: LucideIcon; className: string }> = {
-  ok: { icon: CheckIcon, className: "bg-brand/15 text-brand-link ring-brand/35" },
+  ok: { icon: CheckIcon, className: "bg-success/15 text-success ring-success/35" },
   warn: { icon: XIcon, className: "bg-warning/15 text-warning ring-warning/40" },
   bad: { icon: XIcon, className: "bg-destructive/12 text-destructive ring-destructive/35" },
   none: { icon: MinusIcon, className: "bg-surface-200 text-foreground-lighter ring-border-strong" },
