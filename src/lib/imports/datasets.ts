@@ -108,3 +108,11 @@ export type ScrapedReviewItem = z.infer<typeof scrapedReviewItemSchema>;
 
 /** Largest batch import_business_batch, import_scraped_listings and import_scraped_reviews accept. */
 export const IMPORT_BATCH_SIZE = 250;
+
+/**
+ * Batch sizes the Google Maps scrape import sends. Each listing runs the full
+ * business matcher, and a signed-in request must finish within the hosted
+ * database's 8-second statement timeout, so batches stay well below the limit.
+ */
+export const SCRAPE_LISTING_BATCH_SIZE = 50;
+export const SCRAPE_REVIEW_BATCH_SIZE = 100;

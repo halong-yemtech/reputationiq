@@ -911,7 +911,14 @@ The owner decided to store Google Maps listings and reviews scraped with scrape.
   - It reads both exports in the browser and needs an acknowledgement before it imports.
   - The imports table gains a Reviews column and a "Not licensed" badge.
 - Provider screens show the `file` type. A file source has a read-only summary instead of the form, and only *Retire* as a status action. Discovery campaigns cannot pick it.
-- Checked: typecheck and lint pass. Tests were not run, and the migration has not been applied anywhere yet.
+- Checked: typecheck and lint pass. Tests were not run before merging. The migration was applied to the hosted project on 2026-12-15, after PR #33.
+
+## Google Maps scrape import fixes (2026-12-15, branch `fix/gmaps-scrape-import`)
+
+- The first real import failed at its first batch with "Something went wrong". The ID checks used regular expressions such as `^[A-Za-z0-9_-]{10,300}$`, but PostgreSQL allows a repetition count of at most 255. Every call to `import_scraped_listings` and `import_scraped_reviews` therefore raised `2201B`.
+- Migration `20261215000200_gmaps_scrape_import_fixes` replaces both functions, checking lengths separately. Nothing else changes, and `20261215000100` is left as applied.
+- The import now sends 50 listings or 100 reviews per request, not 250. Each listing runs the full matcher, and signed-in requests on the hosted database stop after 8 seconds (`statement_timeout` of `authenticated`).
+- Checked by running both real exports through the RPCs on PGlite (a scratch script, not a committed test).
 
 ## Next
 
