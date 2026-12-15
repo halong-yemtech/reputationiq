@@ -1,4 +1,4 @@
-import { BanIcon, BotIcon, GlobeIcon, MailXIcon, ScaleIcon, ShieldBanIcon, UserIcon } from "lucide-react";
+import { BanIcon, BotIcon, GlobeIcon, MailSearchIcon, MailXIcon, ScaleIcon, ShieldBanIcon, UserIcon } from "lucide-react";
 import type { Metadata } from "next";
 import { AccessDenied } from "@/components/common/access-denied";
 import { DataTable, type DataRow } from "@/components/common/data-table";
@@ -9,7 +9,7 @@ import { PageHeader, SectionHeading } from "@/components/common/page-header";
 import { SegmentedLinks } from "@/components/common/segmented-links";
 import { StatCard, StatCardGrid } from "@/components/common/stat-card";
 import { StatusBadge, humanise } from "@/components/common/status-badge";
-import { AddSuppressionForm, OutreachPolicyForm, RemoveSuppressionButton } from "@/components/outreach/admin-forms";
+import { AddSuppressionForm, OutreachPolicyForm, RemoveSuppressionButton, WebsiteLookupPolicyForm } from "@/components/outreach/admin-forms";
 import { fetchOutreachPolicy, fetchProfileNames, fetchSuppressions } from "@/lib/data/queries";
 import { createClient } from "@/lib/supabase/server";
 import { can, requireOrganisation } from "@/server/auth/session";
@@ -139,6 +139,28 @@ export default async function CompliancePage(props: PageProps<"/admin/compliance
         {policy.changed_at ? (
           <p className="mt-3 text-xs text-foreground-lighter">
             Last changed <DateTime value={policy.changed_at} />
+          </p>
+        ) : null}
+      </SectionCard>
+
+      <SectionCard
+        title="Website lookups"
+        icon={MailSearchIcon}
+        description={
+          <>
+            Lets staff find the email addresses a business publishes on its own website (Contacts, Find email on website, or Find missing
+            emails on the business list). Off by default; only an owner can change it.
+          </>
+        }
+      >
+        <WebsiteLookupPolicyForm
+          organisationId={org.organisation_id}
+          enabled={policy.allow_website_lookups}
+          isOwner={canCompliance && org.role_rank >= 100}
+        />
+        {policy.website_lookups_changed_at ? (
+          <p className="mt-3 text-xs text-foreground-lighter">
+            Last changed <DateTime value={policy.website_lookups_changed_at} />
           </p>
         ) : null}
       </SectionCard>

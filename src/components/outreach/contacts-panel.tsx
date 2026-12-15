@@ -1,7 +1,8 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { DownloadIcon, PlusIcon, ShieldCheckIcon } from "lucide-react";
+import { DownloadIcon, MailSearchIcon, PlusIcon, ShieldCheckIcon, TriangleAlertIcon } from "lucide-react";
+import Link from "next/link";
 import { useState, useTransition } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
@@ -24,7 +25,7 @@ import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import type { ConsentRecord, Contact } from "@/lib/data/queries";
+import type { ConsentRecord, Contact, EmailLookup } from "@/lib/data/queries";
 import {
   addContactSchema,
   EXPRESS_EVIDENCE_KINDS,
@@ -36,6 +37,7 @@ import {
   addBusinessContact,
   recordMarketingConsent,
   requestContactFetch,
+  requestEmailLookup,
   updateBusinessContact,
   verifyMarketingConsent,
   withdrawMarketingConsent,
@@ -155,7 +157,15 @@ function ConsentDialog({ contact }: { contact: Contact }) {
   const [open, setOpen] = useState(false);
   const form = useForm<RecordConsentValues>({
     resolver: zodResolver(recordConsentSchema),
-    defaultValues: { contactId: contact.id, basis: "express", evidenceKind: "form_submission", reference: "", url: "", capturedAt: "", note: "" },
+    defaultValues: {
+      contactId: contact.id,
+      basis: "express",
+      evidenceKind: "form_submission",
+      reference: "",
+      url: contact.source === "website" && contact.source_detail?.startsWith("http") ? contact.source_detail : "",
+      capturedAt: "",
+      note: "",
+    },
   });
   const basis = useWatch({ control: form.control, name: "basis" });
   const errors = form.formState.errors;
@@ -306,6 +316,70 @@ function FetchContactsButton({ businessId }: { businessId: string }) {
   );
 }
 
+function FindEmailButton({ businessId, available, reason }: { businessId: string; available: boolean; reason: string | null }) {
+  const [pending, start] = useTransition();
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      disabled={pending || !available}
+      title={reason ?? undefined}
+      onClick={() =>
+        start(async () => {
+          const r = await requestEmailLookup({ businessId });
+          if (r.ok) toast.success("Looking for email addresses on the business's website. Found addresses still need consent before any email.");
+          else toast.error(r.error);
+        })
+      }
+    >
+      <MailSearchIcon /> {pending ? "Queuing…" : "Find email on website"}
+    </Button>
+  );
+}
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-AU")} ${n === 1 ? one : many}`;
+
+const NOTICE_SENTENCE = "A page says the business does not want unsolicited commercial email.";
+
+/** One line on the latest website email lookup. */
+function LookupStatus({ lookup }: { lookup: EmailLookup }) {
+  const site = lookup.domain ?? "the website";
+  const pages = plural(lookup.pages_checked, "page");
+  const text: Record<EmailLookup["status"], string> = {
+    requested: `Looking for email addresses on ${site}…`,
+    found: `Found ${plural(lookup.emails_found, "address", "addresses")} on ${pages} of ${site} (${lookup.emails_added.toLocaleString("en-AU")} new).`,
+    none_found: `No published email address on ${pages} of ${site}.`,
+    robots_blocked: `${site} does not allow automated reading (robots.txt), so it was not read.`,
+    unreachable: `${site} could not be reached.`,
+    redirected_elsewhere: `${site} sends visitors to another domain, so it was not read.`,
+    not_own_site: `${site} is not the business's own site, so it was not read.`,
+    no_website: "No website on record.",
+    lookups_off: "Not read: website lookups were turned off.",
+  };
+  const when = lookup.status === "requested" ? lookup.requested_at : (lookup.checked_at ?? lookup.requested_at);
+  // The notice has its own line below; the rest of the detail (why a site was not read, skipped addresses) is shown as is.
+  const detail = lookup.detail?.replace(NOTICE_SENTENCE, "").trim() || null;
+  return (
+    <div role="status" className="space-y-1 rounded-md border bg-surface-100 px-3 py-2 text-xs text-foreground-light">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <MailSearchIcon className="size-3.5 shrink-0 text-foreground-lighter" aria-hidden />
+        <span>{text[lookup.status]}</span>
+        {lookup.is_simulated ? <span className="text-foreground-lighter">Simulated for a test business; no request was made.</span> : null}
+        <span className="text-foreground-lighter">
+          <DateTime value={when} />
+        </span>
+      </div>
+      {detail ? <div className="text-foreground-lighter">{detail}</div> : null}
+      {lookup.no_marketing_notice ? (
+        <div className="flex items-center gap-1.5 text-warning">
+          <TriangleAlertIcon className="size-3.5 shrink-0" aria-hidden />
+          The site says it does not want unsolicited commercial email, so consent cannot be inferred from publication.
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 function eligibilityText(key: string): string {
   return key === "not_email" ? "Not used for email" : (ELIGIBILITY_LABEL[key as keyof typeof ELIGIBILITY_LABEL] ?? humanise(key));
 }
@@ -377,12 +451,22 @@ export function ContactsPanel({
   canManage,
   canVerify,
   names,
+  website = null,
+  emailLookup = null,
+  lookupsEnabled = false,
+  isSynthetic = false,
 }: {
   businessId: string;
   contacts: Contact[];
   canManage: boolean;
   canVerify: boolean;
   names: Record<string, string>;
+  /** The business's website domain; a lookup needs one. */
+  website?: string | null;
+  emailLookup?: EmailLookup | null;
+  /** Whether an owner has turned website lookups on (test businesses are always simulated). */
+  lookupsEnabled?: boolean;
+  isSynthetic?: boolean;
 }) {
   const currentConsent = (c: Contact) => c.consents.find((m) => !m.withdrawn_at);
   const eligibilityKey = (c: Contact) => (c.kind === "email" ? c.eligibility.status : "not_email");
@@ -415,6 +499,7 @@ export function ContactsPanel({
               <span className="font-mono text-xs">{c.value}</span>
               {c.status !== "active" ? <StatusBadge tone="neutral">{humanise(c.status)}</StatusBadge> : null}
               {c.is_harvested ? <StatusBadge tone="critical">Harvested</StatusBadge> : null}
+              {c.no_marketing_notice ? <StatusBadge tone="warning">Site says no unsolicited email</StatusBadge> : null}
             </div>
             <div className="text-xs text-foreground-lighter">{[c.display_name, c.role_title].filter(Boolean).join(" · ") || humanise(c.kind)}</div>
           </div>
@@ -423,7 +508,13 @@ export function ContactsPanel({
         source: (
           <div className="max-w-56 text-xs whitespace-normal">
             {humanise(c.source)}
-            {c.source_detail ? <div className="text-foreground-lighter">{c.source_detail}</div> : null}
+            {c.source === "website" && c.source_detail?.startsWith("http") ? (
+              <a href={c.source_detail} target="_blank" rel="noopener noreferrer" className="block break-all text-brand-link">
+                {c.source_detail}
+              </a>
+            ) : c.source_detail ? (
+              <div className="text-foreground-lighter">{c.source_detail}</div>
+            ) : null}
             {c.source === "provider" ? (
               <div className="text-foreground-lighter">Licence: {c.permitted_uses.map(humanise).join(", ") || "none"}</div>
             ) : null}
@@ -472,8 +563,29 @@ export function ContactsPanel({
         <div className="flex flex-wrap gap-2">
           <AddContactDialog businessId={businessId} />
           <FetchContactsButton businessId={businessId} />
+          <FindEmailButton
+            businessId={businessId}
+            available={Boolean(website) && (lookupsEnabled || isSynthetic)}
+            reason={
+              !website
+                ? "This business has no website on record."
+                : !lookupsEnabled && !isSynthetic
+                  ? "Website lookups are off. An owner can turn them on under Admin, Compliance."
+                  : null
+            }
+          />
         </div>
       ) : null}
+      {canManage && website && !lookupsEnabled && !isSynthetic ? (
+        <p className="text-xs text-foreground-lighter">
+          Finding emails on the business&apos;s website is off. An owner can turn website lookups on under{" "}
+          <Link href="/admin/compliance" className="text-brand-link">
+            Admin, Compliance
+          </Link>
+          .
+        </p>
+      ) : null}
+      {emailLookup ? <LookupStatus lookup={emailLookup} /> : null}
       <DataTable
         noun="contacts"
         searchPlaceholder="Address, name, role or source"

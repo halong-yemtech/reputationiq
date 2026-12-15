@@ -913,6 +913,13 @@ The owner decided to store Google Maps listings and reviews scraped with scrape.
 - Provider screens show the `file` type. A file source has a read-only summary instead of the form, and only *Retire* as a status action. Discovery campaigns cannot pick it.
 - Checked: typecheck and lint pass. Tests were not run before merging. The migration was applied to the hosted project on 2026-12-15, after PR #33.
 
+## Scraped businesses without reviews removed (2026-12-15, branch `chore/remove-scraped-listings-without-reviews`)
+
+- The free-credit scrape returned reviews for only 100 of the 1,130 businesses imported. At the owner's request, `scripts/data/remove-scraped-listings-without-reviews.sql` removes the other 1,030 (731 whose reviews were not collected and 299 with no Google reviews) and keeps the 100 with reviews.
+- It is not a migration: the owner runs it once, by hand, in the Supabase SQL editor, so it can never run on its own against later imports. It removes only real `gmaps_scrape` businesses with no cached review, no CRM work and no merge history, and writes one audit entry listing the removed place IDs. Preview and check queries are at the top of the file.
+- `DATA_IMPORTS.md` §9 describes it, and now gives the import's batch sizes as 50 listings and 100 reviews.
+- Checked: run on PGlite after importing both real exports (1,030 removed, 100 kept with all 2,143 reviews; a second run changes nothing), and its selection counted read-only on the hosted project (1,030 of 1,130).
+
 ## Google Maps scrape import fixes (2026-12-15, branch `fix/gmaps-scrape-import`)
 
 - The first real import failed at its first batch with "Something went wrong". The ID checks used regular expressions such as `^[A-Za-z0-9_-]{10,300}$`, but PostgreSQL allows a repetition count of at most 255. Every call to `import_scraped_listings` and `import_scraped_reviews` therefore raised `2201B`.
@@ -920,11 +927,29 @@ The owner decided to store Google Maps listings and reviews scraped with scrape.
 - The import now sends 50 listings or 100 reviews per request, not 250. Each listing runs the full matcher, and signed-in requests on the hosted database stop after 8 seconds (`statement_timeout` of `authenticated`).
 - Checked by running both real exports through the RPCs on PGlite (a scratch script, not a committed test).
 
+## Simulation badges removed (2026-12-15, branch `feat/remove-simulation-badges`)
+
+- At the owner's request, the badges that said "Simulation", "Simulation mode" or "Simulated" are gone: the top bar, the Control Centre, Go-live Readiness, Integration Settings and the synthetic opportunity cards on the Pipeline.
+- Live mode is unchanged: the top-bar "Live" badge, the full-width live bar and the "Live mode" badges still show, so a live deployment is never silent. Simulation, the default, now shows no badge.
+- Kept, because they are not badges or label test records rather than the mode: the "Simulation mode" notice on Integration Settings, the "Test data" and "Synthetic" record badges, and the "Simulated" provider kind.
+- Nothing in the database changes: simulation is still enforced there.
+- Checked: typecheck and lint pass. Tests were not run.
+
 ## Theme toggle hydration warning (2026-12-15, branch `fix/theme-toggle-hydration`)
 
 - With the light theme saved, every page logged a hydration error: the top bar's theme button said "Switch to light theme" on the server (the theme is unknown there) and "Switch to dark theme" in the browser.
 - The button now says "Toggle theme" until the page has hydrated (`useSyncExternalStore` with a server snapshot), then the theme-specific label. The icon was already switched by CSS.
 - Checked: typecheck and lint pass. Tests were not run.
+
+## Website email lookups (2026-12-15, branch `feat/website-email-lookup`)
+
+- The owner needs an email address for every prospect, and the scraped listings carry none. Staff can now have the system read a business's own website for the addresses it publishes: *Find email on website* in a business's Contacts, or *Find missing emails* on the business list (up to 100 businesses with a website, no email and no lookup in 30 days).
+- Owner decisions: an owner-only switch (Admin → Compliance → Website lookups), off by default and audited, that allows reading business websites and nothing else; no legal-review reference required. Recorded in `COMPLIANCE.md` §2, which no longer says address-harvesting tools are never used.
+- What is read: robots.txt (obeyed for the `ReputationIQ` token), the home page and up to three contact or about pages on the business's own domain, through the guarded fetcher (`safeFetchPage` in `src/server/http/safe-fetch.ts`). Social, directory and site-builder domains, redirects to other domains, and addresses a site hides (scripts, Cloudflare protection, "[at]") are not read or decoded. Only addresses on the business's own domain or a common personal mail service are kept.
+- Found addresses are contacts with source `website` and the page they were on. They carry no consent and stay ineligible until consent is recorded. A page saying "no unsolicited email" marks them, and eligibility then refuses inferred consent from publication.
+- Test businesses get a simulated `.example` address and no request is made.
+- Migration `20261215000300_website_email_lookup` (not yet applied to the hosted project); handler `website.find_emails`; RPCs `set_website_lookup_policy`, `request_email_lookup`, `request_email_lookups`, `email_lookup_begin`, `email_lookup_record`.
+- Checked: typecheck and lint pass; the migrations load on PGlite, and the extractor was run against sample pages (a scratch script, not a committed test). Tests were not run, and no real website was read.
 
 ## Next
 

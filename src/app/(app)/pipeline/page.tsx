@@ -84,7 +84,7 @@ export default async function PipelinePage() {
         subtitle: [r.business.suburb, r.business.state].filter(Boolean).join(" ") || undefined,
         aside: r.latest_quote_total_cents !== null ? formatAud(r.latest_quote_total_cents) : undefined,
         meta:
-          r.pending_drafts > 0 || r.escalation_reason || r.is_synthetic ? (
+          r.pending_drafts > 0 || r.escalation_reason ? (
             <>
               {r.pending_drafts > 0 ? (
                 <StatusBadge tone="warning">
@@ -92,7 +92,6 @@ export default async function PipelinePage() {
                 </StatusBadge>
               ) : null}
               {r.escalation_reason ? <StatusBadge tone="critical">{humanise(r.escalation_reason)}</StatusBadge> : null}
-              {r.is_synthetic ? <StatusBadge tone="neutral">Simulated</StatusBadge> : null}
             </>
           ) : undefined,
         footer: (

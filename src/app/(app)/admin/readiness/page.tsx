@@ -5,7 +5,6 @@ import {
   CircleXIcon,
   ClipboardCheckIcon,
   ClipboardListIcon,
-  FlaskConicalIcon,
   KeyRoundIcon,
   MailIcon,
   ServerIcon,
@@ -94,12 +93,7 @@ export default async function ReadinessPage() {
                 <ZapIcon aria-hidden />
                 Live mode
               </StatusBadge>
-            ) : (
-              <StatusBadge tone="info">
-                <FlaskConicalIcon aria-hidden />
-                Simulation mode
-              </StatusBadge>
-            )}
+            ) : null}
             <span className="text-xs text-foreground-lighter">
               Checked <DateTime value={readiness.checked_at} relative={false} />
             </span>
