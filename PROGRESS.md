@@ -913,6 +913,13 @@ The owner decided to store Google Maps listings and reviews scraped with scrape.
 - Provider screens show the `file` type. A file source has a read-only summary instead of the form, and only *Retire* as a status action. Discovery campaigns cannot pick it.
 - Checked: typecheck and lint pass. Tests were not run before merging. The migration was applied to the hosted project on 2026-12-15, after PR #33.
 
+## Scraped businesses without reviews removed (2026-12-15, branch `chore/remove-scraped-listings-without-reviews`)
+
+- The free-credit scrape returned reviews for only 100 of the 1,130 businesses imported. At the owner's request, `scripts/data/remove-scraped-listings-without-reviews.sql` removes the other 1,030 (731 whose reviews were not collected and 299 with no Google reviews) and keeps the 100 with reviews.
+- It is not a migration: the owner runs it once, by hand, in the Supabase SQL editor, so it can never run on its own against later imports. It removes only real `gmaps_scrape` businesses with no cached review, no CRM work and no merge history, and writes one audit entry listing the removed place IDs. Preview and check queries are at the top of the file.
+- `DATA_IMPORTS.md` §9 describes it, and now gives the import's batch sizes as 50 listings and 100 reviews.
+- Checked: run on PGlite after importing both real exports (1,030 removed, 100 kept with all 2,143 reviews; a second run changes nothing), and its selection counted read-only on the hosted project (1,030 of 1,130).
+
 ## Google Maps scrape import fixes (2026-12-15, branch `fix/gmaps-scrape-import`)
 
 - The first real import failed at its first batch with "Something went wrong". The ID checks used regular expressions such as `^[A-Za-z0-9_-]{10,300}$`, but PostgreSQL allows a repetition count of at most 255. Every call to `import_scraped_listings` and `import_scraped_reviews` therefore raised `2201B`.

@@ -208,7 +208,9 @@ These are separate, explicit owner decisions (`COMPLIANCE.md` §11):
 1. Apply the migration to the database (`supabase db push`).
 2. Data Sources → *Import the Google Maps scrape*.
 3. Choose the listings export, then the reviews export.
-4. Tick the acknowledgement and press *Import*. Listings are sent first, then reviews, in batches of 250. A batch sent twice is applied once.
+4. Tick the acknowledgement and press *Import*. Listings are sent first, in batches of 50, then reviews, in batches of 100, so each request stays under the hosted database's 8-second limit. A batch sent twice is applied once.
 5. After the import, delete the export files from the machine; the CRM holds what it needs.
+
+**Businesses without reviews removed (2026-12-15).** The free credits covered reviews for only 100 of the 1,130 businesses imported. At the owner's request, the other 1,030 are removed by `scripts/data/remove-scraped-listings-without-reviews.sql`, which the owner runs once by hand in the Supabase SQL editor: 731 whose Google reviews were not collected and 299 with no Google reviews. It is not a migration, so it never runs on its own against later imports. It removes only real businesses from this source that have no cached review and no CRM work (opportunity, client, contact, conversation, email, quotation, agreement, invoice, case and so on) and no merge history; anything else is kept. Their identifiers, snapshots and website checks go with them. One audit entry (`business.removed_without_reviews`) lists the removed place IDs. Importing the same listings export again would add them back, so import only listings whose reviews are in the reviews export.
 
 **Reversing it.** Retire the source to stop further imports. Removing the stored data needs a deletion of its `review_cache` rows, `external_business_snapshots` rows and the businesses it created; there is no button for this yet.
