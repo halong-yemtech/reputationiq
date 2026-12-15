@@ -1,5 +1,6 @@
 import "server-only";
 import { lookup as dnsLookup, type LookupAddress } from "node:dns";
+import http from "node:http";
 import https from "node:https";
 import { BlockList, isIP } from "node:net";
 import type { Readable } from "node:stream";
@@ -17,6 +18,11 @@ import type { Readable } from "node:stream";
  *    the address that was checked (no DNS rebinding window);
  *  - redirects are followed manually, only to the same host, at most 3;
  *  - responses must be JSON and are capped in size and time.
+ *
+ * safeFetchPage reads one web page of a business's own site for website email
+ * lookups (owner-approved; docs/COMPLIANCE.md §2) with the same address checks:
+ * http or https on the standard ports, only the hosts given (the business's
+ * domain and its www. form, also across redirects), HTML or plain text only.
  */
 
 export type SafeFetchErrorKind =
@@ -339,5 +345,126 @@ export async function safeFetchJson(rawUrl: string, options: SafeFetchOptions): 
     if (error instanceof SafeFetchError) throw error;
     if (signal.aborted) throw new SafeFetchError("timeout", "The provider did not answer in time.");
     throw new SafeFetchError("network", "The provider could not be reached.");
+  }
+}
+
+// ---------------------------------------------------------------- web pages
+
+/** Validates a page URL: http(s) on the standard port, a hostname (not an IP) from the allowed hosts. */
+export function checkPageUrl(raw: string, allowedHosts: readonly string[]): URL {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new SafeFetchError("invalid_url", "The page URL is not valid.");
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") {
+    throw new SafeFetchError("invalid_url", "Pages are read over http or https only.");
+  }
+  if (url.port !== "" && url.port !== (url.protocol === "https:" ? "443" : "80")) {
+    throw new SafeFetchError("invalid_url", "Pages are read on the standard ports only.");
+  }
+  if (url.username || url.password) throw new SafeFetchError("invalid_url", "Credentials must not appear in the URL.");
+  if (isIP(url.hostname.replace(/^\[|\]$/g, "")) !== 0) {
+    throw new SafeFetchError("invalid_url", "Pages must be addressed by hostname, not an IP address.");
+  }
+  if (!allowedHosts.includes(url.hostname.toLowerCase())) {
+    throw new SafeFetchError("host_not_allowed", `${url.hostname} is not the business's own site.`);
+  }
+  return url;
+}
+
+/** Node http/https with the checked address pinned through the socket's lookup. */
+const pageTransport: Transport = (req) =>
+  new Promise((resolve, reject) => {
+    const options = {
+      method: req.method,
+      headers: req.headers,
+      signal: req.signal,
+      lookup: (_host: string, _options: unknown, callback: (error: Error | null, address: string, family: number) => void) =>
+        callback(null, req.address.address, req.address.family),
+    };
+    const onResponse = (response: http.IncomingMessage) =>
+      resolve({ status: response.statusCode ?? 0, headers: response.headers, body: response });
+    const request =
+      req.url.protocol === "https:"
+        ? https.request(req.url, { ...options, servername: req.url.hostname }, onResponse)
+        : http.request(req.url, options, onResponse);
+    request.on("error", reject);
+    request.end();
+  });
+
+export interface SafePageOptions {
+  allowedHosts: readonly string[];
+  userAgent: string;
+  timeoutMs: number;
+  maxBytes?: number;
+  signal?: AbortSignal;
+  /** Test seams; production uses DNS and http(s). */
+  resolver?: Resolver;
+  transport?: Transport;
+}
+
+export interface SafePageResult {
+  status: number;
+  /** The URL that answered, after redirects. */
+  url: string;
+  contentType: string | null;
+  /** The body for HTML and plain text; empty for anything else (not downloaded). */
+  text: string;
+  latencyMs: number;
+}
+
+const MAX_PAGE_REDIRECTS = 5;
+export const DEFAULT_PAGE_MAX_BYTES = 1_500_000;
+
+/** Reads one page of an allowed site (following at most 5 redirects within the allowed hosts). */
+export async function safeFetchPage(rawUrl: string, options: SafePageOptions): Promise<SafePageResult> {
+  const started = performance.now();
+  const timeout = AbortSignal.timeout(options.timeoutMs);
+  const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
+  const transport = options.transport ?? pageTransport;
+  const maxBytes = options.maxBytes ?? DEFAULT_PAGE_MAX_BYTES;
+  const headers = checkHeaders({
+    "user-agent": options.userAgent,
+    accept: "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.1",
+    "accept-language": "en-AU,en;q=0.9",
+  });
+
+  let url = checkPageUrl(rawUrl, options.allowedHosts);
+  try {
+    for (let hop = 0; ; hop += 1) {
+      const address = await resolvePublicAddress(url.hostname, options.resolver);
+      if (signal.aborted) throw new SafeFetchError("timeout", "The site did not answer in time.");
+      const response = await transport({ url, address, method: "GET", headers, body: null, signal });
+      if (response.status >= 300 && response.status < 400 && response.headers.location) {
+        response.body.destroy?.();
+        if (hop >= MAX_PAGE_REDIRECTS) throw new SafeFetchError("network", "The site redirected too many times.");
+        const location = Array.isArray(response.headers.location) ? response.headers.location[0]! : response.headers.location;
+        let target: URL;
+        try {
+          target = new URL(location, url);
+        } catch {
+          throw new SafeFetchError("network", "The site sent an invalid redirect.");
+        }
+        if (!options.allowedHosts.includes(target.hostname.toLowerCase())) {
+          throw new SafeFetchError("redirect_blocked", `The site redirects to ${target.hostname}, which is not the business's own domain.`);
+        }
+        url = checkPageUrl(target.toString(), options.allowedHosts);
+        continue;
+      }
+      const rawType = response.headers["content-type"];
+      const contentType = (Array.isArray(rawType) ? rawType[0] : rawType)?.trim() || null;
+      if (!/^(text\/html|application\/xhtml\+xml|text\/plain)(\s*;|$)/i.test(contentType ?? "")) {
+        response.body.destroy?.();
+        return { status: response.status, url: url.toString(), contentType, text: "", latencyMs: Math.round(performance.now() - started) };
+      }
+      const text = await readCapped(response, maxBytes);
+      return { status: response.status, url: url.toString(), contentType, text, latencyMs: Math.round(performance.now() - started) };
+    }
+  } catch (error) {
+    if (error instanceof SafeFetchError) throw error;
+    if (signal.aborted) throw new SafeFetchError("timeout", "The site did not answer in time.");
+    throw new SafeFetchError("network", "The site could not be reached.");
   }
 }

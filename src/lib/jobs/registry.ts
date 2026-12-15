@@ -22,6 +22,7 @@ import { reviewAssessHandler } from "./handlers/review-assess";
 import { reviewFetchPageHandler } from "./handlers/review-fetch-page";
 import { selfTestHandler } from "./handlers/self-test";
 import { statisticsRefreshHandler } from "./handlers/statistics-refresh";
+import { websiteFindEmailsHandler } from "./handlers/website-find-emails";
 import type { JobHandler } from "./types";
 
 /**
@@ -54,6 +55,7 @@ export const JOB_HANDLERS: readonly JobHandler<unknown>[] = [
   placeLinkBusinessHandler as JobHandler<unknown>,
   marketCountCellHandler as JobHandler<unknown>,
   placeSweepCellHandler as JobHandler<unknown>,
+  websiteFindEmailsHandler as JobHandler<unknown>,
 ];
 
 export const handlerRegistry: ReadonlyMap<string, JobHandler<unknown>> = new Map(

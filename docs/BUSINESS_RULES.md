@@ -153,7 +153,7 @@ Applied to every listing in `private.ingest_business` (called by `discovery_reco
 ## 2c. Implemented processes (Phase 4: outreach)
 
 Details in `EMAIL_ENGINE.md` §11 and `COMPLIANCE.md` §2.
-- **Contacts** are entered by staff (with their source) or fetched from a provider under licence. A published address is never consent.
+- **Contacts** are entered by staff (with their source), fetched from a provider under licence, or found on the business's own website by a website email lookup (owner-enabled; `COMPLIANCE.md` §2). A published address is never consent; an address from a site that says it wants no unsolicited email can never rely on inferred consent from publication.
 - **Eligibility** for commercial email is decided by the database immediately before every send: express consent with evidence, or verified inferred consent; never with a suppression, a harvested address, or a provider contact whose licence excludes outreach.
 - **Templates** are owner-supplied, versioned and approved; approved versions never change.
 - **Campaigns** need an administrator's approval before the first activation and after any material change. One active sequence per business. Any real reply, unsubscribe, hard bounce, complaint, decline, loss of eligibility or of the opportunity's qualification stops the sequence; automatic replies pause it.

@@ -9,6 +9,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { consoleLogger } from "@/server/jobs/logger";
 // Registers the reviewed live adapters (unused unless a provider is live).
 import "@/server/providers";
+// Registers the website page fetcher (used only for owner-approved website email lookups).
+import "@/server/website";
 import { createSupabaseJobStore, createSupabaseRpc } from "@/server/jobs/supabase-job-store";
 
 /**
