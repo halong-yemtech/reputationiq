@@ -7,7 +7,7 @@ import { providerCredentialSchema, resolveBusinessDataProvider } from "@/lib/pro
 import { liveListingSchema, providerRuntimeSchema, type LiveListing } from "@/lib/providers/types";
 import { deploymentLiveFlag, resolveExecutionMode } from "@/lib/safety/live-mode";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { liveListingSchemaInput, placeLiveSchemaInput } from "@/lib/validation/schemas";
+import { liveListingSchemaInput } from "@/lib/validation/schemas";
 // Registers the reviewed live adapters (used only when the provider is live).
 import "@/server/providers";
 import { callAsUser } from "./rpc";
@@ -47,18 +47,6 @@ export async function loadLiveListing(input: unknown): Promise<ActionResult<Live
   const parsed = liveListingSchemaInput.safeParse(input);
   if (!parsed.success) return fail("The request was not valid.");
   return runLiveListing(await callAsUser<unknown>("live_listing_begin", { p_business_id: parsed.data.businessId }));
-}
-
-/** The same, for a place found by a sweep (it need not be in the CRM). */
-export async function loadPlaceLiveListing(input: unknown): Promise<ActionResult<LiveListingResult>> {
-  const parsed = placeLiveSchemaInput.safeParse(input);
-  if (!parsed.success) return fail("The request was not valid.");
-  return runLiveListing(
-    await callAsUser<unknown>("place_live_begin", {
-      p_organisation_id: parsed.data.organisationId,
-      p_place_id: parsed.data.placeId,
-    }),
-  );
 }
 
 async function runLiveListing(begun: ActionResult<unknown>): Promise<ActionResult<LiveListingResult>> {

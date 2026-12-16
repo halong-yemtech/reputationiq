@@ -25,7 +25,6 @@ import {
   PROVIDER_CONFIG_COLUMNS,
   PROVIDER_REQUEST_COLUMNS,
   providerConfigRowSchema,
-  providerOverviewRowSchema,
   providerRequestRowSchema,
   RUN_COLUMNS,
   runRowSchema,
@@ -92,14 +91,6 @@ describe("Phase 2 read models parse real database output", () => {
 
     const hosts = z.array(allowedHostRowSchema).parse(await selectAsOwner(ALLOWED_HOST_COLUMNS, "provider_allowed_hosts"));
     expect(hosts.map((h) => h.host)).toEqual(["api.acme-data.com.au"]);
-
-    const overview = z
-      .array(providerOverviewRowSchema)
-      .parse(await rpcAsOwner("select public.get_provider_overview($1) as value", [owner.orgId]));
-    const mockOverview = overview.find((o) => o.key === "mock")!;
-    expect(mockOverview.requests_today).toBeGreaterThan(0);
-    expect(mockOverview.spend_today_micros).toBeGreaterThan(0);
-    expect(mockOverview.circuit_status).toBe("closed");
 
     const requests = z.array(providerRequestRowSchema).parse(await selectAsOwner(PROVIDER_REQUEST_COLUMNS, "provider_requests"));
     expect(requests.length).toBeGreaterThan(0);

@@ -2,6 +2,8 @@
 
 Every business process and state transition. **Implemented** rules are enforced in the database and covered by tests. **Specified** rules come from the product specification and become enforced code in the phase shown. Where they are drafted here before implementation, treat them as the design to review, not as current behaviour.
 
+> **2026-12-16:** the negotiation, quote, agreement, review case, experiment, forecast, market map and place sweep processes were removed. The order flow that replaced them (offer email → visit → order → approval → report to Google by hand → Google's decision → invoice → payment) is in `ORDER_FLOW.md`. Sections below about the removed processes are kept as reference only.
+
 ## 1. Global rules (all phases)
 
 | # | Rule | Enforcement |
@@ -150,7 +152,7 @@ Applied to every listing in `private.ingest_business` (called by `discovery_reco
   - Money is integer cents (planning price) or integer micros (costs).
   - **The planning price is a ranking assumption, never a price or term.**
 - **Scoring** (`opportunity.score`) runs after assessment, after each verification, on staff request and after material changes to estimates. Every score is kept with its model and scorer versions. Formulas: `STATISTICAL_MODELS.md` §15.
-- **Estimates** (`statistics.refresh_estimates`) are recomputed hourly, on staff request and on model activation. Method: `STATISTICAL_MODELS.md` §15.
+- **Estimates** are no longer recomputed (the statistics refresh was removed on 2026-12-16): scoring uses the last stored estimates, or the model's priors where there are none.
 
 ## 2c. Implemented processes (Phase 4: outreach)
 

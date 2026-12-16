@@ -2,6 +2,8 @@
 
 Every formula, denominator, assumption, method, uncertainty interval and known limitation used for measurement, estimation and forecasting (specification §24–32).
 
+> **2026-12-16:** the Phase 8 analytics (funnel, cohorts, survival, A/B tests, Monte Carlo forecasts, unit economics, profitability) and the hourly estimate refresh were removed with the move to the simpler order flow (`ORDER_FLOW.md`). Staff now see plain sales figures by day, week and month (`get_sales_stats`). What remains in code from this document: §5 (Wilson, Beta-Binomial, shrinkage) and §6.1–6.2 for opportunity scoring, and §13. The rest is kept as reference.
+
 **Status.**
 
 | Part | Status |

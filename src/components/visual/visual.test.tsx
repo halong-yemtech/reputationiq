@@ -1,7 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { CASE_PHASES } from "@/lib/cases/lifecycle";
 import { Board } from "./board";
 import { LifecycleStepper } from "./lifecycle-stepper";
 import { DistributionRows, SegmentedBar } from "./segmented-bar";
@@ -11,6 +10,14 @@ const SERIES = [
   { key: "a", label: "Under 3.0", color: "var(--rate-1)" },
   { key: "b", label: "4.5 and above", color: "var(--rate-4)" },
 ];
+
+const ORDER_STEPS = [
+  { key: "ordered", label: "Ordered", description: "The customer chose the reviews" },
+  { key: "approved", label: "Approved", description: "A person checked each review" },
+  { key: "reported", label: "Reported", description: "Reported to Google by hand" },
+  { key: "removed", label: "Removed", description: "Google removed the review" },
+  { key: "paid", label: "Paid", description: "The invoice is paid" },
+] as const;
 
 describe("visual components", () => {
   it("writes out every stage count and the ratio between neighbouring stages", () => {
@@ -55,9 +62,9 @@ describe("visual components", () => {
   });
 
   it("names the current step in words, not only by icon", () => {
-    render(<LifecycleStepper label="Case progress" steps={CASE_PHASES} index={3} state="attention" note="Appeal submitted." />);
+    render(<LifecycleStepper label="Order progress" steps={ORDER_STEPS} index={3} state="attention" note="Waiting for Google." />);
     expect(screen.getByText("(Needs attention)")).toBeTruthy();
-    expect(screen.getByText("Appeal submitted.")).toBeTruthy();
+    expect(screen.getByText("Waiting for Google.")).toBeTruthy();
   });
 
   it("describes each bar for screen readers with values and shares", () => {

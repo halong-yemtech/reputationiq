@@ -8,18 +8,11 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
-  assessmentListSchema,
   businessReviewIntelligenceSchema,
-  decodeAssessmentCursor,
   decodeOpportunityCursor,
-  encodeAssessmentCursor,
   encodeOpportunityCursor,
   opportunityDetailSchema,
   opportunityListSchema,
-  PROBABILITY_ESTIMATE_COLUMNS,
-  probabilityEstimateRowSchema,
-  RETRIEVAL_COLUMNS,
-  retrievalListRowSchema,
   SCORING_MODEL_COLUMNS,
   scoringModelRowSchema,
 } from "@/lib/data/queries";
@@ -53,7 +46,7 @@ beforeAll(async () => {
   await resumeAllControls(db, owner.orgId);
   await seedBusinesses(db, owner.userId, owner.orgId);
   await analyseBulk(db, owner.userId, owner.orgId, 200);
-  // One verified case, a qualified lead with a note, and fresh estimates.
+  // One verified case and a qualified lead with a note.
   await asUser(db, owner.userId, async (tx) => {
     const a = await tx.query<{ id: string; opportunity_id: string }>(
       `select a.id, o.id as opportunity_id from public.review_assessments a
@@ -67,7 +60,6 @@ beforeAll(async () => {
       [a.rows[0]!.opportunity_id],
     );
     await tx.query("select public.add_opportunity_note($1, 'Left a voicemail.')", [a.rows[0]!.opportunity_id]);
-    await tx.query("select public.request_statistics_refresh($1)", [owner.orgId]);
   });
   await drainJobs(db);
 }, 120_000);
@@ -88,42 +80,6 @@ describe("Phase 3 read models parse real database output", () => {
     expect(detail.retrievals.length).toBeGreaterThan(0);
     expect(detail.reviews.length).toBeGreaterThan(0);
     expect(detail.reviews.every((r) => r.assessment !== null)).toBe(true);
-  });
-
-  it("assessment lists, the verification queue and cursors", async () => {
-    const page = assessmentListSchema.parse(
-      await rpcAsOwner("select public.list_review_assessments($1, '{}'::jsonb, 5) as value", [owner.orgId]),
-    );
-    expect(page.rows).toHaveLength(5);
-    expect(page.next_cursor).not.toBeNull();
-    const encoded = encodeAssessmentCursor(page.next_cursor!);
-    expect(decodeAssessmentCursor(encoded)).toEqual(page.next_cursor);
-    expect(decodeAssessmentCursor("nonsense")).toBeUndefined();
-    const next = assessmentListSchema.parse(
-      await rpcAsOwner("select public.list_review_assessments($1, $2::jsonb, 5) as value", [
-        owner.orgId,
-        JSON.stringify({ cursor: decodeAssessmentCursor(encoded) }),
-      ]),
-    );
-    expect(next.rows[0]!.id).not.toBe(page.rows[0]!.id);
-    const queue = assessmentListSchema.parse(
-      await rpcAsOwner("select public.list_review_assessments($1, '{\"queue\":\"verification\"}'::jsonb, 200) as value", [
-        owner.orgId,
-      ]),
-    );
-    expect(queue.rows.every((r) => r.verification_status === "unverified" && r.eligibility !== "not_eligible")).toBe(true);
-  });
-
-  it("recent retrievals with their business name", async () => {
-    const rows = z.array(retrievalListRowSchema).parse(
-      await selectAsOwner(
-        `${RETRIEVAL_COLUMNS}, (select jsonb_build_object('display_name', b.display_name)
-                                from public.businesses b where b.id = business_id) as business`,
-        "review_retrievals",
-      ),
-    );
-    expect(rows.length).toBeGreaterThan(0);
-    expect(rows.every((r) => r.business !== null)).toBe(true);
   });
 
   it("opportunity and lead lists, cursors and detail", async () => {
@@ -151,14 +107,9 @@ describe("Phase 3 read models parse real database output", () => {
     expect(detail.model?.status).toBe("active");
   });
 
-  it("scoring models and probability estimates", async () => {
+  it("scoring models", async () => {
     const models = z.array(scoringModelRowSchema).parse(await selectAsOwner(SCORING_MODEL_COLUMNS, "scoring_model_versions"));
     expect(models).toHaveLength(1);
     expect(scoringConfigSchema.safeParse(models[0]!.config).success).toBe(true);
-    const estimates = z
-      .array(probabilityEstimateRowSchema)
-      .parse(await selectAsOwner(PROBABILITY_ESTIMATE_COLUMNS, "probability_estimates"));
-    expect(estimates.filter((e) => e.segment_type === "organisation")).toHaveLength(8);
-    expect(estimates.every((e) => e.data_status === "observed")).toBe(true);
   });
 });

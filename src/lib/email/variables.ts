@@ -6,14 +6,7 @@
 export const TEMPLATE_CATEGORIES = [
   "initial_outreach",
   "follow_up",
-  "positive_reply_response",
-  "information_request",
-  "price_quotation",
-  "negotiation",
-  "agreement_confirmation",
-  "authorisation_request",
-  "evidence_request",
-  "case_submitted",
+  "order_confirmation",
   "case_progress_update",
   "successful_outcome",
   "unsuccessful_outcome",
@@ -25,22 +18,15 @@ export const TEMPLATE_CATEGORIES = [
 export type TemplateCategory = (typeof TEMPLATE_CATEGORIES)[number];
 
 export const TEMPLATE_CATEGORY_LABELS: Record<TemplateCategory, string> = {
-  initial_outreach: "Initial outreach",
+  initial_outreach: "Offer (first email)",
   follow_up: "Follow-up",
-  positive_reply_response: "Positive reply response",
-  information_request: "Information request",
-  price_quotation: "Price quotation",
-  negotiation: "Negotiation",
-  agreement_confirmation: "Agreement confirmation",
-  authorisation_request: "Authorisation request",
-  evidence_request: "Evidence request",
-  case_submitted: "Case submitted",
-  case_progress_update: "Case progress update",
-  successful_outcome: "Successful outcome",
-  unsuccessful_outcome: "Unsuccessful outcome",
-  payment_request: "Payment request",
+  order_confirmation: "Order confirmation",
+  case_progress_update: "Status update",
+  successful_outcome: "Review removed",
+  unsuccessful_outcome: "Review stays online",
+  payment_request: "Invoice",
   payment_reminder: "Payment reminder",
-  payment_confirmation: "Payment confirmation",
+  payment_confirmation: "Payment received",
   thank_you: "Thank-you message",
 };
 
@@ -79,6 +65,8 @@ export const TEMPLATE_VARIABLES = {
   sender_name: { label: "Sender name", source: "Sending identity", availableFrom: 4, sample: "Alex" },
   unsubscribe_url: { label: "Unsubscribe link", source: "Signed per-recipient link", availableFrom: 4, sample: "https://app.example/u/…" },
   order_url: { label: "Order page link", source: "Website order page for the business (when the page is on)", availableFrom: 4, sample: "https://www.example.com.au/order/…" },
+  order_number: { label: "Order number", source: "The customer's order", availableFrom: 4, sample: "ORD2026-105" },
+  status_url: { label: "Status page link", source: "The customer's order (secret link)", availableFrom: 4, sample: "https://www.example.com.au/status/…" },
 } as const satisfies Record<string, VariableInfo>;
 
 export type TemplateVariable = keyof typeof TEMPLATE_VARIABLES;

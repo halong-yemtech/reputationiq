@@ -20,8 +20,8 @@ test.describe("signed-out access", () => {
     await page.goto("/admin/integrations");
     await expect(page).toHaveURL(/\/login\?next=%2Fadmin%2Fintegrations$/);
 
-    // Phase 3 pages.
-    for (const path of ["/reviews/assessments", "/reviews/queue", "/opportunities", "/opportunities/scoring", "/leads", "/analytics/probabilities"]) {
+    // Lead and order pages.
+    for (const path of ["/today", "/cases", "/sales", "/opportunities", "/opportunities/scoring", "/finance/follow-up"]) {
       await page.goto(path);
       await expect(page).toHaveURL(new RegExp(`/login\\?next=${encodeURIComponent(path)}$`));
     }

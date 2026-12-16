@@ -221,60 +221,6 @@ export const EVENT_CATALOG = {
     description: "A person confirmed or rejected a business's Google place link.",
     metadata: z.strictObject({ decision: z.enum(["confirm", "reject"]) }),
   },
-  "market_map.run_started": {
-    version: 1,
-    entityType: "market_map_run",
-    description: "Staff started a market-map counting run.",
-    metadata: z.strictObject({
-      provider_key: z.string(),
-      cells_total: z.number().int().nonnegative(),
-      cells_fresh: z.number().int().nonnegative(),
-      recount: z.boolean(),
-    }),
-  },
-  "market_map.run_finished": {
-    version: 1,
-    entityType: "market_map_run",
-    description: "A market-map run completed, failed or was cancelled.",
-    metadata: z.strictObject({
-      status: z.enum(["completed", "failed", "cancelled"]),
-      cells_done: z.number().int().nonnegative(),
-      cells_fresh: z.number().int().nonnegative(),
-      cells_failed: z.number().int().nonnegative(),
-      cost_micros: z.number().int().nonnegative(),
-      reason: z.string().nullable(),
-    }),
-  },
-  "place_sweep.run_started": {
-    version: 1,
-    entityType: "place_sweep_run",
-    description: "Staff started a place-ID sweep or a low-rated search.",
-    metadata: z.strictObject({
-      kind: z.enum(["ids", "rated"]),
-      provider_key: z.string(),
-      area_key: z.string(),
-      industries: z.number().int().positive(),
-      max_rating: z.number().min(1).max(5).nullable(),
-      budget_micros: z.number().int().positive(),
-    }),
-  },
-  "place_sweep.run_finished": {
-    version: 1,
-    entityType: "place_sweep_run",
-    description: "A place sweep completed, failed or was cancelled.",
-    metadata: z.strictObject({
-      status: z.enum(["completed", "failed", "cancelled"]),
-      kind: z.enum(["ids", "rated"]),
-      cells_done: z.number().int().nonnegative(),
-      cells_split: z.number().int().nonnegative(),
-      cells_capped: z.number().int().nonnegative(),
-      cells_failed: z.number().int().nonnegative(),
-      places_found: z.number().int().nonnegative(),
-      places_flagged: z.number().int().nonnegative(),
-      cost_micros: z.number().int().nonnegative(),
-      reason: z.string().nullable(),
-    }),
-  },
   "discovery.campaign_changed": {
     version: 1,
     entityType: "discovery_campaign",
@@ -688,19 +634,58 @@ export const EVENT_CATALOG = {
   "order.status_changed": {
     version: 1,
     entityType: "review_order",
-    description: "A website order moved to review, or was accepted, declined or cancelled.",
+    description: "A website order was accepted, declined, cancelled or completed.",
     metadata: z.strictObject({
       business_id: uuid,
       order_number: z.number().int().min(1),
-      from: z.enum(["received", "in_review", "accepted", "declined", "cancelled"]),
-      to: z.enum(["received", "in_review", "accepted", "declined", "cancelled"]),
+      from: z.enum(["received", "in_review", "accepted", "declined", "cancelled", "completed"]),
+      to: z.enum(["received", "in_review", "accepted", "declined", "cancelled", "completed"]),
     }),
   },
   "order.item_decided": {
     version: 1,
     entityType: "review_order",
-    description: "Staff accepted or declined one review of a website order.",
-    metadata: z.strictObject({ business_id: uuid, item_id: uuid, decision: z.enum(["pending", "accepted", "declined"]) }),
+    description: "Staff approved or declined one review of a website order.",
+    metadata: z.strictObject({ business_id: uuid, item_id: uuid, decision: z.enum(["pending", "approved", "declined"]) }),
+  },
+  "order.reported": {
+    version: 1,
+    entityType: "review_order",
+    description: "Approved reviews of an order were reported to Google by hand (one part).",
+    metadata: z.strictObject({
+      business_id: uuid,
+      report_id: uuid,
+      part: z.number().int().min(1),
+      channel: z.enum(["business_profile", "maps_report", "legal_form", "support"]),
+      items: z.number().int().min(1).max(50),
+    }),
+  },
+  "order.review_outcome": {
+    version: 1,
+    entityType: "review_order",
+    description: "Google's decision on a reported review was recorded: removed or stays online.",
+    metadata: z.strictObject({
+      business_id: uuid,
+      item_id: uuid,
+      outcome: z.enum(["removed", "stays_online"]),
+      basis: z.enum(["google_decision", "customer_confirmed", "still_visible"]),
+    }),
+  },
+  "lead.call_logged": {
+    version: 1,
+    entityType: "business",
+    description: "A call to a lead or customer was logged.",
+    metadata: z.strictObject({
+      call_id: uuid,
+      outcome: z.enum(["reached", "no_answer", "callback", "not_interested", "wrong_number"]),
+      callback: z.boolean(),
+    }),
+  },
+  "business.note_added": {
+    version: 1,
+    entityType: "business",
+    description: "A note was added to a customer file.",
+    metadata: z.strictObject({ note_id: uuid }),
   },
   "order.page_changed": {
     version: 1,
@@ -720,167 +705,11 @@ export const EVENT_CATALOG = {
     description: "A pricing version was created, changed or activated.",
     metadata: z.strictObject({ change: z.enum(["created", "updated", "activated"]), status: z.enum(["draft", "active", "retired"]) }),
   },
-  "terms.version_changed": {
-    version: 1,
-    entityType: "terms_version",
-    description: "A terms version was created, approved or retired.",
-    metadata: z.strictObject({
-      change: z.enum(["created", "updated", "approved", "retired"]),
-      status: z.enum(["draft", "approved", "retired"]),
-    }),
-  },
-  "ai.settings_changed": {
-    version: 1,
-    entityType: "organisation",
-    description: "The AI autonomy mode or service facts changed.",
-    metadata: z.strictObject({ change: z.enum(["autonomy", "facts"]), autonomy_mode: z.enum(["manual", "supervised", "controlled"]) }),
-  },
-  "negotiation.started": {
-    version: 1,
-    entityType: "negotiation",
-    description: "A negotiation started; marketing sequences for the business stopped.",
-    metadata: z.strictObject({ business_id: uuid, conversation_id: uuid }),
-  },
-  "negotiation.changed": {
-    version: 1,
-    entityType: "negotiation",
-    description: "A negotiation changed status (quote sent, counter-offer, escalated, accepted, declined, expired).",
-    metadata: z.strictObject({ business_id: uuid, from: z.string(), to: z.string(), reason: z.string().nullable() }),
-  },
-  "negotiation.reply_requested": {
-    version: 1,
-    entityType: "negotiation",
-    description: "A customer message in a negotiation needs a reply (AI draft requested).",
-    metadata: z.strictObject({ business_id: uuid }),
-  },
-  "ai.decision_recorded": {
-    version: 1,
-    entityType: "ai_decision",
-    description: "An AI classification or reply proposal was recorded with its validation result.",
-    metadata: z.strictObject({
-      kind: z.enum(["classification", "reply"]),
-      status: z.enum(["recorded", "draft", "pending_approval", "sent", "rejected", "escalated", "blocked"]),
-      model_key: z.enum(["simulated", "anthropic"]),
-      conversation_id: uuid,
-    }),
-  },
-  "quote.generated": {
-    version: 1,
-    entityType: "quotation",
-    description: "A quotation was generated and sent.",
-    metadata: z.strictObject({
-      negotiation_id: uuid,
-      business_id: uuid,
-      pricing_version_id: uuid,
-      option_id: z.string(),
-      quantity: z.number().int(),
-      total_cents: z.number().int(),
-      source: z.enum(["ai", "staff"]),
-      special_price: z.boolean(),
-    }),
-  },
-  "agreement.sent": {
-    version: 1,
-    entityType: "agreement",
-    description: "An agreement link was sent for acceptance.",
-    metadata: z.strictObject({ business_id: uuid, negotiation_id: uuid.nullable() }),
-  },
-  "agreement.confirmed": {
-    version: 1,
-    entityType: "agreement",
-    description: "A customer accepted an agreement through the secure link.",
-    metadata: z.strictObject({ business_id: uuid, authority_status: z.enum(["verified", "pending"]) }),
-  },
-  "authorisation.verified": {
-    version: 1,
-    entityType: "agreement",
-    description: "A customer's authority to act for the business was verified or rejected.",
-    metadata: z.strictObject({ business_id: uuid, decision: z.enum(["verified", "rejected"]), automatic: z.boolean() }),
-  },
-  "client.created": {
-    version: 1,
-    entityType: "client",
-    description: "A business became a client (accepted agreement with verified authority).",
-    metadata: z.strictObject({ business_id: uuid, agreement_id: uuid }),
-  },
-  "case.created": {
-    version: 1,
-    entityType: "review_case",
-    description: "A review case was opened for an agreed review.",
-    metadata: z.strictObject({ business_id: uuid, agreement_id: uuid }),
-  },
-  "case.status_changed": {
-    version: 1,
-    entityType: "review_case",
-    description: "A review case changed status.",
-    metadata: z.strictObject({ business_id: uuid, from: z.string(), to: z.string(), reason: z.string().max(200).nullable() }),
-  },
-  "case.evidence_changed": {
-    version: 1,
-    entityType: "review_case",
-    description: "Evidence was added to a case, or verified or rejected.",
-    metadata: z.strictObject({
-      change: z.enum(["added", "verified", "rejected"]),
-      kind: z.enum(["review_snapshot", "policy_reference", "screenshot", "customer_statement", "official_decision", "other"]),
-    }),
-  },
-  "case.approved": {
-    version: 1,
-    entityType: "review_case",
-    description: "A case was approved for reporting by a person.",
-    metadata: z.strictObject({ business_id: uuid }),
-  },
-  "case.submitted": {
-    version: 1,
-    entityType: "review_case",
-    description: "Staff confirmed a manual report or appeal submission through an official channel.",
-    metadata: z.strictObject({
-      business_id: uuid,
-      kind: z.enum(["report", "appeal"]),
-      channel: z.enum(["google_business_profile", "google_maps", "google_support_form"]),
-    }),
-  },
-  "review.status_checked": {
-    version: 1,
-    entityType: "review_case",
-    description: "A permitted status check of a reported review finished.",
-    metadata: z.strictObject({
-      status: z.enum([
-        "present", "unavailable", "provider_unavailable", "partial_results", "request_failed", "listing_unavailable",
-        "official_removal_confirmed", "official_rejection_confirmed", "unknown",
-      ]),
-      completeness: z.enum(["complete", "partial", "unknown"]),
-      case_status: z.string(),
-    }),
-  },
-  "case.removal_verified": {
-    version: 1,
-    entityType: "review_case",
-    description: "A removal was verified (official decision or agreed method); a chargeable outcome was recorded.",
-    metadata: z.strictObject({
-      business_id: uuid,
-      agreement_id: uuid.nullable(),
-      method: z.enum(["official_decision", "agreed_verification"]),
-      total_cents: z.number().int().nonnegative(),
-    }),
-  },
-  "case.rejected": {
-    version: 1,
-    entityType: "review_case",
-    description: "Google declined to remove the review (report or appeal).",
-    metadata: z.strictObject({ business_id: uuid, stage: z.enum(["report", "appeal"]) }),
-  },
-  "case.reappeared": {
-    version: 1,
-    entityType: "review_case",
-    description: "A review verified as removed was returned again by a status check.",
-    metadata: z.strictObject({ business_id: uuid }),
-  },
   "invoice.created": {
     version: 1,
     entityType: "invoice",
-    description: "An invoice was drafted for verified removals.",
-    metadata: z.strictObject({ business_id: uuid, agreement_id: uuid, lines: z.number().int().positive(), total_cents: z.number().int().nonnegative() }),
+    description: "An invoice was drafted for removed reviews of an order.",
+    metadata: z.strictObject({ business_id: uuid, order_id: uuid, lines: z.number().int().positive(), total_cents: z.number().int().nonnegative() }),
   },
   "invoice.status_changed": {
     version: 1,
@@ -922,12 +751,6 @@ export const EVENT_CATALOG = {
     description: "A bank statement was imported.",
     metadata: z.strictObject({ rows: z.number().int(), imported: z.number().int(), duplicates: z.number().int() }),
   },
-  "transaction.closed": {
-    version: 1,
-    entityType: "agreement",
-    description: "Every case of an agreement is final and every invoice is settled.",
-    metadata: z.strictObject({ business_id: uuid, invoices: z.number().int(), paid_cents: z.number().int() }),
-  },
   "banking.details_changed": {
     version: 1,
     entityType: "banking_details",
@@ -936,30 +759,6 @@ export const EVENT_CATALOG = {
       change: z.enum(["proposed", "approved", "rejected", "cancelled", "activated"]),
       version: z.number().int().positive(),
     }),
-  },
-  "experiment.status_changed": {
-    version: 1,
-    entityType: "experiment",
-    description: "An experiment started, completed, was stopped (by staff or a guardrail) or cancelled.",
-    metadata: z.strictObject({
-      from: z.enum(["draft", "running"]),
-      to: z.enum(["running", "completed", "stopped", "cancelled"]),
-    }),
-  },
-  "forecast.requested": {
-    version: 1,
-    entityType: "forecast_run",
-    description: "A Monte Carlo forecast was requested.",
-    metadata: z.strictObject({
-      scenario: z.enum(["baseline", "conservative", "optimistic"]),
-      iterations: z.number().int().min(100).max(50000),
-    }),
-  },
-  "forecast.completed": {
-    version: 1,
-    entityType: "forecast_run",
-    description: "A Monte Carlo forecast finished or failed.",
-    metadata: z.strictObject({ status: z.enum(["completed", "failed"]) }),
   },
 } as const satisfies Record<
   string,
@@ -970,6 +769,12 @@ export type EventType = keyof typeof EVENT_CATALOG;
 export type EventMetadata<T extends EventType> = z.infer<(typeof EVENT_CATALOG)[T]["metadata"]>;
 
 export const EVENT_TYPES = Object.keys(EVENT_CATALOG) as EventType[];
+
+/**
+ * Kept in the catalogue (and in public.event_types) because past events use
+ * them; nothing emits them any more since the statistics refresh was removed.
+ */
+export const RETIRED_EVENT_TYPES: readonly EventType[] = ["statistics.refresh_requested", "statistics.estimates_refreshed"];
 
 export function isEventType(value: string): value is EventType {
   return Object.hasOwn(EVENT_CATALOG, value);

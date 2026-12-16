@@ -21,7 +21,7 @@ import { Button } from "@/components/ui/button";
 import type { InvoiceStatus } from "@/lib/state-machines/definitions";
 import type { INVOICE_ACTIONS } from "@/lib/validation/schemas";
 import { cn } from "@/lib/utils";
-import { createInvoiceForAgreement, updateInvoice } from "@/server/actions/finance";
+import { createOrderInvoice, updateInvoice } from "@/server/actions/finance";
 
 type InvoiceAction = (typeof INVOICE_ACTIONS)[number];
 
@@ -192,7 +192,7 @@ export function InvoiceActions({
   );
 }
 
-export function CreateInvoiceButton({ agreementId }: { agreementId: string }) {
+export function CreateInvoiceButton({ orderId }: { orderId: string }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   return (
@@ -202,10 +202,10 @@ export function CreateInvoiceButton({ agreementId }: { agreementId: string }) {
       disabled={pending}
       onClick={() =>
         start(async () => {
-          const r = await createInvoiceForAgreement({ agreementId });
+          const r = await createOrderInvoice({ orderId });
           if (r.ok) {
-            toast.success("Draft invoice created from the verified outcomes.");
-            router.push(`/invoices/${r.data}`);
+            toast.success(r.data.issued ? "Invoice created and issued for the removed reviews." : "Draft invoice created for the removed reviews.");
+            router.push(`/invoices/${r.data.invoice_id}`);
           } else {
             toast.error(r.error);
           }

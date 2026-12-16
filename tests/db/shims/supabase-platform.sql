@@ -190,6 +190,16 @@ begin
   return v_id;
 end;
 $fn$;
+-- Like pg_cron: removes the named job; an unknown name is an error.
+create function cron.unschedule(job_name text) returns boolean language plpgsql as $fn$
+begin
+  delete from cron.job where jobname = $1;
+  if not found then
+    raise exception 'could not find valid entry for job ''%''', $1 using errcode = 'XX000';
+  end if;
+  return true;
+end;
+$fn$;
 
 -- pg_net ----------------------------------------------------------------------
 create schema net;
