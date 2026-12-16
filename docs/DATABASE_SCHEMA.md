@@ -24,6 +24,7 @@ Source of truth: `supabase/migrations/`. This document summarises it. When they 
 | `20261211001000_opportunities.sql` | Phase 3 opportunity permissions; versioned scoring models (seeded per organisation), probability estimates, opportunities with compliance kept apart from scoring, append-only score history and notes; the `opportunity.score`, `opportunity.rescore_sweep` and `statistics.refresh_estimates` handlers; hourly intelligence sweep |
 | `20261215000300_website_email_lookup.sql` | Website email lookups (owner decision): the owner-only switch on `outreach_policies`, contact source `website` and `no_marketing_notice`, `website_email_lookups`, `website.find_emails`; eligibility refuses inferred consent from publication where the site says no unsolicited email |
 | `20261216000300_deal_journey.sql` | Read-only deal journey: `private.deal_journey_rows` and the RPCs `get_deal_journeys`, `get_deal_journey` (first email to paid invoice, per business) |
+| `20261216000400_template_else_validation.sql` | `private.validate_template_content` accepts the bare `{{else}}` of a conditional (it was refused as an unknown variable); `{{#if else}}` and unknown names are still refused |
 
 ## Conventions
 
