@@ -1001,6 +1001,12 @@ The owner decided to store Google Maps listings and reviews scraped with scrape.
 - Migration `20261216000800_positive_reviews_not_cases` (applied to the hosted project 2026-12-16: 17 opportunities set aside by the system, 7 remain); it backfills indicators and compliance for every business and opportunity.
 - Checked: typecheck, lint and the full test suite pass (the simulation and review tests three runs each). A temporary check (deleted) confirmed the assessor on a 5-star review with threat, link and legal matches, the set-aside (reason, audit, event, idempotent), the verification queue and statistics showing only 1 to 3 star reviews, a confirmed 5-star review not counting, the automatic reopening, and a person's disqualification left alone.
 
+## Simulated replies follow the scenario seed (2026-12-16, branch `fix/seeded-email-simulation`)
+
+- **Why:** the end-to-end simulation test failed now and then with no quote sent (CI on the develop to staging pull request #65, and earlier on `main`). The simulated provider drew each email's outcome from its message id, a random UUID, so the replies changed on every run despite the scenario seed. Only 2 of the 7 synthetic replies ask about the service, so a run whose 11 or so replies included neither had no negotiation and no quote.
+- **Fix:** `email.simulation` takes an optional `seed`. With it, `outcomeKey` (`src/lib/email/simulation.ts`) draws a message's bounce, complaint and reply from the seed and the recipient, so a scenario replays the same way (§39); without it, outcomes are drawn per message as before. The simulation engine passes its scenario seed. No migration.
+- Checked: typecheck, lint and the full test suite pass (45 files, 560 tests). Two runs of the test's scenario through `pnpm simulate` gave the same counts: 12 replies, 4 negotiations, 4 quotes, 4 agreements, 15 cases submitted, 4 invoices issued, 3 paid.
+
 ## Website email lookups reach websites (2026-12-16, branch `fix/website-lookup-fetch`)
 
 - No worker had ever run against the hosted project (the Vault secrets `riq_worker_url` and `riq_worker_secret` are not set and the CRM is not deployed), and "All automation" was paused, so the 98 lookups requested from *Find missing emails* stayed queued. The owner resumed "All automation" (the other four controls stay paused), and the local worker loop ran the queue through `pnpm dev`.

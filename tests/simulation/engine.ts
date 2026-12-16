@@ -128,6 +128,8 @@ export async function runSimulation(input: ScenarioInput = {}, options: { db?: D
           soft_bounce_rate: s.soft_bounce_rate,
           complaint_rate: s.complaint_rate,
           reply_rate: s.reply_rate,
+          // Message ids are random: without the seed, which prospects reply, and how, would change every run.
+          seed: s.seed,
         }),
       ],
     );
