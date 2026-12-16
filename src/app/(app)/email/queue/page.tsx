@@ -13,6 +13,7 @@ import { Pager } from "@/components/common/pager";
 import { StatusBadge, humanise, toneForStatus } from "@/components/common/status-badge";
 import { SortableHead } from "@/components/common/sortable-head";
 import { MessageActions } from "@/components/outreach/campaign-actions";
+import { MessagePreviewButton } from "@/components/outreach/email-preview";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -21,6 +22,7 @@ import { nextPageHref, pageNumber } from "@/lib/paging";
 import { createClient } from "@/lib/supabase/server";
 import { isUuid, sortDirSchema } from "@/lib/validation/schemas";
 import { can, requireOrganisation } from "@/server/auth/session";
+import { emailPreviewConfig } from "@/server/email/preview-config";
 
 export const metadata: Metadata = { title: "Email Queue" };
 
@@ -43,6 +45,7 @@ export default async function EmailQueuePage(props: PageProps<"/email/queue">) {
   preloadListStatistics("email_messages", org.organisation_id, { status, campaign_id: campaignId });
   const page = await fetchEmailMessages(await createClient(), org.organisation_id, { status, campaign_id: campaignId, dir, cursor });
   const canManage = can(org, "campaigns.manage");
+  const previewSettings = emailPreviewConfig();
   const pageNo = cursor ? pageNumber(raw.page) : 1;
   const nextHref = nextPageHref(
     PATH,
@@ -138,7 +141,7 @@ export default async function EmailQueuePage(props: PageProps<"/email/queue">) {
                 <TableHead>Recipient</TableHead>
                 <TableHead>Status</TableHead>
                 <SortableHead className="hidden md:table-cell">When</SortableHead>
-                {canManage ? <TableHead className="sr-only">Actions</TableHead> : null}
+                <TableHead className="sr-only">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -200,11 +203,12 @@ export default async function EmailQueuePage(props: PageProps<"/email/queue">) {
                       )}
                     </span>
                   </TableCell>
-                  {canManage ? (
-                    <TableCell>
-                      <MessageActions messageId={m.id} status={m.status} />
-                    </TableCell>
-                  ) : null}
+                  <TableCell>
+                    <div className="flex justify-end gap-1">
+                      <MessagePreviewButton messageId={m.id} settings={previewSettings} />
+                      {canManage ? <MessageActions messageId={m.id} status={m.status} /> : null}
+                    </div>
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>

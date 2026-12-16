@@ -8,18 +8,19 @@ import { BackLink, SectionCard } from "@/components/common/detail";
 import { PageHeader } from "@/components/common/page-header";
 import { StatusBadge, humanise, toneForStatus } from "@/components/common/status-badge";
 import { DeliverabilityReportView } from "@/components/outreach/deliverability-report";
+import { TemplateEmailPreview } from "@/components/outreach/email-preview";
 import { TemplateVersionActions } from "@/components/outreach/template-actions";
 import { TemplateEditor } from "@/components/outreach/template-editor";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { fetchEmailTemplate, fetchProfileNames, fetchSendingIdentities } from "@/lib/data/queries";
 import { assessTemplate } from "@/lib/email/deliverability";
-import { renderTemplate } from "@/lib/email/template";
-import { SAMPLE_VARIABLES, TEMPLATE_CATEGORY_LABELS, type TemplateCategory } from "@/lib/email/variables";
+import { TEMPLATE_CATEGORY_LABELS, type TemplateCategory } from "@/lib/email/variables";
 import { createClient } from "@/lib/supabase/server";
 import { cn } from "@/lib/utils";
 import { isUuid } from "@/lib/validation/schemas";
 import { can, requireOrganisation } from "@/server/auth/session";
+import { emailPreviewConfig } from "@/server/email/preview-config";
 
 export const metadata: Metadata = { title: "Email Template" };
 
@@ -41,7 +42,24 @@ export default async function EmailTemplatePage(props: PageProps<"/email/templat
     can(org, "campaigns.read") ? fetchSendingIdentities(client, org.organisation_id) : Promise.resolve([]),
     fetchProfileNames(client, versions.flatMap((v) => [v.created_by, v.approved_by].filter((x): x is string => Boolean(x)))),
   ]);
-  const preview = selected ? renderTemplate({ ...selected, variables: [] }, SAMPLE_VARIABLES) : null;
+  // The preview composes the email as sent; real values need businesses and contacts.
+  const preview = {
+    isCommercial: template.is_commercial,
+    identities: identities.map((i) => ({
+      id: i.id,
+      label: i.label,
+      status: i.status,
+      is_synthetic: i.is_synthetic,
+      from_name: i.from_name,
+      from_address: i.from_address,
+      reply_domain: i.reply_domain,
+      company_name: i.company_name,
+      company_abn: i.company_abn,
+      postal_address: i.postal_address,
+    })),
+    settings: emailPreviewConfig(),
+    canUseBusinessData: can(org, "businesses.read") && can(org, "contacts.read"),
+  };
   const category = TEMPLATE_CATEGORY_LABELS[template.category as TemplateCategory] ?? humanise(template.category);
   const editing = !selected || (selected.status === "draft" && canManage);
 
@@ -138,6 +156,7 @@ export default async function EmailTemplatePage(props: PageProps<"/email/templat
                 key={selected?.id ?? "new"}
                 templateId={template.id}
                 category={template.category}
+                preview={preview}
                 initial={{
                   versionId: selected?.id,
                   subject: selected?.subject ?? "",
@@ -148,70 +167,70 @@ export default async function EmailTemplatePage(props: PageProps<"/email/templat
                 }}
               />
             ) : (
-              <div className="grid gap-6 xl:grid-cols-2">
-                <div className="space-y-3 text-sm">
-                  <h3 className="flex items-center gap-2 text-[13px] font-semibold text-foreground">
-                    <MailIcon className="size-3.5 text-foreground-lighter" aria-hidden />
-                    Content
-                  </h3>
-                  <div className="rounded-lg border">
-                    <div className="border-b bg-surface-100 px-3 py-2 text-xs">
-                      <span className="text-foreground-lighter">Subject </span>
-                      <span className="font-medium text-foreground">{selected.subject}</span>
-                    </div>
-                    <pre className="whitespace-pre-wrap p-3 font-mono text-xs text-foreground-light">{selected.text_body}</pre>
-                  </div>
-                  {selected.html_body ? (
-                    <details className="group rounded-lg border">
-                      <summary className="flex cursor-pointer items-center gap-2 px-3 py-2 text-xs text-foreground-light hover:text-foreground">
-                        <CodeIcon className="size-3.5" aria-hidden />
-                        HTML source
-                      </summary>
-                      <pre className="max-h-80 overflow-auto border-t bg-surface-100 p-3 font-mono text-xs">{selected.html_body}</pre>
-                    </details>
-                  ) : null}
-                  {selected.locked_claims.length > 0 ? (
-                    <div className="rounded-lg border bg-surface-100 p-3">
-                      <div className="flex items-center gap-1.5 text-xs font-medium text-foreground">
-                        <LockIcon className="size-3" aria-hidden />
-                        Locked claims
-                      </div>
-                      <ul className="mt-1 list-disc pl-5 text-xs text-foreground-light">
-                        {selected.locked_claims.map((c) => (
-                          <li key={c}>{c}</li>
-                        ))}
-                      </ul>
-                    </div>
-                  ) : null}
-                </div>
-                <div className="space-y-3 text-sm">
-                  <h3 className="flex items-center gap-2 text-[13px] font-semibold text-foreground">
+              <div className="space-y-6">
+                <section className="space-y-3" aria-labelledby="preview-heading">
+                  <h3 id="preview-heading" className="flex items-center gap-2 text-[13px] font-semibold text-foreground">
                     <EyeIcon className="size-3.5 text-foreground-lighter" aria-hidden />
-                    Preview with sample values
+                    Preview
                   </h3>
-                  {preview?.ok ? (
-                    <div className="overflow-hidden rounded-lg border bg-card shadow-card">
-                      <div className="border-b bg-surface-100 px-4 py-2.5">
-                        <div className="text-xs text-foreground-lighter">Subject</div>
-                        <div className="font-medium text-foreground">{preview.subject}</div>
-                      </div>
-                      <pre className="whitespace-pre-wrap px-4 py-3 font-sans text-sm text-foreground-light">{preview.text}</pre>
-                    </div>
-                  ) : (
-                    <p className="text-destructive">{preview && !preview.ok ? preview.error : null}</p>
-                  )}
-                  <h3 className="flex items-center gap-2 pt-2 text-[13px] font-semibold text-foreground">
-                    <MailCheckIcon className="size-3.5 text-foreground-lighter" aria-hidden />
-                    Deliverability check
-                  </h3>
-                  <DeliverabilityReportView
-                    report={assessTemplate({
-                      subject: selected.subject,
-                      text_body: selected.text_body,
-                      html_body: selected.html_body,
-                      category: template.category,
-                    })}
+                  <TemplateEmailPreview
+                    content={{ subject: selected.subject, text_body: selected.text_body, html_body: selected.html_body, variables: selected.variables }}
+                    isCommercial={preview.isCommercial}
+                    identities={preview.identities}
+                    settings={preview.settings}
+                    canUseBusinessData={preview.canUseBusinessData}
                   />
+                </section>
+                <div className="grid gap-6 xl:grid-cols-2">
+                  <div className="space-y-3 text-sm">
+                    <h3 className="flex items-center gap-2 text-[13px] font-semibold text-foreground">
+                      <MailIcon className="size-3.5 text-foreground-lighter" aria-hidden />
+                      Content
+                    </h3>
+                    <div className="rounded-lg border">
+                      <div className="border-b bg-surface-100 px-3 py-2 text-xs">
+                        <span className="text-foreground-lighter">Subject </span>
+                        <span className="font-medium text-foreground">{selected.subject}</span>
+                      </div>
+                      <pre className="whitespace-pre-wrap p-3 font-mono text-xs text-foreground-light">{selected.text_body}</pre>
+                    </div>
+                    {selected.html_body ? (
+                      <details className="group rounded-lg border">
+                        <summary className="flex cursor-pointer items-center gap-2 px-3 py-2 text-xs text-foreground-light hover:text-foreground">
+                          <CodeIcon className="size-3.5" aria-hidden />
+                          HTML source
+                        </summary>
+                        <pre className="max-h-80 overflow-auto border-t bg-surface-100 p-3 font-mono text-xs">{selected.html_body}</pre>
+                      </details>
+                    ) : null}
+                    {selected.locked_claims.length > 0 ? (
+                      <div className="rounded-lg border bg-surface-100 p-3">
+                        <div className="flex items-center gap-1.5 text-xs font-medium text-foreground">
+                          <LockIcon className="size-3" aria-hidden />
+                          Locked claims
+                        </div>
+                        <ul className="mt-1 list-disc pl-5 text-xs text-foreground-light">
+                          {selected.locked_claims.map((c) => (
+                            <li key={c}>{c}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : null}
+                  </div>
+                  <div className="space-y-3 text-sm">
+                    <h3 className="flex items-center gap-2 text-[13px] font-semibold text-foreground">
+                      <MailCheckIcon className="size-3.5 text-foreground-lighter" aria-hidden />
+                      Deliverability check
+                    </h3>
+                    <DeliverabilityReportView
+                      report={assessTemplate({
+                        subject: selected.subject,
+                        text_body: selected.text_body,
+                        html_body: selected.html_body,
+                        category: template.category,
+                      })}
+                    />
+                  </div>
                 </div>
               </div>
             )}

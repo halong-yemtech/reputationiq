@@ -22,8 +22,10 @@ Source of truth: `supabase/migrations/`. This document summarises it. When they 
 | `20261211001300_inbound_inbox.sql` | Inbound email, webhook ingestion, deterministic inbound processing, unsubscribe, the inbox RPCs; `email.process_inbound` |
 | `20261216000100_mailersend_provider.sql` | MailerSend as a sending-identity provider; delivery event type `unsubscribed`; `ingest_provider_unsubscribe` (service role) for unsubscribes recorded by the provider |
 | `20261211001000_opportunities.sql` | Phase 3 opportunity permissions; versioned scoring models (seeded per organisation), probability estimates, opportunities with compliance kept apart from scoring, append-only score history and notes; the `opportunity.score`, `opportunity.rescore_sweep` and `statistics.refresh_estimates` handlers; hourly intelligence sweep |
+| `20261216000600_forecast_price_fallback.sql` | `private.forecast_inputs`: with no accepted agreements, the forecast's unit price is the active pricing version's standard unit price (it was a fixed A$250); A$0, stated as an assumption, when no version is active |
 | `20261215000300_website_email_lookup.sql` | Website email lookups (owner decision): the owner-only switch on `outreach_policies`, contact source `website` and `no_marketing_notice`, `website_email_lookups`, `website.find_emails`; eligibility refuses inferred consent from publication where the site says no unsolicited email |
 | `20261216000300_deal_journey.sql` | Read-only deal journey: `private.deal_journey_rows` and the RPCs `get_deal_journeys`, `get_deal_journey` (first email to paid invoice, per business) |
+| `20261216000500_email_preview.sql` | Email preview: `private.template_variables_for` (now also behind `email_render_variables`), the read-only RPCs `get_email_preview_context` and `get_email_message_preview` |
 | `20261216000400_template_else_validation.sql` | `private.validate_template_content` accepts the bare `{{else}}` of a conditional (it was refused as an unknown variable); `{{#if else}}` and unknown names are still refused |
 
 ## Conventions
@@ -232,6 +234,8 @@ Perth data POC (also on the allowlist):
 | `request_email_lookup(business)` | `contacts.manage` | Queues a website email lookup for an active business with a website (refused while lookups are off, except for test businesses) |
 | `request_email_lookups(org, limit)` | `contacts.manage` | Queues lookups for up to 200 active businesses with a website, no email address and no lookup in 30 days; returns `{requested, more}` |
 | `get_deliverability(org)` | `campaigns.read` | Per identity: status, warm-up day and today's cap, volume, 7- and 30-day reputation, DNS flags and results; suspension thresholds; suppressions in 30 days |
+| `get_email_preview_context(org, business, identity)` | `templates.read`, `businesses.read`, `contacts.read` | A business's template values, the contact a campaign would email (with its eligibility) and the sending identity used (the given one, else an approved one); read-only |
+| `get_email_message_preview(message)` | `campaigns.read` | What the pre-send gate would hand to the composer for one message (template version, values, identity, recipient), without its side effects |
 | `request_identity_dns_check(identity)` | `email.settings` | Queues `email.check_dns` (publishes `email.dns_check_requested`) |
 | `set_identity_deliverability(identity, settings, reason)` | `email.settings` | Warm-up, gap between emails, receiving-domain limit and the DNS records the check expects; turning warm-up or pacing off needs a reason; changing DNS expectations clears the verified flags |
 
