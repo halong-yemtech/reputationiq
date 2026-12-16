@@ -949,7 +949,7 @@ The owner decided to store Google Maps listings and reviews scraped with scrape.
 - The owner chose MailerSend for outreach email. Sending identities can now use provider *MailerSend* (Admin → Email); the unconnected Resend option is gone from the form.
 - The adapter (`src/server/email`, request and webhook logic in `src/lib/email/mailersend.ts`) sends only while the organisation and the deployment are both live; in simulation every message still goes to the simulated provider. Open and click tracking are off. A send with an unknown outcome is blocked for a person, never retried, because MailerSend has no idempotency key.
 - Webhooks at `/api/webhooks/email/mailersend`: delivery, bounces, complaints, unsubscribes and inbound replies, verified with MailerSend's HMAC signature. New settings `MAILERSEND_API_TOKEN`, `MAILERSEND_WEBHOOK_SECRET`, `MAILERSEND_INBOUND_SECRET` (`.env.example`).
-- Migration `20261216000100_mailersend_provider` (not yet applied to the hosted project); RPC `ingest_provider_unsubscribe` (service role).
+- Migration `20261216000100_mailersend_provider` (applied to the hosted project 2026-12-15); RPC `ingest_provider_unsubscribe` (service role).
 - Checked: typecheck and lint pass; request building, error handling, signatures and webhook parsing were run offline against sample payloads (a scratch script, not a committed test). Nothing was sent and no MailerSend account was used.
 
 ## Theme toggle hydration warning (2026-12-15, branch `fix/theme-toggle-hydration`)
@@ -974,8 +974,14 @@ The owner decided to store Google Maps listings and reviews scraped with scrape.
 - A *Deal journey* card on each business shows the same stages as a timeline with dates and links to the conversation, negotiation, agreement and invoice.
 - "Removal verified" uses the existing case outcomes: the disputed review verified as removed, never a review that is merely missing.
 - Quotations is no longer one of the Pipeline section's essential sidebar links (the section allows four); it stays in the full menu.
-- Migration `20261216000300_deal_journey` (not yet applied to the hosted project); RPCs `get_deal_journeys`, `get_deal_journey`; stage logic in `src/lib/journey/stages.ts`.
+- Migration `20261216000300_deal_journey` (applied to the hosted project 2026-12-15); RPCs `get_deal_journeys`, `get_deal_journey`; stage logic in `src/lib/journey/stages.ts`.
 - Checked: typecheck and lint pass; the RPCs returned the complete journey (emailed to paid) for the business in the full event-contract scenario (a temporary check, not committed).
+
+## Templates with {{else}} can be saved (2026-12-15, branch `fix/template-else-validation`)
+
+- Saving a template version that used `{{#if x}}…{{else}}…{{/if}}` failed with "Unknown variable {{else}}", including the editor's starter text: the database check treated the bare `{{else}}` as a variable name. The application parser always accepted it.
+- Migration `20261216000400_template_else_validation` replaces `private.validate_template_content`: a bare `{{else}}` is skipped; `{{#if else}}` and unknown names are still refused. Nothing else changes.
+- Checked on PGlite with a temporary script: the starter text, a template with `{{else}}` and `{{ else }}` save; `{{#if else}}`, `{{first_name}}` and `{{elsewhere}}` are refused.
 
 ## Next
 
