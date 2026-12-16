@@ -978,6 +978,13 @@ The owner decided to store Google Maps listings and reviews scraped with scrape.
 - Migration `20261216000300_deal_journey` (applied to the hosted project 2026-12-15); RPCs `get_deal_journeys`, `get_deal_journey`; stage logic in `src/lib/journey/stages.ts`.
 - Checked: typecheck and lint pass; the RPCs returned the complete journey (emailed to paid) for the business in the full event-contract scenario (a temporary check, not committed).
 
+## Website email lookups reach websites (2026-12-16, branch `fix/website-lookup-fetch`)
+
+- No worker had ever run against the hosted project (the Vault secrets `riq_worker_url` and `riq_worker_secret` are not set and the CRM is not deployed), and "All automation" was paused, so the 98 lookups requested from *Find missing emails* stayed queued. The owner resumed "All automation" (the other four controls stay paused), and the local worker loop ran the queue through `pnpm dev`.
+- **Every request failed.** The guarded fetcher pins the checked address through the socket's `lookup` and answered with a single address. Node 20+ connects with `autoSelectFamily` and asks for all addresses (`all: true`), so every website read, and every live provider call through `safeFetchJson`, failed with "Invalid IP address: undefined" and was reported as "The site could not be reached." `pinnedLookup` (`src/server/http/safe-fetch.ts`) answers in both forms and is used by both transports. The 17 lookups marked unreachable by the bug were requested again.
+- **Lookups never started from a slow worker.** `website.find_emails` had a 40 s time limit in a 45 s worker budget; the worker starts a job only with its limit plus 2 s left, so any run whose setup took over 3 s deferred every lookup. The worst case of a lookup is about 28 s of reading (robots.txt 4 s, four pages at 6 s) plus two RPCs, so the limit is now 32 s.
+- Checked: typecheck and lint pass; with plain Node 22 the old lookup fails with `ERR_INVALID_IP_ADDRESS` and the new one connects; through `safeFetchPage`, a site the bug had marked unreachable answered 200.
+
 ## Forecast uses the active price (2026-12-15, branch `fix/forecast-price-fallback`)
 
 - The owner set the price to AUD 19 per review, flat, no discounts, not registered for GST (hosted pricing version 2), and the lead-scoring planning price to match (hosted scoring model version 2). Both were applied through the staff RPCs as the owner, audited.

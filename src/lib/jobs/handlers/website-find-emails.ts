@@ -39,7 +39,11 @@ export function createWebsiteFindEmailsHandler(deps: WebsiteLookupDeps = { fetch
       backoffBaseSeconds: 30,
       backoffMaxSeconds: 900,
       leaseSeconds: 90,
-      timeoutMs: 40_000,
+      // Worst case is about 28 s of reading (robots.txt 4 s + four pages at 6 s,
+      // src/lib/website/email-lookup.ts) plus two RPCs. The worker starts a job
+      // only with timeoutMs + 2 s of its 45 s budget left, so 40 s left 3 s for
+      // the run's setup and lookups were deferred whenever setup was slower.
+      timeoutMs: 32_000,
       controlKeys: ["all_automation"],
       dependencyKey: null,
       subscribesTo: ["business.email_lookup_requested"],
