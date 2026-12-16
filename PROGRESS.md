@@ -978,6 +978,12 @@ The owner decided to store Google Maps listings and reviews scraped with scrape.
 - Migration `20261216000300_deal_journey` (applied to the hosted project 2026-12-15); RPCs `get_deal_journeys`, `get_deal_journey`; stage logic in `src/lib/journey/stages.ts`.
 - Checked: typecheck and lint pass; the RPCs returned the complete journey (emailed to paid) for the business in the full event-contract scenario (a temporary check, not committed).
 
+## Forecast uses the active price (2026-12-15, branch `fix/forecast-price-fallback`)
+
+- The owner set the price to AUD 19 per review, flat, no discounts, not registered for GST (hosted pricing version 2), and the lead-scoring planning price to match (hosted scoring model version 2). Both were applied through the staff RPCs as the owner, audited.
+- Until an agreement is accepted, the forecast assumed a fixed A$250 per review. Migration `20261216000600_forecast_price_fallback` makes `private.forecast_inputs` use the active pricing version's standard unit price instead, and say so in the forecast's assumptions; with no active version it assumes A$0 and says that.
+- Checked on PGlite with a temporary script: A$250.00 ex GST with the seeded pricing, A$19.00 (not registered for GST) after activating the owner's price, A$0 with none active.
+
 ## Templates with {{else}} can be saved (2026-12-15, branch `fix/template-else-validation`)
 
 - Saving a template version that used `{{#if x}}…{{else}}…{{/if}}` failed with "Unknown variable {{else}}", including the editor's starter text: the database check treated the bare `{{else}}` as a variable name. The application parser always accepted it.
