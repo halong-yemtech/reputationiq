@@ -78,6 +78,7 @@ export const TEMPLATE_VARIABLES = {
   company_name: { label: "Company name", source: "Sending identity", availableFrom: 4, sample: "ReputationIQ Pty Ltd" },
   sender_name: { label: "Sender name", source: "Sending identity", availableFrom: 4, sample: "Alex" },
   unsubscribe_url: { label: "Unsubscribe link", source: "Signed per-recipient link", availableFrom: 4, sample: "https://app.example/u/…" },
+  order_url: { label: "Order page link", source: "Website order page for the business (when the page is on)", availableFrom: 4, sample: "https://www.example.com.au/order/…" },
 } as const satisfies Record<string, VariableInfo>;
 
 export type TemplateVariable = keyof typeof TEMPLATE_VARIABLES;

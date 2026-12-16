@@ -1315,3 +1315,48 @@ export const placeLiveSchemaInput = z.object({
   organisationId: z.uuid(),
   placeId: z.string().regex(/^[A-Za-z0-9_-]{1,300}$/, "That is not a place ID."),
 });
+
+/* -------------------------------------------------------------------------- */
+/* Website orders (owner decision of 2026-12-16)                               */
+/* -------------------------------------------------------------------------- */
+
+/** The website's address: scheme and host only (https, or http on localhost for testing). */
+export const ORDER_SITE_URL_PATTERN = /^(https:\/\/[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+|http:\/\/(localhost|127\.0\.0\.1)(:[0-9]{2,5})?)$/;
+
+export const orderPageSchema = z
+  .object({
+    organisationId: z.uuid(),
+    enabled: z.boolean(),
+    baseUrl: z
+      .string()
+      .trim()
+      .transform((v) => v.toLowerCase().replace(/\/+$/, ""))
+      .refine((v) => v === "" || ORDER_SITE_URL_PATTERN.test(v), "Enter the website's address only, such as https://www.example.com.au."),
+    reason: decision,
+  })
+  .refine((v) => !v.enabled || v.baseUrl !== "", { path: ["baseUrl"], message: "Set the website's address before turning the order page on." });
+export type OrderPageValues = z.input<typeof orderPageSchema>;
+
+export const orderItemDecisionSchema = z
+  .object({
+    itemId: z.uuid(),
+    decision: z.enum(["pending", "accepted", "declined"]),
+    reason: z.string().trim().max(500, "Keep it under 500 characters.").optional(),
+  })
+  .refine((v) => v.decision !== "declined" || (v.reason?.length ?? 0) >= 3, { path: ["reason"], message: "Say why the review is declined." });
+
+export const closeOrderSchema = z
+  .object({
+    orderId: z.uuid(),
+    action: z.enum(["accept", "decline", "cancel"]),
+    reason: z
+      .string()
+      .trim()
+      .max(1000, "Keep it under 1,000 characters.")
+      .optional()
+      .refine((v) => !v || v.length >= DECISION_MIN, `Give at least ${DECISION_MIN} characters, or leave it empty.`),
+  })
+  .refine((v) => v.action === "accept" || (v.reason?.length ?? 0) >= DECISION_MIN, {
+    path: ["reason"],
+    message: `Give a reason of at least ${DECISION_MIN} characters.`,
+  });

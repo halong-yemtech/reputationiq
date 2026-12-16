@@ -673,6 +673,41 @@ export const EVENT_CATALOG = {
     description: "An owner turned website email lookups on or off.",
     metadata: z.strictObject({ enabled: z.boolean() }),
   },
+  "order.received": {
+    version: 1,
+    entityType: "review_order",
+    description: "A client ordered disputes of selected reviews on the website order page.",
+    metadata: z.strictObject({
+      business_id: uuid,
+      order_number: z.number().int().min(1),
+      item_count: z.number().int().min(1).max(50),
+      flagged_count: z.number().int().min(0).max(50),
+      is_test: z.boolean(),
+    }),
+  },
+  "order.status_changed": {
+    version: 1,
+    entityType: "review_order",
+    description: "A website order moved to review, or was accepted, declined or cancelled.",
+    metadata: z.strictObject({
+      business_id: uuid,
+      order_number: z.number().int().min(1),
+      from: z.enum(["received", "in_review", "accepted", "declined", "cancelled"]),
+      to: z.enum(["received", "in_review", "accepted", "declined", "cancelled"]),
+    }),
+  },
+  "order.item_decided": {
+    version: 1,
+    entityType: "review_order",
+    description: "Staff accepted or declined one review of a website order.",
+    metadata: z.strictObject({ business_id: uuid, item_id: uuid, decision: z.enum(["pending", "accepted", "declined"]) }),
+  },
+  "order.page_changed": {
+    version: 1,
+    entityType: "organisation",
+    description: "An owner turned the website order page on or off, or changed its address.",
+    metadata: z.strictObject({ enabled: z.boolean(), base_url_set: z.boolean() }),
+  },
   "compliance.test_inbox_changed": {
     version: 1,
     entityType: "organisation",
