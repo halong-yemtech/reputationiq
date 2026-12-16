@@ -2010,6 +2010,93 @@ export async function fetchEmailMessages(
   return z.object({ rows: z.array(emailMessageRowSchema), next_cursor: timeCursorSchema.nullable(), ...listTotal }).parse(data);
 }
 
+/* -------------------------------------------------------------------------- */
+/* Email preview (EMAIL_ENGINE.md §2.5): read by Server Actions on demand.    */
+/* -------------------------------------------------------------------------- */
+
+const previewValues = z.record(z.string(), z.string().nullable());
+
+const previewIdentitySchema = z.object({
+  id: z.uuid(),
+  label: z.string(),
+  status: z.string(),
+  provider_key: z.string(),
+  from_name: z.string(),
+  from_address: z.string(),
+  reply_domain: z.string(),
+  company_name: z.string(),
+  company_abn: z.string().nullable(),
+  postal_address: z.string(),
+  is_synthetic: z.boolean(),
+});
+
+/** get_email_preview_context: a business's template values, the contact a campaign would email, and the identity. */
+export const emailPreviewContextSchema = z.object({
+  business: z.object({
+    id: z.uuid(),
+    name: z.string(),
+    location: z.string().nullable(),
+    status: z.string(),
+    is_synthetic: z.boolean(),
+  }),
+  contact: z
+    .object({
+      id: z.uuid(),
+      address: z.string(),
+      name: z.string().nullable(),
+      status: z.string(),
+      reasons: z.array(z.string()).catch([]),
+    })
+    .nullable(),
+  identity: previewIdentitySchema.nullable(),
+  variables: previewValues,
+});
+export type EmailPreviewContext = z.infer<typeof emailPreviewContextSchema>;
+
+/** get_email_message_preview: what the pre-send gate would hand to the composer for one message. */
+export const emailMessagePreviewSchema = z.object({
+  message: z.object({
+    id: z.uuid(),
+    kind: z.enum(["campaign", "reply", "test"]),
+    status: z.string(),
+    to_address: z.string(),
+    to_name: z.string().nullable(),
+    staff_body: z.string().nullable(),
+    conversation_subject: z.string().nullable(),
+    is_synthetic: z.boolean(),
+    sent_at: z.string().nullable(),
+  }),
+  identity: previewIdentitySchema,
+  has_reply_address: z.boolean(),
+  template: z
+    .object({
+      version_id: z.uuid(),
+      version: z.number().int(),
+      template_id: z.uuid(),
+      template_name: z.string(),
+      status: z.string(),
+      subject: z.string(),
+      text_body: z.string(),
+      html_body: z.string().nullable(),
+      variables: z.array(z.object({ name: z.string(), required: z.boolean() })),
+      is_commercial: z.boolean(),
+    })
+    .nullable(),
+  variables: previewValues.nullable(),
+  is_commercial: z.boolean().nullable(),
+});
+export type EmailMessagePreview = z.infer<typeof emailMessagePreviewSchema>;
+
+/** Businesses offered by the preview's business picker. */
+export const previewBusinessOptionSchema = z.object({
+  id: z.uuid(),
+  display_name: z.string(),
+  suburb: z.string().nullable(),
+  state: z.string().nullable(),
+  is_synthetic: z.boolean(),
+});
+export type PreviewBusinessOption = z.infer<typeof previewBusinessOptionSchema>;
+
 const deliveryCounts = {
   sent: numeric,
   delivered: numeric,

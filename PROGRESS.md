@@ -978,11 +978,26 @@ The owner decided to store Google Maps listings and reviews scraped with scrape.
 - Migration `20261216000300_deal_journey` (applied to the hosted project 2026-12-15); RPCs `get_deal_journeys`, `get_deal_journey`; stage logic in `src/lib/journey/stages.ts`.
 - Checked: typecheck and lint pass; the RPCs returned the complete journey (emailed to paid) for the business in the full event-contract scenario (a temporary check, not committed).
 
+## Forecast uses the active price (2026-12-15, branch `fix/forecast-price-fallback`)
+
+- The owner set the price to AUD 19 per review, flat, no discounts, not registered for GST (hosted pricing version 2), and the lead-scoring planning price to match (hosted scoring model version 2). Both were applied through the staff RPCs as the owner, audited.
+- Until an agreement is accepted, the forecast assumed a fixed A$250 per review. Migration `20261216000600_forecast_price_fallback` makes `private.forecast_inputs` use the active pricing version's standard unit price instead, and say so in the forecast's assumptions; with no active version it assumes A$0 and says that.
+- Checked on PGlite with a temporary script: A$250.00 ex GST with the seeded pricing, A$19.00 (not registered for GST) after activating the owner's price, A$0 with none active.
+
 ## Templates with {{else}} can be saved (2026-12-15, branch `fix/template-else-validation`)
 
 - Saving a template version that used `{{#if x}}…{{else}}…{{/if}}` failed with "Unknown variable {{else}}", including the editor's starter text: the database check treated the bare `{{else}}` as a variable name. The application parser always accepted it.
 - Migration `20261216000400_template_else_validation` replaces `private.validate_template_content`: a bare `{{else}}` is skipped; `{{#if else}}` and unknown names are still refused. Nothing else changes.
 - Checked on PGlite with a temporary script: the starter text, a template with `{{else}}` and `{{ else }}` save; `{{#if else}}`, `{{first_name}}` and `{{elsewhere}}` are refused.
+
+## Email preview (2026-12-15, branch `feat/email-preview`)
+
+- Every email can be previewed as the recipient would see it: the logo, the body, the sender identification footer and the unsubscribe link, from the same composer a send uses. HTML at desktop or phone width in a sandboxed frame, the plain-text part and the headers; a larger view opens in a dialog.
+- **Template page and editor:** sample values, or a chosen business's real values (its contact and the sending identity), live while editing. Notices say when the email would be blocked (a missing required value), when the business has no eligible address and why, when the identity is not approved, and when the logo or unsubscribe links are not configured.
+- **Email queue:** a *Preview* button on every message shows it as the pre-send gate would compose it; a sent one is composed again from today's records, and says so.
+- **HTML upload:** the template editor takes an `.html`/`.htm` file (button or drag and drop). Scripts, frames, forms, event handlers and `javascript:` links are removed; from a whole web page only the email part is kept; a clean file is kept exactly, tags included. An empty plain-text body is created from the HTML and an empty subject from the file's title; a summary says what changed, and the upload can be undone. Nothing is saved until Save draft.
+- Migration `20261216000500_email_preview`: `private.template_variables_for` (now also used by `email_render_variables`, so a preview and a send resolve the same values) and the read-only RPCs `get_email_preview_context` and `get_email_message_preview`.
+- Checked: typecheck and lint pass; on PGlite (a temporary script) the context, the composed preview (logo, footer, headers, "would be blocked" for a missing review count) and a queued message's preview are right, another organisation is refused, and `email_render_variables` returns the same values. The HTML import (a temporary test, deleted): the uploaded client-email page keeps only its email table (2 scripts and 4 form groups removed, nothing the database refuses left), the saved Toredi HTML is kept unchanged with every tag, and the generated plain text reads correctly. Not checked in a browser.
 
 ## Next
 
