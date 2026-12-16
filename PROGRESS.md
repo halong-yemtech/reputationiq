@@ -1007,6 +1007,13 @@ The owner decided to store Google Maps listings and reviews scraped with scrape.
 - **Fix:** `email.simulation` takes an optional `seed`. With it, `outcomeKey` (`src/lib/email/simulation.ts`) draws a message's bounce, complaint and reply from the seed and the recipient, so a scenario replays the same way (§39); without it, outcomes are drawn per message as before. The simulation engine passes its scenario seed. No migration.
 - Checked: typecheck, lint and the full test suite pass (45 files, 560 tests). Two runs of the test's scenario through `pnpm simulate` gave the same counts: 12 replies, 4 negotiations, 4 quotes, 4 agreements, 15 cases submitted, 4 invoices issued, 3 paid.
 
+## Website lookups wait longer for slow sites (2026-12-16, branch `fix/website-lookup-timeouts`)
+
+- 37 of the first 98 hosted lookups ended "The site did not answer in time." Timed by hand, such sites answered in 4.5 to 5.5 s, mostly after a redirect to `www.`, while the lookup allowed 4 s for robots.txt and 6 s a page, redirects included.
+- robots.txt now has 8 s and each page 10 s (`src/lib/website/email-lookup.ts`). The lookup's own budget drops from 32 s to 28 s, so reading still ends with at least 4 s of the job's 32 s limit left for its two RPCs; a slow site gets fewer contact pages read.
+- The 37 lookups were requested again on the hosted project and run with the local worker: 15 found addresses, 13 found none, 9 are still unreachable (7 still time out, including AustraliaStartups.org). In all, 42 of the 98 businesses looked up now have an address.
+- Checked: typecheck, lint and the full test suite pass; the re-run above used this code through `pnpm dev`.
+
 ## Website email lookups reach websites (2026-12-16, branch `fix/website-lookup-fetch`)
 
 - No worker had ever run against the hosted project (the Vault secrets `riq_worker_url` and `riq_worker_secret` are not set and the CRM is not deployed), and "All automation" was paused, so the 98 lookups requested from *Find missing emails* stayed queued. The owner resumed "All automation" (the other four controls stay paused), and the local worker loop ran the queue through `pnpm dev`.

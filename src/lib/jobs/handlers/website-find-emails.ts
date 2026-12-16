@@ -14,8 +14,8 @@ const beginSchema = z.discriminatedUnion("action", [
 
 const recordSchema = z.object({ duplicate: z.boolean(), outcome: z.string() }).loose();
 
-/** Time the lookup itself may take; the rest of the attempt's limit covers the RPCs. */
-const LOOKUP_BUDGET_MS = 32_000;
+/** Time the lookup itself may take; the rest of the attempt's limit (timeoutMs) covers the RPCs. */
+const LOOKUP_BUDGET_MS = 28_000;
 
 export interface WebsiteLookupDeps {
   fetcher: () => PageFetcher | null;
@@ -39,10 +39,11 @@ export function createWebsiteFindEmailsHandler(deps: WebsiteLookupDeps = { fetch
       backoffBaseSeconds: 30,
       backoffMaxSeconds: 900,
       leaseSeconds: 90,
-      // Worst case is about 28 s of reading (robots.txt 4 s + four pages at 6 s,
-      // src/lib/website/email-lookup.ts) plus two RPCs. The worker starts a job
-      // only with timeoutMs + 2 s of its 45 s budget left, so 40 s left 3 s for
-      // the run's setup and lookups were deferred whenever setup was slower.
+      // Reading stops within LOOKUP_BUDGET_MS (28 s: robots.txt up to 8 s per
+      // scheme, pages up to 10 s, src/lib/website/email-lookup.ts), leaving at
+      // least 4 s for the two RPCs. The worker starts a job only with
+      // timeoutMs + 2 s of its 45 s budget left, so 40 s left 3 s for the
+      // run's setup and lookups were deferred whenever setup was slower.
       timeoutMs: 32_000,
       controlKeys: ["all_automation"],
       dependencyKey: null,
