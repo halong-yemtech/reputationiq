@@ -306,7 +306,8 @@ Parameters (per iteration):
   q, d, r, π, a, s, c ~ Beta posteriors (§5)           qualification, delivery, reply, positive,
                                                         agreement, case success, payment collection
   cases per agreement   ~ empirical bootstrap (or NegBin fitted by method of moments)
-  unit price            ~ empirical distribution of agreed prices (cents)
+  unit price            ~ empirical distribution of agreed prices (cents); until one is agreed,
+                          the active pricing version's standard unit price (stated as an assumption)
   unit costs            ~ empirical or log-normal fitted to the cost ledger
   lags                  ~ Kaplan–Meier / CIF distributions (§7)
 
