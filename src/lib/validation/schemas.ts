@@ -8,7 +8,6 @@ import { CLASSIFICATIONS } from "@/lib/intelligence/classification";
 import { scoringConfigSchema } from "@/lib/intelligence/scoring";
 import { audToCents, audToMicros } from "@/lib/money";
 import { isValidAbn } from "@/lib/identity/abn";
-import type { PricingConfig } from "@/lib/commercial/pricing";
 
 /**
  * Input schemas shared by forms (React Hook Form + zodResolver) and Server
@@ -851,233 +850,10 @@ export const conversationReplySchema = z.object({
   body: z.string().trim().min(1, "Write a reply.").max(20000),
 });
 
-// -----------------------------------------------------------------------------
-// Phase 5: pricing, terms, AI settings, negotiations, quotes, agreements
-// -----------------------------------------------------------------------------
-const dollars = z.string().trim().refine((v) => audToCents(v) !== null, "Enter an amount such as 250 or 250.50.");
-const percent = z
-  .string()
-  .trim()
-  .refine((v) => /^\d{1,2}(?:\.\d{1,2})?$/.test(v), "Enter a percentage such as 10 or 7.5.");
-
-/** "7.5" -> 750 basis points, from the decimal string (no floating point). */
-export function percentToBps(value: string): number {
-  const [whole = "0", fraction = ""] = value.trim().split(".");
-  return Number(whole) * 100 + Number(fraction.padEnd(2, "0").slice(0, 2));
-}
-
-export function bpsToPercent(bps: number): string {
-  const whole = Math.floor(bps / 100);
-  const fraction = String(bps % 100).padStart(2, "0").replace(/0+$/, "");
-  return fraction ? `${whole}.${fraction}` : String(whole);
-}
-
-export const pricingFormSchema = z
-  .object({
-    versionId: z.uuid().nullable(),
-    name: z.string().trim().min(3, "Give the version a name.").max(120),
-    standardPrice: dollars,
-    minimumPrice: dollars,
-    maxAutoDiscountPct: percent,
-    minMarginPct: percent,
-    minimumOrder: dollars,
-    quoteValidityDays: z.coerce.number().int().min(1, "1–90 days.").max(90, "1–90 days."),
-    paymentTermsDays: z.coerce.number().int().min(1, "1–90 days.").max(90, "1–90 days."),
-    gstRegistered: z.boolean(),
-    gstRatePct: percent,
-    industryOverrides: z.array(z.object({ industryKey: z.enum(INDUSTRY_KEYS), price: dollars })).max(50),
-    volumeTiers: z.array(z.object({ minQty: z.coerce.number().int().min(2, "2 or more.").max(1000), discountPct: percent })).max(10),
-    packages: z
-      .array(
-        z.object({
-          key: z.string().trim().regex(/^[a-z][a-z0-9_]{1,29}$/, "Lower case letters, digits and underscores."),
-          name: z.string().trim().min(2).max(80),
-          qty: z.coerce.number().int().min(1).max(1000),
-          price: dollars,
-        }),
-      )
-      .max(10),
-    notes: z.string().trim().max(1000).optional(),
-  })
-  .superRefine((v, ctx) => {
-    const std = audToCents(v.standardPrice);
-    const min = audToCents(v.minimumPrice);
-    if (std !== null && min !== null && min > std) {
-      ctx.addIssue({ code: "custom", path: ["minimumPrice"], message: "The floor cannot be above the standard price." });
-    }
-    if (percentToBps(v.maxAutoDiscountPct) > 5000) ctx.addIssue({ code: "custom", path: ["maxAutoDiscountPct"], message: "At most 50%." });
-    const keys = new Set<string>();
-    v.industryOverrides.forEach((o, i) => {
-      if (keys.has(o.industryKey)) ctx.addIssue({ code: "custom", path: ["industryOverrides", i, "industryKey"], message: "Listed twice." });
-      keys.add(o.industryKey);
-    });
-  });
-export type PricingFormValues = z.input<typeof pricingFormSchema>;
-
-export function pricingPayload(v: z.output<typeof pricingFormSchema>): PricingConfig {
-  const cents = (x: string) => audToCents(x) ?? 0;
-  return {
-    name: v.name,
-    standard_unit_price_cents: cents(v.standardPrice),
-    minimum_unit_price_cents: cents(v.minimumPrice),
-    max_auto_discount_bps: percentToBps(v.maxAutoDiscountPct),
-    min_contribution_margin_bps: percentToBps(v.minMarginPct),
-    minimum_order_cents: cents(v.minimumOrder),
-    quote_validity_days: v.quoteValidityDays,
-    payment_terms_days: v.paymentTermsDays,
-    industry_overrides: Object.fromEntries(v.industryOverrides.map((o) => [o.industryKey, cents(o.price)])),
-    volume_tiers: v.volumeTiers.map((t) => ({ min_qty: t.minQty, discount_bps: percentToBps(t.discountPct) })),
-    packages: v.packages.map((p) => ({ key: p.key, name: p.name, qty: p.qty, price_cents: cents(p.price) })),
-    gst_registered: v.gstRegistered,
-    gst_rate_bps: percentToBps(v.gstRatePct),
-    notes: v.notes || null,
-  };
-}
-
-export const pricingActivateSchema = z.object({ versionId: z.uuid(), reason: z.string().trim().min(10, "At least 10 characters.").max(500) });
-
-export const termsFormSchema = z.object({
-  termsId: z.uuid().nullable(),
-  title: z.string().trim().min(3, "Give the terms a title.").max(200),
-  body: z.string().trim().min(20, "At least 20 characters.").max(100000),
-});
-export const termsActionSchema = z.object({
-  termsId: z.uuid(),
-  action: z.enum(["approve", "retire"]),
-  reference: z.string().trim().max(300).optional(),
-});
-
-export const UNATTENDED_INTENT_CHOICES = [
-  "answer_question",
-  "explain_process",
-  "provide_assessment",
-  "respond_to_objection",
-  "request_evidence",
-  "send_quote",
-  "offer_discount",
-  "request_agreement",
-  "request_authorisation",
-] as const;
-
-export const aiSettingsFormSchema = z.object({
-  autonomyMode: z.enum(["manual", "supervised", "controlled"]),
-  unattendedIntents: z.array(z.enum(UNATTENDED_INTENT_CHOICES)).max(UNATTENDED_INTENT_CHOICES.length),
-  confidenceThreshold: z.coerce.number().min(0.5, "Between 0.5 and 1.").max(1, "Between 0.5 and 1."),
-  effort: z.enum(["low", "medium", "high", "xhigh", "max"]),
-  reason: z.string().trim().min(10, "At least 10 characters.").max(500),
-});
-
-export const serviceFactFormSchema = z.object({
-  key: z.string().trim().regex(/^[a-z][a-z0-9_]{1,59}$/, "Lower case letters, digits and underscores."),
-  title: z.string().trim().min(3).max(200),
-  body: z.string().trim().min(5).max(2000),
-});
-
-export const negotiationActionSchema = z.object({
-  negotiationId: z.uuid(),
-  action: z.enum(["resolve", "decline", "reopen"]),
-  reason: z.string().trim().min(5, "At least 5 characters.").max(500),
-});
-
-export const approveDecisionSchema = z.object({ decisionId: z.uuid(), text: z.string().trim().max(15000).optional() });
-export const rejectDecisionSchema = z.object({ decisionId: z.uuid(), reason: z.string().trim().min(5, "At least 5 characters.").max(1000) });
-
-export const staffQuoteSchema = z
-  .object({
-    negotiationId: z.uuid(),
-    mode: z.enum(["ladder", "special"]),
-    optionId: z.string().trim().max(40).optional(),
-    quantity: z.coerce.number().int().min(1).max(1000).optional(),
-    unitPrice: z.string().trim().optional(),
-    reason: z.string().trim().max(1000).optional(),
-    message: z.string().trim().max(10000).optional(),
-  })
-  .superRefine((v, ctx) => {
-    if (v.mode === "ladder" && !v.optionId) ctx.addIssue({ code: "custom", path: ["optionId"], message: "Choose a price option." });
-    if (v.mode === "special") {
-      if (!v.quantity) ctx.addIssue({ code: "custom", path: ["quantity"], message: "Enter a quantity." });
-      if (!v.unitPrice || audToCents(v.unitPrice) === null) ctx.addIssue({ code: "custom", path: ["unitPrice"], message: "Enter a unit price." });
-      if (!v.reason || v.reason.length < 10) ctx.addIssue({ code: "custom", path: ["reason"], message: "Explain the special price (10+ characters)." });
-    }
-  });
-
-export const createAgreementSchema = z.object({
-  quotationId: z.uuid(),
-  contactId: z.uuid("Choose a contact."),
-  scope: z.string().trim().max(2000).optional(),
-});
-export const verifyAuthoritySchema = z.object({
-  agreementId: z.uuid(),
-  decision: z.enum(["verified", "rejected"]),
-  note: z.string().trim().min(10, "Describe the check (10+ characters).").max(1000),
-});
-export const terminateAgreementSchema = z.object({ agreementId: z.uuid(), reason: z.string().trim().min(10, "At least 10 characters.").max(1000) });
-
-export const acceptAgreementSchema = z.object({
-  token: z.string().regex(/^[A-Za-z0-9]{32,128}$/),
-  name: z.string().trim().min(2, "Type your full name.").max(200),
-  confirmsAuthority: z.literal(true, "Confirm that you are authorised to act for the business."),
-  authorisesAction: z.literal(true, "Confirm that you authorise us to act on the listed reviews."),
-});
-
 /** Route parameters are untrusted: check ids before querying (an invalid uuid would be a database error). */
 export function isUuid(value: string): boolean {
   return z.uuid().safeParse(value).success;
 }
-
-// ---------------------------------------------------------------------------
-// Phase 6: review cases
-// ---------------------------------------------------------------------------
-export const STAFF_EVIDENCE_KINDS = ["policy_reference", "screenshot", "customer_statement", "other"] as const;
-export const CASE_CHANNELS = ["google_business_profile", "google_maps", "google_support_form"] as const;
-export const CASE_ACTIONS = ["submit_for_verification", "approve", "return_for_evidence", "not_eligible", "appeal_eligible", "close", "request_check"] as const;
-
-export const addCaseEvidenceSchema = z.object({
-  caseId: z.uuid(),
-  kind: z.enum(STAFF_EVIDENCE_KINDS),
-  description: z.string().trim().min(3, "Describe the evidence.").max(4000),
-  reference: z.string().trim().max(1000).optional().default(""),
-});
-
-export const reviewCaseEvidenceSchema = z
-  .object({
-    evidenceId: z.uuid(),
-    decision: z.enum(["verified", "rejected"]),
-    note: z.string().trim().max(1000).optional().default(""),
-  })
-  .refine((v) => v.decision === "verified" || v.note.length >= 5, { message: "Say why the evidence is rejected.", path: ["note"] });
-
-export const caseJustificationSchema = z.object({
-  caseId: z.uuid(),
-  justification: z.string().trim().min(30, "Explain the policy breach in at least 30 characters.").max(4000),
-});
-
-export const advanceCaseSchema = z
-  .object({ caseId: z.uuid(), action: z.enum(CASE_ACTIONS), reason: z.string().trim().max(1000).optional().default("") })
-  .refine((v) => ["submit_for_verification", "approve", "request_check"].includes(v.action) || v.reason.length >= 5, {
-    message: "Give a reason of at least 5 characters.",
-    path: ["reason"],
-  });
-
-export const confirmCaseSubmissionSchema = z.object({
-  caseId: z.uuid(),
-  kind: z.enum(["report", "appeal"]),
-  channel: z.enum(CASE_CHANNELS),
-  reference: z.string().trim().max(300).optional().default(""),
-  confirmed: z.literal(true, "Confirm that you submitted this yourself through Google's official channel."),
-});
-
-export const recordCaseDecisionSchema = z.object({
-  caseId: z.uuid(),
-  decision: z.enum(["removed", "rejected"]),
-  description: z.string().trim().min(10, "Describe the decision and where it came from.").max(4000),
-  reference: z.string().trim().max(1000).optional().default(""),
-});
-
-export const verifyCaseRemovalSchema = z.object({
-  caseId: z.uuid(),
-  note: z.string().trim().min(10, "Describe what you checked.").max(1000),
-});
 
 // ---------------------------------------------------------------------------
 // Phase 7: banking, invoices and payments
@@ -1113,7 +889,6 @@ export const invoiceActionSchema = z
     path: ["reason"],
   });
 
-export const createInvoiceSchema = z.object({ agreementId: z.uuid() });
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Choose a date.");
 
@@ -1148,68 +923,6 @@ export const statementRowSchema = z.object({
   reference: z.string().max(200).nullable(),
   payer_name: z.string().max(200).nullable(),
   bank_transaction_id: z.string().max(200).nullable(),
-});
-
-// -----------------------------------------------------------------------------
-// Phase 8: experiments and forecasts (STATISTICAL_MODELS.md §8, §9)
-// -----------------------------------------------------------------------------
-const rateText = (label: string) =>
-  z
-    .string()
-    .trim()
-    .refine((v) => /^\d+(\.\d+)?$/.test(v) && Number(v) > 0 && Number(v) < 100, `${label} is a percentage between 0 and 100.`);
-
-export const experimentArmInputSchema = z.object({
-  label: z.string().trim().min(1, "Name the arm.").max(80),
-  templateVersionId: z.uuid("Choose an approved template version."),
-  weight: z.coerce.number().int().min(1, "Weights are whole numbers from 1 to 100.").max(100, "Weights are whole numbers from 1 to 100."),
-});
-
-export const createExperimentSchema = z
-  .object({
-    name: z.string().trim().min(3, "Name the experiment (3+ characters).").max(120),
-    campaignId: z.uuid("Choose a campaign."),
-    hypothesis: z.string().trim().min(10, "State the hypothesis (10+ characters).").max(2000),
-    primaryMetric: z.enum(["reply", "positive_reply", "agreement"]),
-    secondaryMetrics: z.array(z.enum(["reply", "positive_reply", "agreement"])).max(3).default([]),
-    baselineRate: rateText("The baseline rate"),
-    minimumDetectableEffect: rateText("The minimum detectable effect"),
-    alpha: z.enum(["0.01", "0.05", "0.1"]),
-    power: z.enum(["0.8", "0.9"]),
-    minDurationDays: z.coerce.number().int().min(7, "Run for at least 7 days.").max(180),
-    arms: z.array(experimentArmInputSchema).min(2, "Add at least two arms.").max(4, "Use at most four arms."),
-  })
-  .refine((v) => Number(v.baselineRate) + Number(v.minimumDetectableEffect) < 100, {
-    message: "The baseline plus the effect must stay below 100%.",
-    path: ["minimumDetectableEffect"],
-  })
-  .refine((v) => new Set(v.arms.map((a) => a.templateVersionId)).size === v.arms.length, {
-    message: "Each arm tests a different template version.",
-    path: ["arms"],
-  });
-export type CreateExperimentInput = z.input<typeof createExperimentSchema>;
-
-export const EXPERIMENT_ACTIONS = ["start", "complete", "stop", "cancel"] as const;
-export const experimentActionSchema = z
-  .object({ experimentId: z.uuid(), action: z.enum(EXPERIMENT_ACTIONS), reason: z.string().trim().max(1000).optional().default("") })
-  .refine((v) => !(v.action === "stop" || v.action === "cancel") || v.reason.length >= 5, {
-    message: "Give a reason of at least 5 characters.",
-    path: ["reason"],
-  });
-
-export const requestForecastSchema = z.object({
-  name: z.string().trim().min(3, "Name the forecast (3+ characters).").max(120),
-  discovered: z.coerce.number().int("Enter a whole number.").min(1, "At least 1 business.").max(1_000_000, "At most 1,000,000 businesses."),
-  scenario: z.enum(["baseline", "conservative", "optimistic"]),
-  iterations: z.coerce.number().int().min(100, "At least 100 iterations.").max(50_000, "At most 50,000 iterations."),
-  seed: z
-    .string()
-    .trim()
-    .refine((v) => v === "" || (/^\d{1,16}$/.test(v) && Number(v) <= Number.MAX_SAFE_INTEGER), "A seed is a whole number below 2^53, or blank for a random one."),
-  target: z
-    .string()
-    .trim()
-    .refine((v) => v === "" || audToCents(v) !== null, "Enter a target contribution in dollars, or leave it blank."),
 });
 
 // ---------------------------------------------------------------------------
@@ -1260,62 +973,6 @@ export const resolvePlaceLinkSchema = z
 
 export const liveListingSchemaInput = z.object({ businessId: z.uuid() });
 
-export const startMarketMapSchema = z.object({
-  organisationId: z.uuid(),
-  providerConfigId: z.uuid({ message: "Choose a provider." }),
-  areaKeys: z.array(z.string().regex(/^[a-z][a-z0-9_]{1,39}$/)).min(1, "Choose an area.").max(20),
-  industryKeys: z.array(z.enum(INDUSTRY_KEYS)).min(1, "Choose at least one industry."),
-  budget: z
-    .string()
-    .trim()
-    .refine((v) => {
-      const c = audToCents(v);
-      return c !== null && c >= 1 && c <= 1_000_000;
-    }, "Enter a budget between A$0.01 and A$10,000."),
-  recount: z.boolean(),
-});
-export type StartMarketMapValues = z.input<typeof startMarketMapSchema>;
-
-export const cancelMarketMapSchema = z.object({
-  runId: z.uuid(),
-  reason: z.string().trim().min(5, "Give a reason of at least 5 characters.").max(500),
-});
-
-// Place-ID sweeps and the low-rated finder
-export const PLACE_SWEEP_KINDS = ["ids", "rated"] as const;
-
-export const startPlaceSweepSchema = z
-  .object({
-    organisationId: z.uuid(),
-    providerConfigId: z.uuid({ message: "Choose a provider." }),
-    kind: z.enum(PLACE_SWEEP_KINDS),
-    areaKey: z.string().regex(/^[a-z][a-z0-9_]{1,39}$/, "Choose an area."),
-    industryKeys: z.array(z.enum(INDUSTRY_KEYS)).min(1, "Choose at least one industry."),
-    maxRating: z.string().trim(),
-    budget: z
-      .string()
-      .trim()
-      .refine((v) => {
-        const c = audToCents(v);
-        return c !== null && c >= 1 && c <= 1_000_000;
-      }, "Enter a budget between A$0.01 and A$10,000."),
-  })
-  .refine((v) => v.kind !== "rated" || /^[1-4](\.[0-9])?$/.test(v.maxRating), {
-    message: "Enter a rating threshold between 1.0 and 4.9.",
-    path: ["maxRating"],
-  });
-export type StartPlaceSweepValues = z.input<typeof startPlaceSweepSchema>;
-
-export const cancelPlaceSweepSchema = z.object({
-  runId: z.uuid(),
-  reason: z.string().trim().min(5, "Give a reason of at least 5 characters.").max(500),
-});
-
-export const placeLiveSchemaInput = z.object({
-  organisationId: z.uuid(),
-  placeId: z.string().regex(/^[A-Za-z0-9_-]{1,300}$/, "That is not a place ID."),
-});
-
 /* -------------------------------------------------------------------------- */
 /* Website orders (owner decision of 2026-12-16)                               */
 /* -------------------------------------------------------------------------- */
@@ -1340,23 +997,82 @@ export type OrderPageValues = z.input<typeof orderPageSchema>;
 export const orderItemDecisionSchema = z
   .object({
     itemId: z.uuid(),
-    decision: z.enum(["pending", "accepted", "declined"]),
+    decision: z.enum(["pending", "approve", "decline"]),
+    policyKey: z.string().trim().max(80).optional(),
     reason: z.string().trim().max(500, "Keep it under 500 characters.").optional(),
   })
-  .refine((v) => v.decision !== "declined" || (v.reason?.length ?? 0) >= 3, { path: ["reason"], message: "Say why the review is declined." });
-
-export const closeOrderSchema = z
-  .object({
-    orderId: z.uuid(),
-    action: z.enum(["accept", "decline", "cancel"]),
-    reason: z
-      .string()
-      .trim()
-      .max(1000, "Keep it under 1,000 characters.")
-      .optional()
-      .refine((v) => !v || v.length >= DECISION_MIN, `Give at least ${DECISION_MIN} characters, or leave it empty.`),
+  .refine((v) => v.decision !== "approve" || (v.policyKey?.length ?? 0) > 0, {
+    path: ["policyKey"],
+    message: "Choose the Google policy the review breaches.",
   })
-  .refine((v) => v.action === "accept" || (v.reason?.length ?? 0) >= DECISION_MIN, {
-    path: ["reason"],
-    message: `Give a reason of at least ${DECISION_MIN} characters.`,
+  .refine((v) => v.decision !== "decline" || (v.reason?.length ?? 0) >= 3, { path: ["reason"], message: "Say why the review is declined." });
+
+export const cancelOrderSchema = z.object({
+  orderId: z.uuid(),
+  reason: z.string().trim().min(DECISION_MIN, `Give a reason of at least ${DECISION_MIN} characters.`).max(1000),
+});
+
+/** How reviews were reported to Google: by hand, through Google's own forms. */
+export const GOOGLE_REPORT_CHANNELS = ["business_profile", "maps_report", "legal_form", "support"] as const;
+export const GOOGLE_REPORT_CHANNEL_LABELS: Record<(typeof GOOGLE_REPORT_CHANNELS)[number], string> = {
+  business_profile: "Business Profile (owner report)",
+  maps_report: "Google Maps (report review)",
+  legal_form: "Legal removal request",
+  support: "Google Business Profile support",
+};
+
+export const googleReportSchema = z.object({
+  orderId: z.uuid(),
+  itemIds: z.array(z.uuid()).min(1, "Choose the reviews you reported.").max(50),
+  channel: z.enum(GOOGLE_REPORT_CHANNELS, "Choose how the reviews were reported."),
+  reference: z.string().trim().max(200, "Keep it under 200 characters.").optional(),
+  note: z.string().trim().max(1000, "Keep it under 1,000 characters.").optional(),
+});
+export type GoogleReportValues = z.input<typeof googleReportSchema>;
+
+export const googleReferenceSchema = z.object({
+  reportId: z.uuid(),
+  reference: z.string().trim().min(3, "Enter Google's reference.").max(200, "Keep it under 200 characters."),
+});
+
+export const REVIEW_OUTCOME_BASES = ["google_decision", "customer_confirmed", "still_visible"] as const;
+export const reviewOutcomeSchema = z
+  .object({
+    itemId: z.uuid(),
+    outcome: z.enum(["removed", "stays_online"]),
+    basis: z.enum(REVIEW_OUTCOME_BASES),
+    note: z.string().trim().min(5, "Say what you saw (5+ characters).").max(1000, "Keep it under 1,000 characters."),
+  })
+  .refine((v) => v.outcome !== "removed" || v.basis !== "still_visible", {
+    path: ["basis"],
+    message: "A removal needs Google's decision or the customer's confirmation.",
   });
+
+export const createOrderInvoiceSchema = z.object({ orderId: z.uuid() });
+
+export const LEAD_CALL_OUTCOMES = ["reached", "no_answer", "callback", "not_interested", "wrong_number"] as const;
+export const LEAD_CALL_OUTCOME_LABELS: Record<(typeof LEAD_CALL_OUTCOMES)[number], string> = {
+  reached: "Reached",
+  no_answer: "No answer",
+  callback: "Call back",
+  not_interested: "Not interested",
+  wrong_number: "Wrong number",
+};
+
+export const leadCallSchema = z
+  .object({
+    businessId: z.uuid(),
+    outcome: z.enum(LEAD_CALL_OUTCOMES, "Choose how the call went."),
+    note: z.string().trim().max(1000, "Keep it under 1,000 characters.").optional(),
+    callbackAt: z.string().trim().optional(),
+  })
+  .refine((v) => (v.outcome === "callback") === Boolean(v.callbackAt), {
+    path: ["callbackAt"],
+    message: "Set a time to call back (only for a callback).",
+  });
+export type LeadCallValues = z.input<typeof leadCallSchema>;
+
+export const businessNoteSchema = z.object({
+  businessId: z.uuid(),
+  body: z.string().trim().min(1, "Write a note.").max(2000, "Keep it under 2,000 characters."),
+});

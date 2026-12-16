@@ -2,24 +2,35 @@
 
 import { refresh } from "next/cache";
 import { fail, type ActionResult } from "@/lib/errors/action-result";
-import { closeOrderSchema, fieldErrors, orderItemDecisionSchema, orderPageSchema } from "@/lib/validation/schemas";
+import {
+  businessNoteSchema,
+  cancelOrderSchema,
+  fieldErrors,
+  googleReferenceSchema,
+  googleReportSchema,
+  leadCallSchema,
+  orderItemDecisionSchema,
+  orderPageSchema,
+  reviewOutcomeSchema,
+} from "@/lib/validation/schemas";
 import { callAsUser } from "./rpc";
 
 /*
- * Website orders (orders.manage). The database decides: a review is accepted
- * only after a person verified it as a potential policy breach, an order is
- * accepted only when every review is decided, and only an owner turns the
- * public order page on.
+ * The order flow, as staff work it: approve the ordered reviews, report them
+ * to Google by hand (in parts, with Google's reference), record Google's
+ * decision per review, and keep the customer file's calls and notes. The
+ * database decides every rule; these actions only shape the input.
  */
 
 const done = <T>(result: ActionResult<T>) => {
   if (result.ok) refresh();
   return result;
 };
+const invalid = (error: Parameters<typeof fieldErrors>[0]) => fail("Check the highlighted fields.", fieldErrors(error));
 
 export async function setOrderPage(input: unknown): Promise<ActionResult<unknown>> {
   const parsed = orderPageSchema.safeParse(input);
-  if (!parsed.success) return fail("Check the highlighted fields.", fieldErrors(parsed.error));
+  if (!parsed.success) return invalid(parsed.error);
   const v = parsed.data;
   return done(
     await callAsUser("set_order_page", {
@@ -31,16 +42,81 @@ export async function setOrderPage(input: unknown): Promise<ActionResult<unknown
   );
 }
 
+/** Approve (with the Google policy it breaches), decline (with a reason) or reset one ordered review. */
 export async function decideOrderItem(input: unknown): Promise<ActionResult<unknown>> {
   const parsed = orderItemDecisionSchema.safeParse(input);
-  if (!parsed.success) return fail("Check the highlighted fields.", fieldErrors(parsed.error));
+  if (!parsed.success) return invalid(parsed.error);
   const v = parsed.data;
-  return done(await callAsUser("decide_order_item", { p_item_id: v.itemId, p_decision: v.decision, p_reason: v.reason || null }));
+  return done(
+    await callAsUser("decide_order_item", {
+      p_item_id: v.itemId,
+      p_decision: v.decision,
+      p_policy_key: v.policyKey || null,
+      p_reason: v.reason || null,
+    }),
+  );
 }
 
-export async function closeReviewOrder(input: unknown): Promise<ActionResult<unknown>> {
-  const parsed = closeOrderSchema.safeParse(input);
-  if (!parsed.success) return fail("Check the highlighted fields.", fieldErrors(parsed.error));
+export async function cancelReviewOrder(input: unknown): Promise<ActionResult<unknown>> {
+  const parsed = cancelOrderSchema.safeParse(input);
+  if (!parsed.success) return invalid(parsed.error);
+  return done(await callAsUser("cancel_review_order", { p_order_id: parsed.data.orderId, p_reason: parsed.data.reason }));
+}
+
+/** Records that a person reported approved reviews to Google by hand (one part of the order). */
+export async function recordGoogleReport(input: unknown): Promise<ActionResult<{ report_id: string; part: number }>> {
+  const parsed = googleReportSchema.safeParse(input);
+  if (!parsed.success) return invalid(parsed.error);
   const v = parsed.data;
-  return done(await callAsUser("close_review_order", { p_order_id: v.orderId, p_action: v.action, p_reason: v.reason || null }));
+  return done(
+    await callAsUser<{ report_id: string; part: number }>("record_google_report", {
+      p_order_id: v.orderId,
+      p_item_ids: v.itemIds,
+      p_channel: v.channel,
+      p_reference: v.reference || null,
+      p_note: v.note || null,
+    }),
+  );
+}
+
+export async function setGoogleReference(input: unknown): Promise<ActionResult<unknown>> {
+  const parsed = googleReferenceSchema.safeParse(input);
+  if (!parsed.success) return invalid(parsed.error);
+  return done(await callAsUser("set_google_reference", { p_report_id: parsed.data.reportId, p_reference: parsed.data.reference }));
+}
+
+/** Google's decision on one reported review. A removal is never assumed from a missing review. */
+export async function recordReviewOutcome(input: unknown): Promise<ActionResult<unknown>> {
+  const parsed = reviewOutcomeSchema.safeParse(input);
+  if (!parsed.success) return invalid(parsed.error);
+  const v = parsed.data;
+  return done(
+    await callAsUser("record_review_outcome", { p_item_id: v.itemId, p_outcome: v.outcome, p_basis: v.basis, p_note: v.note }),
+  );
+}
+
+export async function logLeadCall(input: unknown): Promise<ActionResult<unknown>> {
+  const parsed = leadCallSchema.safeParse(input);
+  if (!parsed.success) return invalid(parsed.error);
+  const v = parsed.data;
+  let callbackAt: string | null = null;
+  if (v.callbackAt) {
+    const t = new Date(v.callbackAt);
+    if (Number.isNaN(t.getTime())) return fail("Check the highlighted fields.", { callbackAt: ["Enter a date and time."] });
+    callbackAt = t.toISOString();
+  }
+  return done(
+    await callAsUser("log_lead_call", {
+      p_business_id: v.businessId,
+      p_outcome: v.outcome,
+      p_note: v.note || null,
+      p_callback_at: callbackAt,
+    }),
+  );
+}
+
+export async function addBusinessNote(input: unknown): Promise<ActionResult<unknown>> {
+  const parsed = businessNoteSchema.safeParse(input);
+  if (!parsed.success) return invalid(parsed.error);
+  return done(await callAsUser("add_business_note", { p_business_id: parsed.data.businessId, p_body: parsed.data.body }));
 }

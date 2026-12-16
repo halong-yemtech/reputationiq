@@ -29,7 +29,7 @@ import {
   RemovePublicHolidayButton,
   TestInboxForm,
 } from "@/components/outreach/admin-forms";
-import { OrderPageForm } from "@/components/orders/order-actions";
+import { OrderPageForm } from "@/components/orders/order-page-form";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { fetchOrderPageSettings, fetchOutreachPolicy, fetchPublicHolidays, fetchSendingIdentities } from "@/lib/data/queries";

@@ -159,7 +159,10 @@ export function composeEmail(ctx: SendContext, links: UnsubscribeLinks | null, l
   const isTest = ctx.message.kind === "test";
   const commercial = ctx.is_commercial;
 
-  if (commercial && !links && !isTest) {
+  // A test send goes only to the test inbox. Without a contact (a test order) there is
+  // nothing to unsubscribe, so it may go without a link; real recipients always need one.
+  const testInboxOnly = ctx.message.is_test === true && !ctx.message.contact_id;
+  if (commercial && !links && !isTest && !testInboxOnly) {
     return {
       ok: false,
       reason: "unsubscribe_unavailable",

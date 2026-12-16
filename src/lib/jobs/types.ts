@@ -8,7 +8,6 @@ export type QueueName = (typeof QUEUES)[number];
 export const AUTOMATION_CONTROL_KEYS = [
   "all_automation",
   "outbound_email",
-  "ai_replies",
   "provider_calls",
   "payment_reminders",
 ] as const;

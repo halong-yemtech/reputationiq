@@ -230,7 +230,7 @@ export function renderInvoicePdf(detail: InvoiceDetail): Uint8Array {
     ["Payment terms", `${invoice.payment_terms_days} days`],
     ["Payment reference", invoice.payment_reference ?? "-"],
   ];
-  if (detail.agreement_number !== null) facts.push(["Agreement", `A-${detail.agreement_number}`]);
+  if (detail.order_label !== null) facts.push(["Order", detail.order_label]);
   for (const [label, value] of facts) {
     pdf.text(right - 130, factsY, label, { size: 9, grey: true, align: "right" });
     pdf.text(right, factsY, value, { size: 9, bold: true, align: "right" });
@@ -275,7 +275,7 @@ export function renderInvoicePdf(detail: InvoiceDetail): Uint8Array {
   tableHeader();
   const lines = detail.lines.filter((l) => !l.released);
   for (const line of lines) {
-    const wrapped = wrapText(`${line.description} (case ${line.case_number})`, descWidth, 9);
+    const wrapped = wrapText(line.description, descWidth, 9);
     const height = wrapped.length * 12 + 6;
     if (pdf.y - height < MARGIN + 30) {
       pdf.newPage();

@@ -5,7 +5,6 @@
  * estimates (spec §26) and versioned scoring models.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { PROBABILITY_STAGE_KEYS } from "@/lib/intelligence/stages";
 import { DEFAULT_SCORING_CONFIG, SCORE_COMPONENTS } from "@/lib/intelligence/scoring";
 import { drainJobs, userQuery } from "./discovery-helpers";
 import {
@@ -315,154 +314,6 @@ describe("lead management", () => {
   });
 });
 
-describe("statistics", () => {
-  it("estimates stage probabilities with Beta-Binomial posteriors with the prior alone where no outcome is resolved yet", async () => {
-    const opps = await analyseAll();
-    // Outcomes: two confirmed flags and one corrected; one qualified, one disqualified by a person.
-    const flags = (await Promise.all(opps.map((o) => flaggedAssessments(o.business_id)))).flat();
-    expect(flags.length).toBeGreaterThanOrEqual(3);
-    await confirm(ownerId, flags[0]!.id);
-    await confirm(ownerId, flags[1]!.id);
-    await correct(ownerId, flags[2]!.id);
-    const qualifiable = (await opportunities()).find((o) => o.compliance_status === "eligible")!;
-    await q("select public.qualify_opportunity($1, null)", [qualifiable.id]);
-    const toDrop = (await opportunities()).find((o) => o.status === "assessed")!;
-    await q("select public.disqualify_opportunity($1, 'not_a_fit', 'Not the kind of business we serve.')", [toDrop.id]);
-
-    await drainJobs(db); // verifications rescore their businesses
-    const scoresBefore = await count(db, "select count(*) as n from public.opportunity_scores");
-    await q("select public.request_statistics_refresh($1)", [orgId]);
-    await drainJobs(db);
-
-    const modelId = await activeModelId();
-    const rows = await db.query<{
-      stage: string;
-      segment_type: string;
-      segment_key: string;
-      prior_alpha: string;
-      prior_beta: string;
-      prior_source: string;
-      successes: number;
-      failures: number;
-      pending: number;
-      posterior_alpha: string;
-      posterior_beta: string;
-      posterior_mean: string;
-      ci_low: string;
-      ci_high: string;
-      low_evidence: boolean;
-      data_status: string;
-    }>("select * from public.probability_estimates where model_version_id = $1", [modelId]);
-    const org = new Map(rows.rows.filter((r) => r.segment_type === "organisation").map((r) => [r.stage, r]));
-    expect([...org.keys()].sort()).toEqual([...PROBABILITY_STAGE_KEYS].sort());
-
-    const fc = org.get("flag_confirmation")!;
-    expect(fc).toMatchObject({ successes: 2, failures: 1, data_status: "observed", low_evidence: true, prior_source: "configured" });
-    expect(Number(fc.posterior_alpha)).toBe(DEFAULT_SCORING_CONFIG.priors.flag_confirmation.alpha + 2);
-    expect(Number(fc.posterior_beta)).toBe(DEFAULT_SCORING_CONFIG.priors.flag_confirmation.beta + 1);
-    expect(Number(fc.posterior_mean)).toBeCloseTo(3 / 5, 6);
-    expect(Number(fc.ci_low)).toBeLessThan(Number(fc.posterior_mean));
-    expect(Number(fc.ci_high)).toBeGreaterThan(Number(fc.posterior_mean));
-    expect(fc.pending).toBe(flags.length - 3);
-
-    expect(org.get("suitable_prospect")).toMatchObject({ successes: 1, failures: 1, data_status: "observed" });
-
-    // Every stage is observed from records (Phase 8); with no outcomes yet the posterior is the configured prior.
-    for (const stage of ["email_delivery", "reply", "positive_reply", "agreement", "dispute_success", "payment"] as const) {
-      const r = org.get(stage)!;
-      const prior = DEFAULT_SCORING_CONFIG.priors[stage];
-      expect(r).toMatchObject({ successes: 0, failures: 0, data_status: "observed", low_evidence: true });
-      expect(Number(r.posterior_mean)).toBeCloseTo(prior.alpha / (prior.alpha + prior.beta), 6);
-    }
-
-    // Segments borrow strength from the organisation (shrinkage), never stand alone.
-    const industry = rows.rows.filter((r) => r.segment_type === "industry" && r.stage === "flag_confirmation");
-    expect(industry.length).toBeGreaterThan(0);
-    for (const r of industry) {
-      expect(r.prior_source).toBe("shrinkage");
-      expect(Number(r.prior_alpha) + Number(r.prior_beta)).toBeCloseTo(DEFAULT_SCORING_CONFIG.shrinkage_strength, 4);
-    }
-
-    // A material change rescored every open opportunity with the new estimates.
-    const refreshed = await db.query<{ m: { material_change: boolean } }>(
-      "select metadata as m from public.domain_events where event_type = 'statistics.estimates_refreshed'",
-    );
-    expect(refreshed.rows.map((r) => r.m.material_change)).toEqual([true]);
-    const open = await count(db, "select count(*) as n from public.opportunities where status <> 'disqualified'");
-    expect(await count(db, "select count(*) as n from public.opportunity_scores")).toBe(scoresBefore + open);
-
-    // Nothing changed: no rescoring.
-    await db.query(
-      `select private.publish_event($1, 'statistics.refresh_requested', 'organisation', $1, '{"trigger":"schedule"}'::jsonb,
-                                    'second-refresh', 'system', null, 'statistics', null, null, null, null, false)`,
-      [orgId],
-    );
-    await drainJobs(db);
-    expect(await count(db, "select count(*) as n from public.opportunity_scores")).toBe(scoresBefore + open);
-  });
-
-  it("labels simulation estimates synthetic and never feeds synthetic outcomes to a live organisation", async () => {
-    const opps = await analyseAll();
-    const [flag] = await flaggedAssessments(opps[0]!.business_id);
-    await confirm(ownerId, flag!.id);
-    await q("select public.request_statistics_refresh($1)", [orgId]);
-    await drainJobs(db);
-    const modelId = await activeModelId();
-    const read = async () =>
-      (
-        await db.query<{ successes: number; is_synthetic: boolean }>(
-          `select successes, is_synthetic from public.probability_estimates
-           where model_version_id = $1 and stage = 'flag_confirmation' and segment_type = 'organisation'`,
-          [modelId],
-        )
-      ).rows[0]!;
-    expect(await read()).toEqual({ successes: 1, is_synthetic: true });
-
-    await db.query("update public.organisations set execution_mode = 'live' where id = $1", [orgId]);
-    await db.query(
-      `select private.publish_event($1, 'statistics.refresh_requested', 'organisation', $1, '{"trigger":"schedule"}'::jsonb,
-                                    'live-refresh', 'system', null, 'statistics', null, null, null, null, false)`,
-      [orgId],
-    );
-    await drainJobs(db);
-    expect(await read()).toEqual({ successes: 0, is_synthetic: false });
-  });
-
-  it("rejects estimates that do not follow from the prior and the counts", async () => {
-    const modelId = await activeModelId();
-    const { jobId, lease } = await leasedJob(db, orgId, "statistics.refresh_estimates");
-    const row = {
-      stage: "flag_confirmation",
-      segment_type: "organisation",
-      segment_key: "",
-      prior_alpha: 1,
-      prior_beta: 1,
-      prior_source: "configured",
-      successes: 1,
-      failures: 0,
-      pending: 0,
-      posterior_alpha: 2,
-      posterior_beta: 1,
-      posterior_mean: 2 / 3,
-      ci_low: 0.15,
-      ci_high: 0.98,
-      low_evidence: true,
-      data_status: "observed",
-    };
-    const record = (rows: unknown[]) =>
-      asService(db, (tx) =>
-        tx.query("select public.record_probability_estimates($1, $2, $3, $4::jsonb, true)", [jobId, lease, modelId, JSON.stringify(rows)]),
-      );
-    // One success from one observation is not a 100% rate.
-    await expectSqlState(record([{ ...row, posterior_mean: 1 }]), "22023");
-    await expectSqlState(record([{ ...row, posterior_alpha: 5 }]), "22023");
-    await expectSqlState(record([{ ...row, stage: "lottery" }]), "22023");
-    await expectSqlState(record([{ ...row, successes: "many" }]), "22023");
-    await record([row]);
-    expect(await count(db, "select count(*) as n from public.probability_estimates where model_version_id = $1", [modelId])).toBe(1);
-  });
-});
-
 describe("scoring models", () => {
   it("validates drafts, activates a new version and keeps active versions immutable", async () => {
     const ops = await createUser(db, "ops@example.com");
@@ -502,11 +353,6 @@ describe("scoring models", () => {
     await expectSqlState(db.query("update public.scoring_model_versions set status = 'active' where id = $1", [first]), "RQ001");
     await expectSqlState(q("select public.activate_scoring_model($1, 'Going back to the old one.')", [first]), "23514");
 
-    // Activation recomputes estimates for the new version.
-    await drainJobs(db);
-    expect(await count(db, "select count(*) as n from public.probability_estimates where model_version_id = $1", [draft])).toBe(
-      PROBABILITY_STAGE_KEYS.length,
-    );
     expect(await count(db, "select count(*) as n from public.audit_logs where action like 'scoring.model_%'")).toBe(2);
   });
 
@@ -522,15 +368,13 @@ describe("scoring models", () => {
 });
 
 describe("hourly sweep", () => {
-  it("requests a statistics refresh once an hour and scores businesses with no opportunity yet", async () => {
+  it("scores businesses with no opportunity yet, once an hour", async () => {
     await analyseAll();
     const total = await count(db, "select count(*) as n from public.opportunities");
     await db.query("delete from public.opportunities");
     expect((await db.query<{ n: number }>("select private.hourly_intelligence_sweep() as n")).rows[0]!.n).toBe(1);
     expect((await db.query<{ n: number }>("select private.hourly_intelligence_sweep() as n")).rows[0]!.n).toBe(1);
-    expect(
-      await count(db, "select count(*) as n from public.domain_events where event_type = 'statistics.refresh_requested'"),
-    ).toBe(1);
+    expect(await count(db, "select count(*) as n from public.domain_events where event_type like 'statistics.%'")).toBe(0);
     await drainJobs(db);
     expect(await count(db, "select count(*) as n from public.opportunities")).toBe(total);
   });
