@@ -9,7 +9,7 @@ import { audToCents } from "@/lib/money";
 import {
   bankingDecisionSchema,
   bankingProposalSchema,
-  createInvoiceSchema,
+  createOrderInvoiceSchema,
   fieldErrors,
   invoiceActionSchema,
   manualPaymentSchema,
@@ -70,10 +70,11 @@ export async function decideBankingDetails(input: unknown): Promise<ActionResult
   return done(await callAsUser("decide_banking_details", { p_id: v.id, p_decision: v.decision, p_note: v.note || null }));
 }
 
-export async function createInvoiceForAgreement(input: unknown): Promise<ActionResult<string>> {
-  const parsed = createInvoiceSchema.safeParse(input);
+/** Invoices an order's removed reviews that have no invoice yet; issued at once when bank details are active. */
+export async function createOrderInvoice(input: unknown): Promise<ActionResult<{ invoice_id: string; issued: boolean }>> {
+  const parsed = createOrderInvoiceSchema.safeParse(input);
   if (!parsed.success) return invalid(parsed.error);
-  return done(await callAsUser<string>("create_invoice_for_agreement", { p_agreement_id: parsed.data.agreementId }));
+  return done(await callAsUser<{ invoice_id: string; issued: boolean }>("create_order_invoice", { p_order_id: parsed.data.orderId }));
 }
 
 export async function updateInvoice(input: unknown): Promise<ActionResult<unknown>> {

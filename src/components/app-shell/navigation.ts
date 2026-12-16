@@ -2,63 +2,38 @@ import {
   ActivityIcon,
   ArrowLeftRightIcon,
   AtSignIcon,
-  BadgeDollarSignIcon,
   BanknoteIcon,
   BlocksIcon,
-  BotMessageSquareIcon,
-  BrainCircuitIcon,
   Building2Icon,
-  CalculatorIcon,
+  CalendarCheckIcon,
   ChartColumnIcon,
-  ChartPieIcon,
-  ChartSplineIcon,
-  CreditCardIcon,
   CrosshairIcon,
   DatabaseIcon,
-  DatabaseZapIcon,
-  DicesIcon,
-  FactoryIcon,
-  FileChartColumnIcon,
+  FileDownIcon,
   FileSignatureIcon,
   FolderOpenIcon,
-  FunnelIcon,
-  GaugeIcon,
-  Grid3x3Icon,
-  HandCoinsIcon,
-  HandshakeIcon,
   HeartPulseIcon,
-  HouseIcon,
   InboxIcon,
   KeyRoundIcon,
   LandmarkIcon,
-  LayoutDashboardIcon,
   LayoutTemplateIcon,
-  LocateFixedIcon,
-  MailCheckIcon,
-  MapIcon,
+  Link2Icon,
   MapPinnedIcon,
+  MailCheckIcon,
   MegaphoneIcon,
-  PaperclipIcon,
-  PlugZapIcon,
+  PhoneCallIcon,
+  PhoneIcon,
   RadarIcon,
   ReceiptTextIcon,
-  RocketIcon,
-  RouteIcon,
-  ScanSearchIcon,
   ScrollTextIcon,
+  SearchIcon,
   SendIcon,
   SettingsIcon,
   ShieldCheckIcon,
-  SigmaIcon,
-  SplitIcon,
-  SquareKanbanIcon,
   StarIcon,
-  TagsIcon,
+  TagIcon,
   TriangleAlertIcon,
-  TrophyIcon,
-  UserPlusIcon,
   UsersIcon,
-  UsersRoundIcon,
   VaultIcon,
   WorkflowIcon,
   type LucideIcon,
@@ -66,20 +41,20 @@ import {
 import type { Permission } from "@/lib/auth/permissions";
 
 /**
- * Navigation (specification section 34), in three levels:
+ * Navigation, following the order flow: what needs doing today and how sales
+ * are going; finding a customer, their cases, Google authorisations and the
+ * call list; money in (Finance) and new business (Sales); settings at the foot.
  *
- * - **Areas** group the sections in the sidebar (Grow, Revenue, Insight); the
- *   first area has no heading and the system area sits at the foot.
+ * - **Areas** group the sidebar's rows, separated by a rule; `system` is pinned
+ *   to the foot.
  * - **Sections** are the sidebar's rows. A section opens on its first page.
  * - **Pages** belong to one section. `essential` pages are listed under the
  *   open section in the sidebar; every page of the section is a tab in the
  *   section bar above the page (the rest under "More"), and every page is in
  *   the command palette. Nothing is reachable only by URL.
  *
- * Items without an `href` are planned for a later phase: shown disabled with
- * their phase, never linked to placeholder pages. `permission` hides items the
- * member cannot use. Saved views of one list (case views, the inbox's
- * taken-over view) are the page's own tabs, not navigation items.
+ * `permission` hides items the member cannot use. Saved views of one list
+ * (the case and call list tabs) are the page's own tabs, not navigation items.
  */
 export interface NavItem {
   title: string;
@@ -91,7 +66,7 @@ export interface NavItem {
   essential?: boolean;
 }
 
-export type NavArea = "main" | "grow" | "revenue" | "insight" | "system";
+export type NavArea = "main" | "work" | "revenue" | "system";
 
 export interface NavGroup {
   key: string;
@@ -102,104 +77,58 @@ export interface NavGroup {
   items: NavItem[];
 }
 
-/** Sidebar headings, in order; `main` has none and `system` is pinned to the foot. */
+/** Sidebar groups, in order, separated by a rule; `system` is pinned to the foot. */
 export const NAV_AREAS: readonly { key: NavArea; title?: string }[] = [
   { key: "main" },
-  { key: "grow", title: "Grow" },
-  { key: "revenue", title: "Revenue" },
-  { key: "insight", title: "Insight" },
+  { key: "work", title: "Customers" },
+  { key: "revenue", title: "Business" },
   { key: "system" },
 ];
 
 export const NAVIGATION: NavGroup[] = [
   {
-    key: "home",
-    title: "Home",
-    icon: HouseIcon,
+    key: "today",
+    title: "Today",
+    icon: CalendarCheckIcon,
     area: "main",
-    items: [
-      { title: "Dashboard", href: "/dashboard", icon: LayoutDashboardIcon, permission: "analytics.read", essential: true },
-      { title: "Live activity", href: "/activity", icon: ActivityIcon, permission: "events.read", essential: true },
-      { title: "Exceptions", href: "/exceptions", icon: TriangleAlertIcon, permission: "exceptions.read", essential: true },
-    ],
+    items: [{ title: "Today", href: "/today", icon: CalendarCheckIcon, permission: "orders.read", essential: true }],
   },
   {
-    key: "inbox",
-    title: "Inbox",
-    icon: InboxIcon,
+    key: "analytics",
+    title: "Analytics",
+    icon: ChartColumnIcon,
     area: "main",
-    items: [
-      { title: "Conversations", href: "/inbox", icon: InboxIcon, permission: "inbox.read", essential: true },
-      { title: "AI decisions", href: "/negotiations/decisions", icon: BotMessageSquareIcon, permission: "negotiations.read", essential: true },
-    ],
+    items: [{ title: "Analytics", href: "/analytics", icon: ChartColumnIcon, permission: "analytics.read", essential: true }],
   },
   {
-    key: "prospects",
-    title: "Prospects",
-    icon: Building2Icon,
-    area: "grow",
-    items: [
-      { title: "Businesses", href: "/businesses", icon: Building2Icon, permission: "businesses.read", essential: true },
-      { title: "Discovery", href: "/discovery", icon: RadarIcon, permission: "discovery.read", essential: true },
-      { title: "Market map", href: "/market-map", icon: MapIcon, permission: "discovery.read", essential: true },
-      { title: "Place sweeps", href: "/place-sweeps", icon: LocateFixedIcon, permission: "discovery.read", essential: true },
-      { title: "Data sources", href: "/data-sources", icon: DatabaseIcon, permission: "businesses.read" },
-      { title: "Industries", href: "/industries", icon: FactoryIcon, permission: "discovery.read" },
-      { title: "Coverage", href: "/coverage", icon: MapPinnedIcon, permission: "discovery.read" },
-      { title: "Acquisition jobs", href: "/acquisition-jobs", icon: DatabaseZapIcon, permission: "discovery.read" },
-      { title: "API providers", href: "/providers", icon: PlugZapIcon, permission: "discovery.read" },
-    ],
-  },
-  {
-    key: "opportunities",
-    title: "Opportunities",
-    icon: CrosshairIcon,
-    area: "grow",
-    items: [
-      { title: "Opportunities", href: "/opportunities", icon: CrosshairIcon, permission: "opportunities.read", essential: true },
-      { title: "Assessments", href: "/reviews/assessments", icon: StarIcon, permission: "reviews.read", essential: true },
-      { title: "Analysis queue", href: "/reviews/queue", icon: ScanSearchIcon, permission: "reviews.read", essential: true },
-    ],
-  },
-  {
-    key: "outreach",
-    title: "Outreach",
-    icon: MegaphoneIcon,
-    area: "grow",
-    items: [
-      { title: "Leads", href: "/leads", icon: UserPlusIcon, permission: "opportunities.read", essential: true },
-      { title: "Campaigns", href: "/email/campaigns", icon: MegaphoneIcon, permission: "campaigns.read", essential: true },
-      { title: "Templates", href: "/email/templates", icon: LayoutTemplateIcon, permission: "templates.read", essential: true },
-      { title: "Email queue", href: "/email/queue", icon: SendIcon, permission: "campaigns.read" },
-      { title: "Delivery", href: "/email/delivery", icon: MailCheckIcon, permission: "campaigns.read" },
-      { title: "Deliverability", href: "/email/deliverability", icon: ShieldCheckIcon, permission: "campaigns.read" },
-    ],
-  },
-  {
-    key: "pipeline",
-    title: "Pipeline",
-    icon: SquareKanbanIcon,
-    area: "revenue",
-    items: [
-      { title: "Overview", href: "/pipeline", icon: SquareKanbanIcon, permission: "negotiations.read", essential: true },
-      { title: "Deal tracker", href: "/pipeline/journey", icon: RouteIcon, permission: "negotiations.read", essential: true },
-      { title: "Negotiations", href: "/negotiations", icon: HandshakeIcon, permission: "negotiations.read", essential: true },
-      { title: "Quotations", href: "/quotations", icon: BadgeDollarSignIcon, permission: "pricing.read" },
-      { title: "Agreements", href: "/agreements", icon: FileSignatureIcon, permission: "agreements.read", essential: true },
-      { title: "Clients", href: "/clients", icon: UsersRoundIcon, permission: "agreements.read" },
-      { title: "Pricing rules", href: "/pricing", icon: TagsIcon, permission: "pricing.read" },
-    ],
+    key: "search",
+    title: "Search",
+    icon: SearchIcon,
+    area: "work",
+    items: [{ title: "Search", href: "/search", icon: SearchIcon, permission: "businesses.read", essential: true }],
   },
   {
     key: "cases",
     title: "Cases",
     icon: FolderOpenIcon,
-    area: "revenue",
+    area: "work",
+    items: [{ title: "Cases", href: "/cases", icon: FolderOpenIcon, permission: "orders.read", essential: true }],
+  },
+  {
+    key: "authorizations",
+    title: "Google authorisations",
+    icon: FileSignatureIcon,
+    area: "work",
     items: [
-      { title: "Review cases", href: "/cases", icon: FolderOpenIcon, permission: "cases.read", essential: true },
-      { title: "Evidence", href: "/cases/evidence", icon: PaperclipIcon, permission: "cases.read", essential: true },
-      { title: "Outcomes", href: "/outcomes", icon: TrophyIcon, permission: "cases.read", essential: true },
+      { title: "Google authorisations", href: "/authorizations", icon: FileSignatureIcon, permission: "orders.read", essential: true },
     ],
+  },
+  {
+    key: "call-list",
+    title: "Call list",
+    icon: PhoneIcon,
+    area: "work",
+    items: [{ title: "Call list", href: "/call-list", icon: PhoneIcon, permission: "opportunities.read", essential: true }],
   },
   {
     key: "finance",
@@ -208,37 +137,33 @@ export const NAVIGATION: NavGroup[] = [
     area: "revenue",
     items: [
       { title: "Invoices", href: "/invoices", icon: ReceiptTextIcon, permission: "invoices.read", essential: true },
-      { title: "Bank transfers", href: "/payments", icon: LandmarkIcon, permission: "payments.read", essential: true },
-      { title: "Receivables", href: "/receivables", icon: HandCoinsIcon, permission: "invoices.read", essential: true },
-      { title: "Reconciliation", href: "/reconciliation", icon: ArrowLeftRightIcon, permission: "payments.read" },
-      { title: "Expenses", href: "/expenses", icon: CreditCardIcon, permission: "costs.read" },
-      { title: "Profitability", href: "/profitability", icon: ChartPieIcon, permission: "analytics.read" },
+      { title: "Follow-up calls", href: "/finance/follow-up", icon: PhoneCallIcon, permission: "invoices.read", essential: true },
+      { title: "Bank payments", href: "/payments", icon: LandmarkIcon, permission: "payments.read", essential: true },
+      { title: "Match payments", href: "/reconciliation", icon: ArrowLeftRightIcon, permission: "payments.read", essential: true },
+      { title: "Collection export", href: "/finance/collection", icon: FileDownIcon, permission: "invoices.read" },
     ],
   },
   {
-    key: "analytics",
-    title: "Analytics",
-    icon: ChartColumnIcon,
-    area: "insight",
+    key: "sales",
+    title: "Sales",
+    icon: MegaphoneIcon,
+    area: "revenue",
     items: [
-      { title: "Funnel", href: "/analytics/funnel", icon: FunnelIcon, permission: "analytics.read", essential: true },
-      { title: "Cohorts", href: "/analytics/cohorts", icon: Grid3x3Icon, permission: "analytics.read", essential: true },
-      { title: "Forecasting", href: "/analytics/forecasting", icon: ChartSplineIcon, permission: "analytics.read", essential: true },
-      { title: "Unit economics", href: "/analytics/unit-economics", icon: CalculatorIcon, permission: "analytics.read", essential: true },
-      { title: "Probability models", href: "/analytics/probabilities", icon: SigmaIcon, permission: "analytics.read" },
-      { title: "A/B tests", href: "/analytics/experiments", icon: SplitIcon, permission: "analytics.read" },
-      { title: "Monte Carlo", href: "/analytics/monte-carlo", icon: DicesIcon, permission: "analytics.read" },
-      { title: "Reports", href: "/analytics/reports", icon: FileChartColumnIcon, permission: "analytics.read" },
-    ],
-  },
-  {
-    key: "automation",
-    title: "Automation",
-    icon: GaugeIcon,
-    area: "system",
-    items: [
-      { title: "Control centre", href: "/automation", icon: WorkflowIcon, permission: "automation.read", essential: true },
-      { title: "System health", href: "/admin/system-health", icon: HeartPulseIcon, permission: "automation.read", essential: true },
+      { title: "Offers", href: "/sales", icon: TagIcon, permission: "opportunities.read", essential: true },
+      { title: "Campaigns", href: "/email/campaigns", icon: MegaphoneIcon, permission: "campaigns.read", essential: true },
+      { title: "Replies", href: "/inbox", icon: InboxIcon, permission: "inbox.read", essential: true },
+      { title: "Find leads", href: "/discovery", icon: RadarIcon, permission: "discovery.read", essential: true },
+      { title: "Leads", href: "/opportunities", icon: CrosshairIcon, permission: "opportunities.read" },
+      { title: "Order link", href: "/sales/order-link", icon: Link2Icon, permission: "opportunities.read" },
+      { title: "New reviews", href: "/sales/new-reviews", icon: StarIcon, permission: "reviews.read" },
+      { title: "Businesses", href: "/businesses", icon: Building2Icon, permission: "businesses.read" },
+      { title: "Discovery runs", href: "/acquisition-jobs", icon: ActivityIcon, permission: "discovery.read" },
+      { title: "Coverage", href: "/coverage", icon: MapPinnedIcon, permission: "discovery.read" },
+      { title: "Imports", href: "/data-sources", icon: DatabaseIcon, permission: "businesses.read" },
+      { title: "Templates", href: "/email/templates", icon: LayoutTemplateIcon, permission: "templates.read" },
+      { title: "Email queue", href: "/email/queue", icon: SendIcon, permission: "campaigns.read" },
+      { title: "Delivery", href: "/email/delivery", icon: MailCheckIcon, permission: "campaigns.read" },
+      { title: "Deliverability", href: "/email/deliverability", icon: ShieldCheckIcon, permission: "campaigns.read" },
     ],
   },
   {
@@ -247,15 +172,16 @@ export const NAVIGATION: NavGroup[] = [
     icon: SettingsIcon,
     area: "system",
     items: [
-      { title: "Integrations", href: "/admin/integrations", icon: BlocksIcon, permission: "providers.manage", essential: true },
       { title: "Staff", href: "/admin/staff", icon: UsersIcon, permission: "members.read", essential: true },
-      { title: "Audit logs", href: "/admin/audit-logs", icon: ScrollTextIcon, permission: "audit.read", essential: true },
-      { title: "Go-live readiness", href: "/admin/readiness", icon: RocketIcon, permission: "organisation.manage", essential: true },
-      { title: "Email", href: "/admin/email", icon: AtSignIcon, permission: "email.settings" },
-      { title: "Banking", href: "/admin/banking", icon: VaultIcon, permission: "banking.manage" },
-      { title: "AI", href: "/admin/ai", icon: BrainCircuitIcon, permission: "negotiations.read" },
-      { title: "Permissions", href: "/admin/permissions", icon: KeyRoundIcon, permission: "members.read" },
+      { title: "Email", href: "/admin/email", icon: AtSignIcon, permission: "email.settings", essential: true },
+      { title: "Banking", href: "/admin/banking", icon: VaultIcon, permission: "banking.manage", essential: true },
+      { title: "Automation", href: "/automation", icon: WorkflowIcon, permission: "automation.read", essential: true },
+      { title: "Integrations", href: "/admin/integrations", icon: BlocksIcon, permission: "providers.manage" },
       { title: "Compliance", href: "/admin/compliance", icon: ShieldCheckIcon, permission: "contacts.read" },
+      { title: "System health", href: "/admin/system-health", icon: HeartPulseIcon, permission: "automation.read" },
+      { title: "Exceptions", href: "/exceptions", icon: TriangleAlertIcon, permission: "exceptions.read" },
+      { title: "Audit logs", href: "/admin/audit-logs", icon: ScrollTextIcon, permission: "audit.read" },
+      { title: "Permissions", href: "/admin/permissions", icon: KeyRoundIcon, permission: "members.read" },
     ],
   },
 ];
@@ -293,7 +219,7 @@ export function activeItem(groups: readonly NavGroup[], pathname: string, search
   return best ? { group: best.group, item: best.item } : undefined;
 }
 
-/** The section whose page is currently shown, if any (the most specific match, so /negotiations/decisions is in Inbox). */
+/** The section whose page is currently shown, if any (the most specific match). */
 export function sectionForPath(groups: readonly NavGroup[], pathname: string): NavGroup | undefined {
   return activeItem(groups, pathname)?.group;
 }

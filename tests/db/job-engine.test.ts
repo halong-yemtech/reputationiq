@@ -301,7 +301,7 @@ describe("automation kill switches", () => {
 
   it("is idempotent: pausing an already-paused switch records nothing", async () => {
     await asUser(db, owner.userId, (tx) =>
-      tx.query("select public.set_automation_control($1, 'ai_replies', true, null)", [owner.orgId]),
+      tx.query("select public.set_automation_control($1, 'provider_calls', true, null)", [owner.orgId]),
     );
     const n = await db.query<{ n: number }>(
       "select count(*)::int as n from public.domain_events where event_type = 'automation.control_changed'",

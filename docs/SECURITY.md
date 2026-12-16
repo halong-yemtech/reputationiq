@@ -20,7 +20,8 @@
 
 ### Database
 - `alter default privileges ... revoke` for `public`, `anon` and `authenticated` on tables, sequences and functions. Every grant is explicit and tested.
-- `anon` has **no** grants. `authenticated` has `select` on RLS-protected tables, a single column update (`profiles.full_name`), and `execute` on exactly 30 RPCs (14 in Phase 1, 16 added in Phase 2). These are asserted in `tests/db/security-posture.test.ts`.
+- `anon` has no table grants and `execute` on exactly two RPCs, `get_order_page` and `submit_review_order` (the website's order page, 2026-12-16). Both are `SECURITY DEFINER`, answer nothing unless the owner has turned the order page on, return only a business's name, area, price and its 1 to 3 star reviews, and validate, rate-limit and audit every order in the database. The website calls them from its server with the publishable key.
+- Before 2026-12-16 `anon` had **no** grants. `authenticated` has `select` on RLS-protected tables, a single column update (`profiles.full_name`), and `execute` on exactly 30 RPCs (14 in Phase 1, 16 added in Phase 2). These are asserted in `tests/db/security-posture.test.ts`.
 - Every `SECURITY DEFINER` function sets `search_path = ''` (tested), and objects are schema-qualified.
 - Helpers in schema `private`, which the Data API does not expose.
 - Tenant isolation verified across every user RPC and table (`tests/db/tenant-isolation-and-rbac.test.ts`).

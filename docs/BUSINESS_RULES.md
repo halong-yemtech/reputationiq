@@ -2,6 +2,8 @@
 
 Every business process and state transition. **Implemented** rules are enforced in the database and covered by tests. **Specified** rules come from the product specification and become enforced code in the phase shown. Where they are drafted here before implementation, treat them as the design to review, not as current behaviour.
 
+> **2026-12-16:** the negotiation, quote, agreement, review case, experiment, forecast, market map and place sweep processes were removed. The order flow that replaced them (offer email → visit → order → approval → report to Google by hand → Google's decision → invoice → payment) is in `ORDER_FLOW.md`. Sections below about the removed processes are kept as reference only.
+
 ## 1. Global rules (all phases)
 
 | # | Rule | Enforcement |
@@ -150,7 +152,7 @@ Applied to every listing in `private.ingest_business` (called by `discovery_reco
   - Money is integer cents (planning price) or integer micros (costs).
   - **The planning price is a ranking assumption, never a price or term.**
 - **Scoring** (`opportunity.score`) runs after assessment, after each verification, on staff request and after material changes to estimates. Every score is kept with its model and scorer versions. Formulas: `STATISTICAL_MODELS.md` §15.
-- **Estimates** (`statistics.refresh_estimates`) are recomputed hourly, on staff request and on model activation. Method: `STATISTICAL_MODELS.md` §15.
+- **Estimates** are no longer recomputed (the statistics refresh was removed on 2026-12-16): scoring uses the last stored estimates, or the model's priors where there are none.
 
 ## 2c. Implemented processes (Phase 4: outreach)
 
@@ -168,6 +170,18 @@ Details in `EMAIL_ENGINE.md` §11 and `COMPLIANCE.md` §2.
 - *Removal verified* is a case outcome (not void): the disputed review was verified as removed by Google's decision or the agreed verification. A review that is merely missing is never counted.
 - *Next* shows what waits on us, in this order: an overdue invoice, a verified removal not yet invoiced, an escalated negotiation, a reply needing attention, an agreement unsigned for five days, an agreement with no case submitted after seven days, an expired quote.
 - *Outcome* is in progress, paid, closed (declined, or every case unsuccessful) or stopped (bounced or suppressed before any reply).
+
+### 2.14b Website orders
+
+Owner decision of 2026-12-16. Outreach email links to the public website's order page, `/order/<business id>` (`{{order_url}}`), where the business picks which of its Google reviews to have checked. **Pipeline → Orders** manages what arrives; the agreement stays the usual manual step.
+
+- **The page** (`get_order_page`) shows a business only while the owner has turned the order page on (**Administration → Email → Order page**, with the website's address), the business is active and a pricing version is active. It lists up to 100 of the newest 1 to 3 star reviews still stored and still returned by the provider, marks those our assessment flagged (as a possible issue, never a promise) and those already in an order, and shows the active price per removal (AUD 19 today, GST only if registered). Anything else answers "not available".
+- **An order** (`submit_review_order`, the only other function open to the public) needs a name, a valid email and the tick confirming the person may act for the business; phone, role and message are optional. It takes 1 to 50 distinct reviews of that business, each rated 1 to 3 stars, stored, returned and not already in an open or accepted order or a case. Limits: 3 open orders per business, 5 per business a day, 100 per organisation an hour. A repeat with the same key returns the same order. The price shown is stored on the order and its reviews keep the assessment and flag of the moment.
+- **Test orders:** an order is a test when the business is synthetic, the organisation is not live, or the email is the owner's test inbox. A test order adds no contact and stops only test email sequences.
+- **A real order** records the person as a `customer_supplied` contact of the business (a contact the business gave us, never consent by itself) and stops the business's active email sequences as a reply would.
+- **Staff** (`orders.manage`: owner, admin, operations, sales) decide each review. **Accept** only a review a person has verified as a potential breach of Google's policies; the database refuses any other. **Decline** with a reason (3 to 500 characters); a genuine complaint is declined however negative. A decision can be undone while the order is open.
+- **Closing:** *accept* once every review is decided and at least one accepted (each still verified); *decline* (pending reviews are declined too) or *cancel* (spam, duplicate, withdrawn) with a reason of 10 to 1,000 characters. Then verify the person's authority and send the quote and agreement from the negotiation as for any client.
+- Every step is audited and publishes `order.received`, `order.item_decided`, `order.status_changed` or `order.page_changed`. Website orders are recorded as the `webhook` actor `website`, with the sender's address and browser.
 
 ## 2d. Implemented processes (Perth data POC)
 
@@ -437,6 +451,18 @@ Initial: `queued` · Terminal: `completed`, `failed`, `cancelled`
 | `failed` | — (terminal) |
 | `queued` | `running`, `completed`, `failed`, `cancelled` |
 | `running` | `completed`, `failed`, `cancelled` |
+
+#### `review_order`
+
+Initial: `received` · Terminal: `accepted`, `declined`, `cancelled`
+
+| From | Allowed next states |
+| --- | --- |
+| `accepted` | — (terminal) |
+| `cancelled` | — (terminal) |
+| `declined` | — (terminal) |
+| `in_review` | `accepted`, `declined`, `cancelled` |
+| `received` | `in_review`, `accepted`, `declined`, `cancelled` |
 
 ## 4. Specified processes and draft state machines (later phases)
 

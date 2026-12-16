@@ -154,7 +154,7 @@ export default async function OpportunityPage(props: PageProps<"/opportunities/[
   return (
     <>
       <div className="space-y-3">
-        <BackLink href={qualified ? "/leads" : "/opportunities"}>{qualified ? "Leads" : "Potential Opportunities"}</BackLink>
+        <BackLink href="/opportunities">Leads</BackLink>
         <PageHeader
           title={b.display_name}
           description={[industryName(b.industry_key), [b.suburb, b.state, b.postcode].filter(Boolean).join(" ")]

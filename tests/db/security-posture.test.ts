@@ -1,10 +1,26 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { asAnon, createOrgWithOwner, createTestDatabase, expectSqlState, type Db } from "./harness";
 
+/**
+ * The only public functions the anonymous role may execute: the website's
+ * order page reads a business's 1 to 3 star reviews, records the visit and
+ * takes an order; the free check searches businesses; the customer's status
+ * page reads one order by its secret link or by order number and email
+ * (owner decisions of 2026-12-16). Each validates and rate-limits itself.
+ */
+const ANON_RPC_ALLOWLIST = [
+  "find_order_status",
+  "get_order_page",
+  "get_order_status",
+  "search_order_businesses",
+  "submit_review_order",
+  "track_order_page",
+].sort();
+
 /** Every public function an authenticated user may execute. Adding one is a reviewed decision. */
 const AUTHENTICATED_RPC_ALLOWLIST = [
   "activate_scoring_model",
-  // Perth data POC: open-data imports, place links, live listings, market map
+  // Perth data POC: open-data imports, place links, live listings
   "start_business_import",
   "import_business_batch",
   "finish_business_import",
@@ -16,12 +32,6 @@ const AUTHENTICATED_RPC_ALLOWLIST = [
   "resolve_place_link",
   "live_listing_begin",
   "live_listing_finish",
-  "start_market_map_run",
-  "cancel_market_map_run",
-  "start_place_sweep",
-  "cancel_place_sweep",
-  "place_live_begin",
-  "get_place_sweep_summary",
   // Phase 4: contacts and consent
   "add_business_contact",
   "add_suppression_entry",
@@ -39,70 +49,20 @@ const AUTHENTICATED_RPC_ALLOWLIST = [
   "update_business_contact",
   "verify_marketing_consent",
   "withdraw_marketing_consent",
-  // Phase 5: pricing, negotiation, agreements
+  // Pricing versions (one flat price per removal)
   "activate_pricing_version",
-  "approve_ai_decision",
-  "create_agreement",
-  "create_staff_quote",
-  "get_agreement",
-  "get_negotiation",
-  "get_sales_pipeline",
-  "list_ai_decisions",
-  "list_negotiations",
-  "reject_ai_decision",
-  "request_ai_draft",
-  "retire_service_fact",
-  "save_service_fact",
-  "save_terms_version",
-  "send_agreement",
-  "set_ai_settings",
-  "set_terms_version_status",
-  "start_negotiation_for_conversation",
-  "terminate_agreement",
-  "update_negotiation",
   "upsert_pricing_version",
-  "verify_agreement_authority",
-  // Phase 6: review cases
-  "add_case_evidence",
-  "advance_review_case",
-  "confirm_case_submission",
-  "get_review_case",
-  "list_review_cases",
-  "record_case_decision",
-  "review_case_evidence",
-  "save_case_justification",
-  "verify_case_removal",
   // Phase 7: finance
-  "create_invoice_for_agreement",
   "decide_banking_details",
   "get_banking_settings",
-  "get_expenses",
   "get_invoice",
-  "get_receivables",
   "import_bank_statement",
   "propose_banking_details",
   "record_manual_payment",
   "resolve_bank_transaction",
   "update_invoice",
-  // Deal journey: first email to paid invoice
-  "get_deal_journey",
-  "get_deal_journeys",
-  // Phase 8: analytics
-  "create_experiment",
-  "get_cohorts",
-  "get_durations",
-  "get_dashboard_trends",
-  "get_executive_summary",
+  // List statistics
   "get_list_statistics",
-  "get_experiment_results",
-  "get_forecast_inputs",
-  "get_funnel",
-  "get_profitability",
-  "get_unit_economics",
-  "request_forecast",
-  "update_experiment_status",
-  // Phase 9: readiness
-  "get_readiness_checks",
   // Phase 4: email
   "get_conversation",
   "get_email_delivery_stats",
@@ -132,6 +92,9 @@ const AUTHENTICATED_RPC_ALLOWLIST = [
   "set_identity_tracking",
   "add_public_holiday",
   "remove_public_holiday",
+  // Website orders (owner decision of 2026-12-16)
+  "set_order_page",
+  "decide_order_item",
   "add_member_by_email",
   "add_opportunity_note",
   "control_discovery_run",
@@ -160,7 +123,6 @@ const AUTHENTICATED_RPC_ALLOWLIST = [
   "request_pipeline_self_test",
   "request_review_analysis",
   "request_review_analysis_bulk",
-  "request_statistics_refresh",
   "reset_circuit_breaker",
   "resolve_match_candidate",
   "retry_dead_letter",
@@ -179,37 +141,25 @@ const AUTHENTICATED_RPC_ALLOWLIST = [
   "upsert_provider_config",
   "upsert_scoring_model",
   "verify_review_assessment",
+
+  // Order flow: approving, reporting to Google by hand, Google's decisions, invoices, calls and notes
+  "cancel_review_order",
+  "record_google_report",
+  "set_google_reference",
+  "record_review_outcome",
+  "create_order_invoice",
+  "log_lead_call",
+  "add_business_note",
+  "get_sales_stats",
 ].sort();
 
 const SERVICE_ONLY_RPCS = [
-  "accept_agreement",
   "provider_live_credential",
   "place_link_begin",
   "place_link_record",
   "place_link_fail",
-  "market_map_begin",
-  "market_map_record",
-  "market_map_fail_cell",
-  "place_sweep_begin",
-  "place_sweep_record",
-  "place_sweep_fail_cell",
   "billing_send_reminder",
-  "experiment_guardrail_counts",
-  "experiment_guardrail_stop",
-  "forecast_run_begin",
-  "forecast_run_finish",
-  "invoices_create_for_case",
   "payments_reconcile_batch",
-  "case_check_begin",
-  "case_check_finish",
-  "case_check_page",
-  "case_check_page_record",
-  "cases_open_for_agreement",
-  "ai_classify_begin",
-  "ai_classify_record",
-  "get_agreement_by_token",
-  "negotiation_respond_begin",
-  "negotiation_respond_record",
   "acquire_job_lock",
   "business_refresh_begin",
   "business_refresh_record",
@@ -247,7 +197,6 @@ const SERVICE_ONLY_RPCS = [
   "publish_event",
   "record_cost_event",
   "record_opportunity_score",
-  "record_probability_estimates",
   "record_review_assessments",
   "release_job_lock",
   "review_assessment_batch",
@@ -255,7 +204,6 @@ const SERVICE_ONLY_RPCS = [
   "review_fetch_fail",
   "review_fetch_record",
   "start_worker_run",
-  "statistics_outcome_counts",
 ];
 
 describe("database security posture", () => {
@@ -276,7 +224,7 @@ describe("database security posture", () => {
     expect(r.rows.map((x) => x.relname)).toEqual([]);
   });
 
-  it("grants anon nothing in the public schema", async () => {
+  it("grants anon no table and only the order page RPCs in the public schema", async () => {
     const tables = await db.query<{ table_name: string }>(`
       select table_name from information_schema.role_table_grants
       where grantee = 'anon' and table_schema = 'public'`);
@@ -284,8 +232,9 @@ describe("database security posture", () => {
 
     const fns = await db.query<{ proname: string }>(`
       select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-      where n.nspname = 'public' and has_function_privilege('anon', p.oid, 'execute')`);
-    expect(fns.rows).toEqual([]);
+      where n.nspname = 'public' and has_function_privilege('anon', p.oid, 'execute')
+      order by 1`);
+    expect(fns.rows.map((x) => x.proname)).toEqual(ANON_RPC_ALLOWLIST);
   });
 
   it("exposes only the reviewed RPC allowlist to authenticated users", async () => {
@@ -352,10 +301,7 @@ describe("database security posture", () => {
   it("schedules the engine's cron jobs with schedules pg_cron accepts", async () => {
     const r = await db.query<{ jobname: string; schedule: string }>("select jobname, schedule from cron.job order by 1");
     expect(r.rows).toEqual([
-      { jobname: "riq-analytics-hourly", schedule: "47 * * * *" },
       { jobname: "riq-billing-hourly", schedule: "29 * * * *" },
-      { jobname: "riq-case-monitoring", schedule: "*/10 * * * *" },
-      { jobname: "riq-commercial-hourly", schedule: "41 * * * *" },
       { jobname: "riq-discovery-scheduler", schedule: "* * * * *" },
       { jobname: "riq-dispatch-outbox", schedule: "5 seconds" },
       { jobname: "riq-email-scheduler", schedule: "* * * * *" },

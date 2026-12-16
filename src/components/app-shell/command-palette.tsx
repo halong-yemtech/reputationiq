@@ -21,7 +21,7 @@ export function openCommandPalette() {
   window.dispatchEvent(new Event(OPEN_EVENT));
 }
 
-const EMPTY: SearchResults = { businesses: [], cases: [], invoices: [] };
+const EMPTY: SearchResults = { businesses: [], orders: [], invoices: [] };
 
 /**
  * ⌘K / Ctrl+K: jump to any page, or find a business (name, phone, website,
@@ -86,7 +86,7 @@ export function CommandPalette({ permissions }: { permissions: string[] }) {
     router.push(href);
   };
 
-  const recordCount = records.businesses.length + records.cases.length + records.invoices.length;
+  const recordCount = records.businesses.length + records.orders.length + records.invoices.length;
   const searching = pending && text.length >= 2;
 
   return (
@@ -125,13 +125,20 @@ export function CommandPalette({ permissions }: { permissions: string[] }) {
                 ))}
               </Group>
             ) : null}
-            {records.cases.length > 0 ? (
-              <Group heading="Review cases">
-                {records.cases.map((c) => (
-                  <Item key={c.id} value={`c-${c.id}`} onSelect={() => go(`/cases/${c.id}`)} icon={<FolderOpenIcon />}>
-                    <span className="font-medium text-foreground tabular-nums">Case #{c.case_number}</span>
+            {records.orders.length > 0 ? (
+              <Group heading="Orders">
+                {records.orders.map((o) => (
+                  <Item
+                    key={o.id}
+                    value={`o-${o.id}`}
+                    onSelect={() => go(`/businesses/${o.business_id}?order=${o.id}`)}
+                    icon={<FolderOpenIcon />}
+                  >
+                    <span className="font-medium text-foreground tabular-nums">{o.label}</span>
                     <span className="truncate text-foreground-lighter">
-                      {c.business_name} · {humanise(c.status)}
+                      {o.business_name}
+                      {o.contact_name ? ` · ${o.contact_name}` : ""} · {humanise(o.status)}
+                      {o.is_test ? " · test" : ""}
                     </span>
                   </Item>
                 ))}
@@ -141,7 +148,7 @@ export function CommandPalette({ permissions }: { permissions: string[] }) {
               <Group heading="Invoices">
                 {records.invoices.map((i) => (
                   <Item key={i.id} value={`i-${i.id}`} onSelect={() => go(`/invoices/${i.id}`)} icon={<ReceiptTextIcon />}>
-                    <span className="font-medium text-foreground">{i.number_label}</span>
+                    <span className="font-medium text-foreground">{i.label ?? "Draft invoice"}</span>
                     <span className="truncate text-foreground-lighter">
                       {i.business_name ?? "Unknown customer"} · {formatAudCents(i.total_cents)} · {humanise(i.status)}
                     </span>

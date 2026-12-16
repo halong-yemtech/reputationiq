@@ -9,8 +9,6 @@ import {
   splitSection,
   visibleNavigation,
 } from "@/components/app-shell/navigation";
-import { caseProgress, caseStage } from "@/lib/cases/lifecycle";
-import { reviewCaseMachine } from "@/lib/state-machines/definitions";
 import { toUserMessage } from "@/lib/errors/database-errors";
 import { resolveExecutionMode } from "@/lib/safety/live-mode";
 import { verifyBearer } from "@/lib/security/bearer";
@@ -111,18 +109,16 @@ describe("input schemas", () => {
 });
 
 describe("navigation", () => {
-  it("groups the sections into areas and links only to implemented pages", () => {
+  it("follows the order flow: today, customers, business, settings", () => {
     expect(NAVIGATION.map((g) => g.title)).toEqual([
-      "Home",
-      "Inbox",
-      "Prospects",
-      "Opportunities",
-      "Outreach",
-      "Pipeline",
-      "Cases",
-      "Finance",
+      "Today",
       "Analytics",
-      "Automation",
+      "Search",
+      "Cases",
+      "Google authorisations",
+      "Call list",
+      "Finance",
+      "Sales",
       "Settings",
     ]);
     const areas = NAV_AREAS.map((a) => a.key);
@@ -130,9 +126,8 @@ describe("navigation", () => {
     const order = NAVIGATION.map((g) => areas.indexOf(g.area));
     expect(order.every((v, i) => v >= 0 && (i === 0 || v >= order[i - 1]!))).toBe(true);
     for (const item of NAVIGATION.flatMap((g) => g.items)) {
-      // Either a real page (with a permission gate) or a planned item with a phase.
-      expect(Boolean(item.href) !== Boolean(item.phase), item.title).toBe(true);
-      if (item.href) expect(item.permission, item.title).toBeDefined();
+      expect(item.href, item.title).toBeDefined();
+      expect(item.permission, item.title).toBeDefined();
     }
   });
 
@@ -149,14 +144,16 @@ describe("navigation", () => {
   });
 
   it("hides linked items the member cannot use", () => {
-    const viewer = visibleNavigation(["members.read", "events.read"]);
+    const viewer = visibleNavigation(["members.read", "businesses.read"]);
     const items = viewer.flatMap((g) => g.items.map((i) => i.title));
-    expect(items).toContain("Live activity");
-    expect(items).not.toContain("Control centre");
-    expect(items).not.toContain("Audit logs");
+    expect(items).toContain("Search");
+    expect(items).toContain("Staff");
+    expect(items).not.toContain("Today");
     expect(items).not.toContain("Invoices");
-    expect(items).not.toContain("Profitability");
-    expect(visibleNavigation(["analytics.read"]).flatMap((g) => g.items.map((i) => i.title))).toContain("Profitability");
+    expect(items).not.toContain("Audit logs");
+    expect(visibleNavigation(["orders.read"]).flatMap((g) => g.items.map((i) => i.title))).toEqual(
+      expect.arrayContaining(["Today", "Cases", "Google authorisations"]),
+    );
   });
 
   it("gives every section a unique key and icon for the rail", () => {
@@ -166,72 +163,48 @@ describe("navigation", () => {
   });
 
   it("resolves the current section from the path, most specific page first", () => {
-    const groups = visibleNavigation(["events.read", "automation.read", "members.read", "audit.read", "inbox.read", "negotiations.read"]);
-    expect(sectionForPath(groups, "/automation")?.key).toBe("automation");
-    expect(sectionForPath(groups, "/admin/system-health")?.key).toBe("automation");
-    expect(sectionForPath(groups, "/admin/audit-logs")?.key).toBe("settings");
+    const groups = visibleNavigation(["automation.read", "members.read", "audit.read", "invoices.read", "opportunities.read", "campaigns.read"]);
+    expect(sectionForPath(groups, "/automation")?.key).toBe("settings");
+    expect(sectionForPath(groups, "/admin/system-health")?.key).toBe("settings");
     expect(sectionForPath(groups, "/admin/staff/123")?.key).toBe("settings");
-    // AI decisions sit under Inbox although their path is below /negotiations.
-    expect(sectionForPath(groups, "/negotiations/decisions")?.key).toBe("inbox");
-    expect(sectionForPath(groups, "/negotiations/abc")?.key).toBe("pipeline");
+    expect(sectionForPath(groups, "/invoices/abc")?.key).toBe("finance");
+    expect(sectionForPath(groups, "/finance/follow-up")?.key).toBe("finance");
+    expect(sectionForPath(groups, "/sales/order-link")?.key).toBe("sales");
+    expect(sectionForPath(groups, "/email/campaigns/abc")?.key).toBe("sales");
     expect(sectionForPath(groups, "/automationx")).toBeUndefined();
     expect(sectionForPath(groups, "/login")).toBeUndefined();
   });
 
   it("sends a section click to the first page the member can open", () => {
-    const home = (perms: string[]) => visibleNavigation(perms).find((g) => g.key === "home")!;
-    expect(sectionHref(home(["analytics.read", "events.read"]))).toBe("/dashboard");
-    expect(sectionHref(home(["events.read"]))).toBe("/activity");
+    const finance = (perms: string[]) => visibleNavigation(perms).find((g) => g.key === "finance");
+    expect(sectionHref(finance(["invoices.read", "payments.read"])!)).toBe("/invoices");
+    expect(sectionHref(finance(["payments.read"])!)).toBe("/payments");
     // Every section is built: without finance permissions the Finance section is hidden, not shown as planned.
-    expect(visibleNavigation(["members.read"]).find((g) => g.key === "finance")).toBeUndefined();
+    expect(finance(["members.read"])).toBeUndefined();
     expect(NAVIGATION.map(sectionPhase).filter((p) => p !== undefined)).toEqual([]);
-    expect(sectionHref(NAVIGATION.find((g) => g.key === "finance")!)).toBe("/invoices");
-    expect(sectionHref(visibleNavigation(["payments.read"]).find((g) => g.key === "finance")!)).toBe("/payments");
   });
 
   it("splits a section into essential pages and the rest, always showing the current page", () => {
-    const prospects = NAVIGATION.find((g) => g.key === "prospects")!;
-    const { primary, more } = splitSection(prospects);
-    expect(primary.map((i) => i.title)).toEqual(["Businesses", "Discovery", "Market map", "Place sweeps"]);
-    expect(more.map((i) => i.title)).toContain("Industries");
-    const industries = prospects.items.find((i) => i.title === "Industries")!;
-    const withCurrent = splitSection(prospects, industries);
-    expect(withCurrent.primary).toContain(industries);
-    expect(withCurrent.more).not.toContain(industries);
-    expect(activeItem([prospects], "/industries/retail")?.item).toBe(industries);
+    const sales = NAVIGATION.find((g) => g.key === "sales")!;
+    const { primary, more } = splitSection(sales);
+    expect(primary.map((i) => i.title)).toEqual(["Offers", "Campaigns", "Replies", "Find leads"]);
+    expect(more.map((i) => i.title)).toContain("Order link");
+    const imports = sales.items.find((i) => i.title === "Imports")!;
+    const withCurrent = splitSection(sales, imports);
+    expect(withCurrent.primary).toContain(imports);
+    expect(withCurrent.more).not.toContain(imports);
+    expect(activeItem([sales], "/data-sources/abc")?.item).toBe(imports);
   });
 
-  it("links the prospect pages by permission", () => {
-    const prospects = (perms: string[]) => visibleNavigation(perms).find((g) => g.key === "prospects");
-    expect(sectionHref(prospects(["discovery.read", "businesses.read"])!)).toBe("/businesses");
-    expect(sectionHref(prospects(["discovery.read"])!)).toBe("/discovery");
-    expect(prospects([])).toBeUndefined();
-    const groups = visibleNavigation(["discovery.read", "businesses.read", "providers.manage"]);
-    expect(sectionForPath(groups, "/discovery/runs/abc")?.key).toBe("prospects");
-    expect(sectionForPath(groups, "/businesses/duplicates")?.key).toBe("prospects");
+  it("finds leads and runs campaigns from the Sales section", () => {
+    const sales = (perms: string[]) => visibleNavigation(perms).find((g) => g.key === "sales");
+    expect(sectionHref(sales(["opportunities.read", "campaigns.read"])!)).toBe("/sales");
+    expect(sectionHref(sales(["discovery.read"])!)).toBe("/discovery");
+    expect(sales([])).toBeUndefined();
+    const groups = visibleNavigation(["discovery.read", "businesses.read", "providers.manage", "campaigns.read"]);
+    expect(sectionForPath(groups, "/discovery/runs/abc")?.key).toBe("sales");
+    expect(sectionForPath(groups, "/businesses/duplicates")?.key).toBe("sales");
+    expect(sectionForPath(groups, "/email/campaigns/new")?.key).toBe("sales");
     expect(sectionForPath(groups, "/admin/integrations/new")?.key).toBe("settings");
-    const settings = visibleNavigation(["discovery.read"]).find((g) => g.key === "settings");
-    expect(settings?.items.map((i) => i.title) ?? []).not.toContain("Integrations");
-  });
-});
-
-describe("case lifecycle display", () => {
-  const none = { prepared: false, approved: false, submitted: false };
-
-  it("places every case status in a stage, except the unsuccessful endings", () => {
-    const statuses = [...new Set(reviewCaseMachine.transitions.flat())];
-    const unplaced = statuses.filter((s) => caseStage(s) === undefined).sort();
-    expect(unplaced).toEqual(["closed_unsuccessful", "not_eligible"]);
-  });
-
-  it("shows progress, attention and where a closed case stopped", () => {
-    expect(caseProgress("awaiting_evidence", none)).toEqual({ index: 1, state: "active" });
-    expect(caseProgress("appeal_submitted", none)).toEqual({ index: 3, state: "attention" });
-    expect(caseProgress("still_visible", none)).toEqual({ index: 3, state: "attention" });
-    expect(caseProgress("closed_successful", none)).toEqual({ index: 4, state: "done" });
-    expect(caseProgress("closed_unsuccessful", { prepared: true, approved: true, submitted: false })).toEqual({ index: 2, state: "stopped" });
-    expect(caseProgress("not_eligible", none)).toEqual({ index: 0, state: "stopped" });
-    // Unknown statuses never show as progress.
-    expect(caseProgress("something_new", { prepared: true, approved: true, submitted: true }).state).toBe("stopped");
   });
 });

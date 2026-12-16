@@ -10,10 +10,10 @@ import { classificationLabel } from "@/lib/intelligence/classification";
 import { rulesAssessor } from "@/lib/intelligence/rules-assessor";
 import type { LiveListing } from "@/lib/providers/types";
 import { cn } from "@/lib/utils";
-import { loadLiveListing, loadPlaceLiveListing, type LiveListingResult } from "@/server/actions/live-listing";
+import { loadLiveListing, type LiveListingResult } from "@/server/actions/live-listing";
 
-/** A CRM business with a linked place, or a swept place that may not be in the CRM. */
-export type LiveListingTarget = { businessId: string } | { organisationId: string; placeId: string };
+/** A CRM business with a linked place. */
+export type LiveListingTarget = { businessId: string };
 
 /**
  * A business's listing as the provider shows it right now: rating, review
@@ -29,7 +29,7 @@ export function LiveListingPanel({ compact = false, ...target }: LiveListingTarg
   const load = () =>
     startTransition(async () => {
       setError(null);
-      const res = "businessId" in target ? await loadLiveListing(target) : await loadPlaceLiveListing(target);
+      const res = await loadLiveListing(target);
       if (res.ok) setResult(res.data);
       else setError(res.error);
     });
