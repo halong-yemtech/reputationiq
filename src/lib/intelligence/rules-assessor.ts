@@ -10,15 +10,18 @@ import {
 } from "./classification";
 
 /**
- * Rules assessor, version 1: a deterministic screening baseline.
+ * Rules assessor, version 1.1: a deterministic screening baseline.
  *
  * It looks for phrases that commonly indicate a potential breach of published
  * review policies (threats, extortion, personal information, links, claims of
  * never having been a customer, and so on) and records where it found them.
  * It is deliberately conservative:
  *
- * - The star rating is used for sentiment only. It never decides a
- *   classification, so a low rating cannot make a review "eligible".
+ * - The star rating is used for sentiment, and to rule out positive reviews.
+ *   A low rating never makes a review "eligible". A review rated 4 or 5 stars
+ *   is never a potential case (1.1.0): the business is our client and does
+ *   not dispute its own positive reviews. What the rules matched is kept as
+ *   secondary classifications and reasons.
  * - Without a matching rule, a negative review is a genuine complaint, which
  *   is never eligible. Accusations and legal threats go to legal review, not
  *   to a policy report.
@@ -317,7 +320,7 @@ function contentWords(text: string): number {
 }
 
 export const RULES_ASSESSOR_KEY = "rules";
-export const RULES_ASSESSOR_VERSION = "1.0.0";
+export const RULES_ASSESSOR_VERSION = "1.1.0";
 
 export const rulesAssessor: ReviewAssessor = {
   key: RULES_ASSESSOR_KEY,
@@ -370,11 +373,19 @@ export const rulesAssessor: ReviewAssessor = {
       reasons = ["No policy breach identified."];
     }
 
+    let secondary = ruleClasses.filter((c) => c !== classification);
+    if (input.rating >= 4 && CLASSIFICATION_INFO[classification].eligibility !== "not_eligible") {
+      secondary = [classification, ...secondary];
+      reasons = [`A positive review (${input.rating} stars): the business would not dispute it.`, ...reasons.map((r) => `Matched: ${r}`)];
+      classification = "no_identifiable_violation";
+      confidence = "medium";
+    }
+
     const info = CLASSIFICATION_INFO[classification];
     return reviewAssessmentSchema.parse({
       review_id: input.review_id,
       classification,
-      secondary_classifications: ruleClasses.filter((c) => c !== classification).slice(0, 5),
+      secondary_classifications: secondary.slice(0, 5),
       sentiment,
       complaint_category: category,
       potential_violation: info.eligibility === "potentially_eligible",
@@ -384,7 +395,7 @@ export const rulesAssessor: ReviewAssessor = {
       confidence,
       required_verification: info.verification,
       review_age_days: Math.min(ageDays, 36_500),
-      reasons: reasons.slice(0, 10),
+      reasons: reasons.slice(0, 10).map((r) => r.slice(0, 200)),
     });
   },
 };

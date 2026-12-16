@@ -320,7 +320,8 @@ export async function runSimulation(input: ScenarioInput = {}, options: { db?: D
     await drain(db);
     const opportunities = await rows<{ id: string }>(
       `select o.id from public.opportunities o join public.businesses b on b.id = o.business_id
-       where o.organisation_id = $1 and o.status in ('identified', 'assessed') order by b.display_name limit $2`,
+       where o.organisation_id = $1 and o.status in ('identified', 'assessed') and o.compliance_status = 'eligible'
+       order by b.display_name limit $2`,
       [orgId, s.max_qualified],
     );
     let noted = 0;
