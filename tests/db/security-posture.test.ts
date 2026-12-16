@@ -106,6 +106,8 @@ const AUTHENTICATED_RPC_ALLOWLIST = [
   // Phase 4: email
   "get_conversation",
   "get_email_delivery_stats",
+  "get_email_message_preview",
+  "get_email_preview_context",
   "list_conversations",
   "list_email_messages",
   "list_unmatched_inbound",
