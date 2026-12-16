@@ -1,352 +1,334 @@
-import {
-  BadgeCheckIcon,
-  BriefcaseIcon,
-  CircleDollarSignIcon,
-  ClockAlertIcon,
-  FileSearchIcon,
-  FolderOpenIcon,
-  type LucideIcon,
-} from "lucide-react";
+import { CircleCheckIcon, FlagIcon, FolderOpenIcon, HourglassIcon, InfoIcon, ReceiptTextIcon, ShoppingCartIcon, type LucideIcon } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { AccessDenied } from "@/components/common/access-denied";
 import { DataTable, type DataRow } from "@/components/common/data-table";
 import { DateTime } from "@/components/common/date-time";
+import { SectionCard } from "@/components/common/detail";
 import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader } from "@/components/common/page-header";
-import { StatCard, StatCardGrid } from "@/components/common/stat-card";
-import { SegmentedLinks } from "@/components/common/segmented-links";
-import { StatusBadge, humanise, toneForStatus } from "@/components/common/status-badge";
+import { StarRating } from "@/components/common/star-rating";
+import { StatCard, StatCardGrid, type StatTone } from "@/components/common/stat-card";
 import { ViewTabs } from "@/components/common/view-tabs";
-import { Button } from "@/components/ui/button";
-import { Board, type BoardColumn } from "@/components/visual/board";
-import { SegmentedBar, type BarSeries } from "@/components/visual/segmented-bar";
-import { CASE_STAGES, caseStage } from "@/lib/cases/lifecycle";
-import { SERIES_COLORS } from "@/lib/chart-colors";
-import { formatAud } from "@/lib/commercial/pricing";
-import { CASE_VIEWS, fetchReviewCases, type CaseListRow, type CaseView } from "@/lib/data/queries";
+import { itemSummary, NextStepBadge, OrderStatusBadge, TestBadge } from "@/components/orders/order-status";
+import { ReviewOutcomeDialog } from "@/components/orders/order-workflow";
+import {
+  fetchOrders,
+  fetchReportedItems,
+  NEXT_STEP_LABELS,
+  nextStep,
+  ORDER_STATUS_LABELS,
+  type OrderListRow,
+} from "@/lib/data/orders";
+import { classificationLabel } from "@/lib/intelligence/classification";
 import { createClient } from "@/lib/supabase/server";
+import { GOOGLE_REPORT_CHANNEL_LABELS } from "@/lib/validation/schemas";
 import { can, requireOrganisation } from "@/server/auth/session";
 
-export const metadata: Metadata = { title: "Review Cases" };
+export const metadata: Metadata = { title: "Cases" };
 
-const VIEW_COPY: Record<CaseView, { label: string; title: string; description: string }> = {
-  open: {
-    label: "Open",
-    title: "Review Cases",
-    description:
-      "One case per agreed review. Every case needs verified authority, evidence checked by a second person, and approval by someone other than its preparer before anyone reports it.",
-  },
-  preparation: {
-    label: "Preparation",
-    title: "Review Cases: preparation",
-    description: "Cases waiting for authority, evidence or verification.",
-  },
-  reporting: {
-    label: "Reporting queue",
-    title: "Reporting Queue",
-    description:
-      "Approved cases waiting for a person to submit them through Google's official channel. Each case is submitted by hand and confirmed one at a time; there is a daily limit and no bulk submission.",
-  },
-  monitoring: {
-    label: "Monitoring",
-    title: "Outcome Monitoring",
-    description:
-      "Submitted cases checked at the agreed intervals through the licensed provider. A review missing from a check is only ever \"temporarily unavailable\" or \"removal suspected\": a person verifies every removal.",
-  },
-  appeals: {
-    label: "Appeals",
-    title: "Appeals",
-    description: "Cases Google declined. Appeal only where new evidence or a clear policy reason supports it.",
-  },
-  successful: {
-    label: "Successful",
-    title: "Review Cases: successful",
-    description: "Removals verified by official decision or the agreed method. These are monitored for reappearance.",
-  },
-  closed: { label: "Closed", title: "Review Cases: closed", description: "Closed and ineligible cases." },
-  all: { label: "All", title: "Review Cases: all", description: "Every case." },
+/*
+ * Cases are website orders as staff work them: check the ordered reviews,
+ * report the approved ones to Google by hand (in parts, with Google's
+ * reference), record Google's decision per review, then invoice the removed
+ * ones. Each order opens in its customer file.
+ */
+
+const VIEWS = {
+  todo: { label: "To do" },
+  reported: { label: "Reported" },
+  invoice: { label: "To invoice" },
+  closed: { label: "Closed" },
+  all: { label: "All" },
+} as const;
+type View = keyof typeof VIEWS;
+
+const EMPTY_COPY: Record<View, { title: string; description: string }> = {
+  todo: { title: "Nothing to do", description: "New orders with reviews to check, and approved reviews to report to Google, appear here." },
+  reported: { title: "Nothing waiting for Google", description: "Reviews you reported to Google wait here until you record Google's decision." },
+  invoice: { title: "Nothing to invoice", description: "Orders with removed reviews that are not on an invoice yet appear here." },
+  closed: { title: "No closed orders", description: "Completed, declined and cancelled orders appear here." },
+  all: { title: "No orders yet", description: "Orders arrive from the website's order page." },
 };
 
+const CLOSED = new Set(["completed", "declined", "cancelled"]);
 const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
+const n = (v: number) => v.toLocaleString("en-AU");
+const orderHref = (o: { id: string; business_id: string }) => `/businesses/${o.business_id}?order=${o.id}`;
 
-/** Board columns: the lifecycle stages, then closed-unsuccessful and ineligible cases. */
-const STAGE_COLUMNS = [...CASE_STAGES, { key: "closed", label: "Closed" }] as const;
-type StageColumnKey = (typeof STAGE_COLUMNS)[number]["key"];
-const STAGE_HINTS: Record<StageColumnKey, string> = {
-  agreement: "Agreed, not yet started",
-  preparation: "Authority, evidence, second check",
-  approval: "Approved, waiting to be submitted",
-  decision: "Submitted; checked at intervals",
-  appeal: "Declined by Google; appeal or close",
-  outcome: "Removal verified by a person",
-  closed: "Closed unsuccessful or ineligible",
-};
-const STAGE_SERIES: BarSeries[] = STAGE_COLUMNS.map((s, i) => ({ key: s.key, label: s.label, color: SERIES_COLORS[i]! }));
-const CARDS_PER_COLUMN = 8;
-const stageOf = (c: CaseListRow): StageColumnKey => caseStage(c.status) ?? "closed";
+function inView(view: View, o: OrderListRow): boolean {
+  switch (view) {
+    case "todo":
+      return (o.status === "received" || o.status === "accepted") && (o.counts.pending > 0 || o.counts.approved > 0);
+    case "invoice":
+      return o.counts.uninvoiced > 0;
+    case "closed":
+      return CLOSED.has(o.status);
+    case "all":
+      return true;
+    case "reported":
+      return o.counts.reported > 0;
+  }
+}
 
-/** How many of these times have already passed (as of this request). */
-function countDue(times: readonly (string | null)[], now = Date.now()): number {
-  return times.filter((t) => t !== null && Date.parse(t) <= now).length;
+function daysSince(iso: string | null): number | null {
+  if (!iso) return null;
+  return Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000));
 }
 
 export default async function CasesPage(props: PageProps<"/cases">) {
   const session = await requireOrganisation();
   const org = session.active;
-  if (!can(org, "cases.read")) return <AccessDenied permission="cases.read" />;
-  const raw = await props.searchParams;
-  const param = first(raw.view);
-  const view: CaseView = (CASE_VIEWS as readonly string[]).includes(param ?? "") ? (param as CaseView) : "open";
-  const layout = first(raw.layout) === "board" ? "board" : "table";
-  const rows = await fetchReviewCases(await createClient(), org.organisation_id, view);
-  const copy = VIEW_COPY[view];
+  if (!can(org, "orders.read")) return <AccessDenied permission="orders.read" />;
+  const param = first((await props.searchParams).view) ?? "todo";
+  const view: View = param in VIEWS ? (param as View) : "todo";
 
-  const pendingEvidence = rows.reduce((n, c) => n + c.pending_evidence, 0);
-  const feeTotal = rows.reduce((n, c) => n + c.unit_price_cents, 0);
-  const checksDue = countDue(rows.map((c) => c.next_check_at));
-  const billable = rows.filter((c) => c.billing_eligible).length;
+  const client = await createClient();
+  const [orders, reported] = await Promise.all([
+    fetchOrders(client, org.organisation_id, { limit: 1000 }),
+    view === "reported" ? fetchReportedItems(client, org.organisation_id) : Promise.resolve(null),
+  ]);
+  const byId = new Map(orders.map((o) => [o.id, o]));
+  const counts = Object.fromEntries((Object.keys(VIEWS) as View[]).map((v) => [v, orders.filter((o) => inView(v, o)).length])) as Record<View, number>;
 
-  const statuses = [...new Set(rows.map((c) => c.status))].sort();
-  const policies = [...new Set(rows.map((c) => c.policy_key).filter((p): p is string => Boolean(p)))].sort();
-  const appeals = [...new Set(rows.map((c) => c.appeal_status))].sort();
-  const states = [...new Set(rows.map((c) => c.business.state).filter((s): s is string => Boolean(s)))].sort();
-
-  // Where the cases in this view are, by stage (only stages that have cases, except in the open view).
-  const byStage = new Map<StageColumnKey, CaseListRow[]>();
-  for (const c of rows) byStage.set(stageOf(c), [...(byStage.get(stageOf(c)) ?? []), c]);
-  const stageValues = Object.fromEntries(STAGE_COLUMNS.map((s) => [s.key, byStage.get(s.key)?.length ?? 0]));
-  const shownStages = STAGE_COLUMNS.filter((s) => (byStage.get(s.key)?.length ?? 0) > 0 || (view === "open" && s.key !== "closed"));
-  const hrefFor = (v: CaseView, l: "table" | "board") => {
-    const q = new URLSearchParams();
-    if (v !== "open") q.set("view", v);
-    if (l === "board") q.set("layout", "board");
-    const qs = q.toString();
-    return qs ? `/cases?${qs}` : "/cases";
-  };
-  const columns: BoardColumn[] = shownStages.map((stage) => {
-    const cases = byStage.get(stage.key) ?? [];
-    return {
-      key: stage.key,
-      title: stage.label,
-      description: STAGE_HINTS[stage.key],
-      tone: stage.key === "appeal" ? "warning" : stage.key === "outcome" ? "ok" : undefined,
-      count: cases.length,
-      cards: cases.slice(0, CARDS_PER_COLUMN).map((c) => ({
-        id: c.id,
-        href: `/cases/${c.id}`,
-        title: c.business.display_name,
-        label: `Case C-${c.case_number}, ${c.business.display_name}, ${humanise(c.status)}`,
-        aside: `C-${c.case_number}`,
-        subtitle: [c.business.suburb, c.business.state].filter(Boolean).join(" ") || undefined,
-        meta: (
-          <>
-            <StatusBadge tone={toneForStatus(c.status)}>{humanise(c.status)}</StatusBadge>
-            {c.pending_evidence > 0 ? <StatusBadge tone="warning">{c.pending_evidence} evidence to verify</StatusBadge> : null}
-          </>
-        ),
-        footer: c.next_check_at ? (
-          <>
-            Next check <DateTime value={c.next_check_at} />
-          </>
-        ) : (
-          <>
-            {formatAud(c.unit_price_cents)} on success · opened <DateTime value={c.created_at} />
-          </>
-        ),
-      })),
-    };
-  });
-
-  const tableRows: DataRow[] = rows.map((c) => ({
-    id: c.id,
-    search: `C-${c.case_number} ${c.case_number} ${c.business.display_name} ${c.business.suburb ?? ""} ${c.business.state ?? ""} ${c.policy_key ?? ""} ${c.policy_key ? humanise(c.policy_key) : ""} ${humanise(c.status)}`,
-    facets: {
-      status: c.status,
-      policy: c.policy_key,
-      appeal: c.appeal_status,
-      state: c.business.state,
-      billing: c.billing_eligible ? "eligible" : "not_eligible",
+  const totals = orders.reduce(
+    (t, o) => {
+      if (o.status === "received" || o.status === "accepted") {
+        t.toCheck += o.counts.pending;
+        t.toReport += o.counts.approved;
+      }
+      t.waiting += o.counts.reported;
+      t.uninvoiced += o.counts.uninvoiced;
+      return t;
     },
-    sort: {
-      case: c.case_number,
-      business: c.business.display_name,
-      status: c.status,
-      policy: c.policy_key,
-      fee: c.unit_price_cents,
-      evidence: c.pending_evidence,
-      submitted: c.submitted_at,
-      last_check: c.last_check_at,
-      next_check: c.next_check_at,
-      opened: c.created_at,
-    },
-    export: {
-      case: `C-${c.case_number}`,
-      status: humanise(c.status),
-      policy: c.policy_key ? humanise(c.policy_key) : null,
-    },
-    cells: {
-      case: (
-        <span className="inline-flex items-center gap-2">
-          <Link href={`/cases/${c.id}`} className="font-medium text-brand-link tabular-nums hover:underline">
-            C-{c.case_number}
-          </Link>
-        </span>
-      ),
-      business: (
-        <div className="max-w-64 whitespace-normal">
-          <Link href={`/businesses/${c.business.id}`} className="text-foreground hover:text-brand-link hover:underline">
-            {c.business.display_name}
-          </Link>
-          <div className="text-xs text-foreground-lighter">
-            {[c.business.suburb, c.business.state].filter(Boolean).join(" ") || "—"}
-          </div>
-        </div>
-      ),
-      status: (
-        <div className="flex flex-wrap items-center gap-1">
-          <StatusBadge tone={toneForStatus(c.status)}>{humanise(c.status)}</StatusBadge>
-          {c.pending_evidence > 0 ? <StatusBadge tone="warning">{c.pending_evidence} evidence to verify</StatusBadge> : null}
-          {c.appeal_status !== "none" ? <StatusBadge tone="info">Appeal {humanise(c.appeal_status).toLowerCase()}</StatusBadge> : null}
-        </div>
-      ),
-      policy: <span className="text-xs">{c.policy_key ? humanise(c.policy_key) : "—"}</span>,
-      fee: <span className="tabular-nums">{formatAud(c.unit_price_cents)}</span>,
-      evidence: <span className="tabular-nums">{c.pending_evidence.toLocaleString("en-AU")}</span>,
-      submitted: c.submitted_at ? (
-        <span className="text-xs">
-          <DateTime value={c.submitted_at} />
-        </span>
-      ) : (
-        "—"
-      ),
-      opened: (
-        <span className="text-xs">
-          <DateTime value={c.created_at} />
-        </span>
-      ),
-      last_check: c.last_check_at ? (
-        <span className="text-xs">
-          {humanise(c.last_check_status ?? "unknown")} · <DateTime value={c.last_check_at} />
-        </span>
-      ) : (
-        "—"
-      ),
-      next_check: c.next_check_at ? (
-        <span className="text-xs">
-          <DateTime value={c.next_check_at} />
-        </span>
-      ) : (
-        "—"
-      ),
-    },
-  }));
-
-  const stats: { label: string; value: string; icon: LucideIcon; tone: "default" | "brand" | "warning" | "info"; hint: string }[] = [
-    { label: `${copy.label} cases`, value: rows.length.toLocaleString("en-AU"), icon: FolderOpenIcon, tone: "brand", hint: rows.length >= 200 ? "Showing the latest 200" : "In this view" },
-    { label: "Evidence to verify", value: pendingEvidence.toLocaleString("en-AU"), icon: FileSearchIcon, tone: pendingEvidence > 0 ? "warning" : "default", hint: "Needs a second person" },
-    { label: "Checks due", value: checksDue.toLocaleString("en-AU"), icon: ClockAlertIcon, tone: checksDue > 0 ? "warning" : "default", hint: "Next check time has passed" },
-    { label: "Fees in view", value: formatAud(feeTotal), icon: CircleDollarSignIcon, tone: "info", hint: `${billable.toLocaleString("en-AU")} billable on success` },
+    { toCheck: 0, toReport: 0, waiting: 0, uninvoiced: 0 },
+  );
+  const stats: { label: string; value: number; icon: LucideIcon; tone: StatTone; hint: string; href: string }[] = [
+    { label: "Reviews to check", value: totals.toCheck, icon: ShoppingCartIcon, tone: totals.toCheck ? "warning" : "default", hint: "Approve or decline", href: "/cases" },
+    { label: "Reviews to report", value: totals.toReport, icon: FlagIcon, tone: totals.toReport ? "warning" : "default", hint: "Approved, not reported yet", href: "/cases" },
+    { label: "Waiting for Google", value: totals.waiting, icon: HourglassIcon, tone: totals.waiting ? "info" : "default", hint: "Reported, no decision yet", href: "/cases?view=reported" },
+    { label: "Removed, not invoiced", value: totals.uninvoiced, icon: ReceiptTextIcon, tone: totals.uninvoiced ? "brand" : "default", hint: "Ready for an invoice", href: "/cases?view=invoice" },
   ];
+
+  const canVerify = can(org, "cases.verify");
 
   return (
     <>
       <PageHeader
-        title={copy.title}
-        description={copy.description}
-        actions={
-          <Button variant="outline" asChild>
-            <Link href="/cases/evidence">
-              <BadgeCheckIcon /> Evidence review
-            </Link>
-          </Button>
-        }
+        title="Cases"
+        description="Website orders as you work them: check each ordered review, report the approved ones to Google yourself, record Google's decision, then invoice the removed reviews."
       >
         <StatCardGrid>
           {stats.map((s) => (
-            <StatCard key={s.label} label={s.label} value={s.value} icon={s.icon} tone={s.tone} hint={s.hint} />
+            <StatCard key={s.label} label={s.label} value={n(s.value)} icon={s.icon} tone={s.tone} hint={s.hint} href={s.href} />
           ))}
         </StatCardGrid>
       </PageHeader>
-      <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2 border-b">
-        <ViewTabs
-          label="Case views"
-          value={view}
-          className="min-w-0 flex-1 border-b-0"
-          tabs={CASE_VIEWS.map((v) => ({ value: v, label: VIEW_COPY[v].label, href: hrefFor(v, layout) }))}
-        />
-        <div className="pb-1.5">
-          <SegmentedLinks
-            label="Layout"
-            value={layout}
-            options={[
-              { value: "table", label: "Table", href: hrefFor(view, "table") },
-              { value: "board", label: "Board", href: hrefFor(view, "board") },
-            ]}
-          />
-        </div>
-      </div>
-      {rows.length > 0 && shownStages.length > 1 ? (
-        <section aria-label="Cases by stage" className="rounded-xl border bg-card px-4 py-3.5 shadow-card">
-          <div className="mb-2.5 flex items-baseline justify-between gap-3">
-            <h2 className="text-[13px] font-semibold text-foreground">Where these cases are</h2>
-            <span className="text-xs text-foreground-lighter tabular-nums">{rows.length.toLocaleString("en-AU")} cases</span>
-          </div>
-          <SegmentedBar label="Cases by stage" series={STAGE_SERIES.filter((s) => shownStages.some((x) => x.key === s.key))} values={stageValues} />
-        </section>
-      ) : null}
-      {layout === "board" ? (
-        rows.length === 0 ? (
-          <EmptyState icon={BriefcaseIcon} title="No cases here" description="Cases open automatically when a customer accepts an agreement." />
-        ) : (
-          <Board label="Cases by stage" columns={columns} />
-        )
-      ) : (
+      <ViewTabs
+        label="Case views"
+        value={view}
+        tabs={(Object.keys(VIEWS) as View[]).map((v) => ({
+          value: v,
+          label: VIEWS[v].label,
+          href: v === "todo" ? "/cases" : `/cases?view=${v}`,
+          count: v === "all" || v === "closed" ? null : counts[v],
+        }))}
+      />
+      {view === "reported" && reported ? (
         <DataTable
-          noun="cases"
-          searchPlaceholder="Case number, business or policy"
+          noun="reported reviews"
+          searchPlaceholder="Order, business, reference or author"
           columns={[
-            { key: "case", header: "Case", sortable: true },
-            { key: "business", header: "Business", sortable: true },
-            { key: "status", header: "Status", sortable: true },
-            { key: "policy", header: "Policy", hideBelow: "lg" },
-            { key: "fee", header: "Fee (ex GST)", align: "right", sortable: true, format: "aud_cents", summary: "sum" },
-            { key: "evidence", header: "Evidence to verify", align: "right", format: "count", summary: "sum", hidden: true },
-            { key: "submitted", header: "Submitted", format: "date", hidden: true },
-            { key: "last_check", header: "Last check", sortable: true, hideBelow: "md", format: "date" },
-            { key: "next_check", header: "Next check", sortable: true, hideBelow: "md", format: "date" },
-            { key: "opened", header: "Opened", format: "date", hidden: true },
+            { key: "review", header: "Review" },
+            { key: "order", header: "Order", sortable: true },
+            { key: "report", header: "Report", sortable: true },
+            { key: "reported", header: "Reported", sortable: true, format: "date" },
+            { key: "waiting", header: "Waiting", align: "right", sortable: true, format: "count", summary: "avg" },
+            ...(canVerify ? [{ key: "decide", header: "Record Google's decision", align: "right" as const, srOnlyHeader: true }] : []),
           ]}
-          facets={[
-            { key: "status", label: "Status", allLabel: "Any status", options: statuses.map((s) => ({ value: s, label: humanise(s) })) },
-            ...(policies.length > 1
-              ? [{ key: "policy", label: "Policy", allLabel: "Any policy", options: policies.map((p) => ({ value: p, label: humanise(p) })) }]
-              : []),
-            ...(appeals.length > 1
-              ? [{ key: "appeal", label: "Appeal", allLabel: "Any appeal", options: appeals.map((a) => ({ value: a, label: humanise(a) })) }]
-              : []),
-            ...(states.length > 1 ? [{ key: "state", label: "State", allLabel: "Any state", options: states.map((s) => ({ value: s, label: s })) }] : []),
-            {
-              key: "billing",
-              label: "Billing",
-              allLabel: "Any billing",
-              options: [
-                { value: "eligible", label: "Billable on success" },
-                { value: "not_eligible", label: "Not billable" },
-              ],
-            },
-          ]}
-          rows={tableRows}
-          defaultSort={{ key: "case", dir: "desc" }}
-          empty={
-            <EmptyState
-              icon={BriefcaseIcon}
-              title="No cases here"
-              description="Cases open automatically when a customer accepts an agreement."
-            />
-          }
+          rows={reported.map((r): DataRow => {
+            const o = byId.get(r.order_id);
+            const label = `${r.rating}★ review by ${r.author_label ?? "an anonymous reviewer"}, ${new Date(r.published_at).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })}`;
+            const waiting = daysSince(r.reported_at);
+            return {
+              id: r.id,
+              search: `${o?.order_label ?? ""} ${o?.business_name ?? ""} ${r.author_label ?? ""} ${r.report?.google_reference ?? ""}`,
+              sort: { order: o?.order_label, report: r.report?.part ?? null, reported: r.reported_at, waiting },
+              export: {
+                review: label,
+                order: o?.order_label ?? "",
+                report: r.report ? `Part ${r.report.part}, ${GOOGLE_REPORT_CHANNEL_LABELS[r.report.channel as keyof typeof GOOGLE_REPORT_CHANNEL_LABELS] ?? r.report.channel}` : "",
+              },
+              cells: {
+                review: (
+                  <div className="min-w-0 space-y-0.5">
+                    <StarRating value={r.rating} precision={0} size="xs" />
+                    <div className="text-xs text-foreground-lighter">
+                      {r.author_label ?? "Anonymous"} · <DateTime value={r.published_at} relative={false} />
+                    </div>
+                    {r.policy_key ? <div className="text-xs text-foreground-light">{classificationLabel(r.policy_key)}</div> : null}
+                  </div>
+                ),
+                order: o ? (
+                  <div className="min-w-0">
+                    <Link href={orderHref(o)} className="font-medium text-brand-link tabular-nums hover:underline">
+                      {o.order_label}
+                    </Link>
+                    <div className="truncate text-xs text-foreground-lighter">{o.business_name}</div>
+                  </div>
+                ) : (
+                  <span className="text-foreground-lighter">Older order</span>
+                ),
+                report: r.report ? (
+                  <div className="min-w-0 text-xs">
+                    <div className="text-foreground">Part {r.report.part}</div>
+                    <div className="text-foreground-lighter">
+                      {GOOGLE_REPORT_CHANNEL_LABELS[r.report.channel as keyof typeof GOOGLE_REPORT_CHANNEL_LABELS] ?? r.report.channel}
+                    </div>
+                    <div className="font-mono text-foreground-light">{r.report.google_reference ?? "No reference yet"}</div>
+                  </div>
+                ) : (
+                  "—"
+                ),
+                reported: <DateTime value={r.reported_at} />,
+                waiting: <span className="tabular-nums">{waiting === null ? "—" : `${waiting} d`}</span>,
+                decide: canVerify ? <ReviewOutcomeDialog itemId={r.id} label={label} /> : null,
+              },
+            };
+          })}
+          defaultSort={{ key: "reported", dir: "asc" }}
+          empty={<EmptyState icon={HourglassIcon} title={EMPTY_COPY.reported.title} description={EMPTY_COPY.reported.description} />}
         />
+      ) : (
+        <OrderTable orders={orders.filter((o) => inView(view, o))} view={view} />
       )}
+      <SectionCard title="Reporting by hand" icon={InfoIcon}>
+        <ol className="list-decimal space-y-1.5 pl-5 text-sm text-foreground-light">
+          <li>Open the order in the customer file and approve only reviews that appear to breach a Google policy. A low rating is never grounds.</li>
+          <li>
+            Report each approved review yourself, from the customer&apos;s Business Profile or Google Maps, using Google&apos;s own forms. Nothing
+            is reported automatically and reports are never sent in bulk.
+          </li>
+          <li>Record which reviews went in the part, and add Google&apos;s reference when its confirmation email arrives.</li>
+          <li>
+            When Google decides, record it per review. A review that is simply missing is never counted as removed: you need Google&apos;s decision
+            or the customer&apos;s confirmation.
+          </li>
+          <li>Removed reviews are invoiced from the order, at the price the customer saw.</li>
+        </ol>
+      </SectionCard>
     </>
+  );
+}
+
+function OrderTable({ orders, view }: { orders: OrderListRow[]; view: View }) {
+  const statuses = [...new Set(orders.map((o) => o.status))].sort();
+  const steps = [...new Set(orders.map((o) => nextStep(o.status, o.counts)))];
+  const rows: DataRow[] = orders.map((o) => {
+    const step = nextStep(o.status, o.counts);
+    return {
+      id: o.id,
+      search: `${o.order_label} ${o.business_name} ${o.business_location} ${o.contact_name} ${o.contact_email} ${o.contact_phone ?? ""}`,
+      facets: { status: o.status, step, test: o.is_test ? "test" : "real" },
+      sort: {
+        order: o.order_number,
+        business: o.business_name,
+        contact: o.contact_name,
+        reviews: o.item_count,
+        removed: o.counts.removed,
+        next: NEXT_STEP_LABELS[step],
+        ordered: o.created_at,
+        status: o.status,
+      },
+      export: {
+        order: o.order_label,
+        reviews: itemSummary(o.counts),
+        status: ORDER_STATUS_LABELS[o.status] ?? o.status,
+      },
+      cells: {
+        order: (
+          <div className="min-w-0">
+            <Link href={orderHref(o)} className="font-medium text-brand-link tabular-nums hover:underline">
+              {o.order_label}
+            </Link>
+            {o.is_test ? (
+              <div className="mt-0.5">
+                <TestBadge />
+              </div>
+            ) : null}
+          </div>
+        ),
+        business: (
+          <div className="max-w-64 min-w-0 whitespace-normal">
+            <Link href={orderHref(o)} className="text-foreground hover:text-brand-link hover:underline">
+              {o.business_name}
+            </Link>
+            {o.business_location ? <div className="truncate text-xs text-foreground-lighter">{o.business_location}</div> : null}
+          </div>
+        ),
+        contact: (
+          <div className="min-w-0">
+            <div className="truncate">{o.contact_name}</div>
+            <div className="truncate text-xs text-foreground-lighter">{o.contact_email}</div>
+          </div>
+        ),
+        reviews: (
+          <div className="min-w-0 text-xs">
+            <div className="text-foreground tabular-nums">{n(o.item_count)} ordered</div>
+            <div className="text-foreground-lighter">{itemSummary(o.counts)}</div>
+          </div>
+        ),
+        removed: <span className="tabular-nums">{n(o.counts.removed)}</span>,
+        next: <NextStepBadge step={step} />,
+        ordered: <DateTime value={o.created_at} />,
+        status: <OrderStatusBadge status={o.status} />,
+      },
+    };
+  });
+  return (
+    <DataTable
+      noun="orders"
+      searchPlaceholder="Order, business, name, email or phone"
+      columns={[
+        { key: "order", header: "Order", sortable: true },
+        { key: "business", header: "Business", sortable: true },
+        { key: "contact", header: "Contact", sortable: true, hideBelow: "md" },
+        { key: "reviews", header: "Reviews", sortable: true },
+        { key: "removed", header: "Removed", align: "right", format: "count", summary: "sum", hidden: true },
+        { key: "next", header: "Next step", sortable: true },
+        { key: "ordered", header: "Ordered", sortable: true, format: "date", hideBelow: "md" },
+        { key: "status", header: "Status", sortable: true, hidden: view === "todo" },
+      ]}
+      facets={[
+        ...(statuses.length > 1
+          ? [{ key: "status", label: "Status", allLabel: "Any status", options: statuses.map((s) => ({ value: s, label: ORDER_STATUS_LABELS[s] ?? s })) }]
+          : []),
+        ...(steps.length > 1
+          ? [{ key: "step", label: "Next step", allLabel: "Any next step", options: steps.map((s) => ({ value: s, label: NEXT_STEP_LABELS[s] })) }]
+          : []),
+        ...(orders.some((o) => o.is_test)
+          ? [
+              {
+                key: "test",
+                label: "Test",
+                allLabel: "Real and test orders",
+                options: [
+                  { value: "real", label: "Real orders" },
+                  { value: "test", label: "Test orders" },
+                ],
+              },
+            ]
+          : []),
+      ]}
+      rows={rows}
+      defaultSort={{ key: "ordered", dir: view === "todo" ? "asc" : "desc" }}
+      empty={
+        <EmptyState
+          icon={view === "closed" ? CircleCheckIcon : FolderOpenIcon}
+          title={EMPTY_COPY[view].title}
+          description={EMPTY_COPY[view].description}
+        />
+      }
+    />
   );
 }

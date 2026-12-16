@@ -1,4 +1,4 @@
-import { CrosshairIcon, SlidersHorizontalIcon, UserPlusIcon } from "lucide-react";
+import { CrosshairIcon, SlidersHorizontalIcon } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -37,11 +37,6 @@ export default async function OpportunitiesPage(props: PageProps<"/opportunities
               <ListAnalysis list="opportunities" orgId={org.organisation_id} filtered={filtering} filters={statFilters} />
             </Suspense>
             <Button variant="outline" asChild>
-              <Link href="/leads">
-                <UserPlusIcon /> Leads
-              </Link>
-            </Button>
-            <Button variant="outline" asChild>
               <Link href="/opportunities/scoring">
                 <SlidersHorizontalIcon /> Scoring models
               </Link>
@@ -71,7 +66,7 @@ export default async function OpportunitiesPage(props: PageProps<"/opportunities
             action={
               !filtering ? (
                 <Button variant="outline" asChild>
-                  <Link href="/reviews/queue">Go to the analysis queue</Link>
+                  <Link href="/discovery">Find leads</Link>
                 </Button>
               ) : null
             }

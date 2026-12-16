@@ -232,81 +232,13 @@ export const pricingVersionMachine = define({
   transitions: [["draft", "active"], ["draft", "retired"], ["active", "retired"]],
 });
 
-export const termsVersionMachine = define({
-  key: "terms_version",
-  initial: ["draft"],
-  terminal: ["retired"],
-  transitions: [["draft", "approved"], ["draft", "retired"], ["approved", "retired"]],
-});
-
-export const negotiationMachine = define({
-  key: "negotiation",
-  initial: ["active"],
-  terminal: ["accepted", "declined"],
+export const reviewOrderMachine = define({
+  key: "review_order",
+  initial: ["received"],
+  terminal: ["declined", "cancelled"],
   transitions: [
-    ["active", "quote_sent"], ["active", "escalated"], ["active", "declined"],
-    ["quote_sent", "counter_offer"], ["quote_sent", "accepted"], ["quote_sent", "declined"], ["quote_sent", "expired"],
-    ["quote_sent", "escalated"],
-    ["counter_offer", "quote_sent"], ["counter_offer", "escalated"], ["counter_offer", "declined"],
-    ["escalated", "active"], ["escalated", "quote_sent"], ["escalated", "declined"],
-    ["expired", "active"], ["expired", "quote_sent"], ["expired", "declined"],
-    ["active", "accepted"], ["counter_offer", "accepted"], ["escalated", "accepted"], ["expired", "accepted"],
-  ],
-});
-
-export const quotationMachine = define({
-  key: "quotation",
-  initial: ["draft", "sent"],
-  terminal: ["accepted", "declined", "expired", "superseded"],
-  transitions: [
-    ["draft", "sent"], ["draft", "superseded"],
-    ["sent", "accepted"], ["sent", "declined"], ["sent", "expired"], ["sent", "superseded"],
-  ],
-});
-
-export const agreementMachine = define({
-  key: "agreement",
-  initial: ["draft"],
-  terminal: ["completed", "terminated", "expired", "declined"],
-  transitions: [
-    ["draft", "sent"], ["draft", "terminated"],
-    ["sent", "accepted"], ["sent", "expired"], ["sent", "declined"], ["sent", "terminated"],
-    ["accepted", "active"], ["accepted", "terminated"],
-    ["active", "completed"], ["active", "terminated"],
-  ],
-});
-
-/** One review dispute (BUSINESS_RULES §4.8). A missing review is never assumed removed. */
-export const reviewCaseMachine = define({
-  key: "review_case",
-  initial: ["discovered", "customer_agreed"],
-  terminal: ["closed_successful", "closed_unsuccessful", "not_eligible"],
-  transitions: [
-    ["discovered", "awaiting_assessment"],
-    ["awaiting_assessment", "potentially_eligible"], ["awaiting_assessment", "not_eligible"],
-    ["potentially_eligible", "offered_to_customer"], ["potentially_eligible", "not_eligible"],
-    ["offered_to_customer", "customer_agreed"], ["offered_to_customer", "closed_unsuccessful"],
-    ["customer_agreed", "awaiting_authorisation"], ["customer_agreed", "closed_unsuccessful"],
-    ["awaiting_authorisation", "awaiting_evidence"], ["awaiting_authorisation", "closed_unsuccessful"],
-    ["awaiting_evidence", "under_verification"], ["awaiting_evidence", "closed_unsuccessful"],
-    ["under_verification", "approved_for_reporting"], ["under_verification", "not_eligible"],
-    ["under_verification", "awaiting_evidence"], ["under_verification", "closed_unsuccessful"],
-    ["approved_for_reporting", "ready_for_submission"], ["approved_for_reporting", "closed_unsuccessful"],
-    ["ready_for_submission", "submitted"], ["ready_for_submission", "closed_unsuccessful"],
-    ["submitted", "awaiting_google_decision"],
-    ["awaiting_google_decision", "still_visible"], ["awaiting_google_decision", "temporarily_unavailable"],
-    ["awaiting_google_decision", "removal_suspected"], ["awaiting_google_decision", "rejected"],
-    ["temporarily_unavailable", "still_visible"], ["temporarily_unavailable", "removal_suspected"],
-    ["temporarily_unavailable", "awaiting_google_decision"], ["temporarily_unavailable", "rejected"],
-    ["removal_suspected", "removal_verified"], ["removal_suspected", "still_visible"],
-    ["removal_suspected", "temporarily_unavailable"], ["removal_suspected", "rejected"],
-    ["still_visible", "awaiting_google_decision"], ["still_visible", "rejected"],
-    ["still_visible", "temporarily_unavailable"], ["still_visible", "removal_suspected"], ["still_visible", "closed_unsuccessful"],
-    ["rejected", "appeal_eligible"], ["rejected", "closed_unsuccessful"],
-    ["appeal_eligible", "appeal_submitted"], ["appeal_eligible", "closed_unsuccessful"],
-    ["appeal_submitted", "appeal_resolved"],
-    ["appeal_resolved", "removal_verified"], ["appeal_resolved", "closed_unsuccessful"],
-    ["removal_verified", "closed_successful"],
+    ["received", "accepted"], ["received", "declined"], ["received", "cancelled"],
+    ["accepted", "completed"], ["accepted", "cancelled"], ["completed", "accepted"],
   ],
 });
 
@@ -352,13 +284,6 @@ export const bankTransactionMachine = define({
   ],
 });
 
-export const experimentMachine = define({
-  key: "experiment",
-  initial: ["draft"],
-  terminal: ["completed", "stopped", "cancelled"],
-  transitions: [["draft", "running"], ["draft", "cancelled"], ["running", "completed"], ["running", "stopped"]],
-});
-
 export const businessImportMachine = define({
   key: "business_import",
   initial: ["running"],
@@ -375,26 +300,6 @@ export const placeLinkMachine = define({
     ["uncertain", "linked"], ["uncertain", "rejected"], ["uncertain", "queued"],
     ["linked", "rejected"], ["linked", "queued"],
     ["no_match", "queued"], ["failed", "queued"], ["rejected", "queued"],
-  ],
-});
-
-export const marketMapRunMachine = define({
-  key: "market_map_run",
-  initial: ["queued"],
-  terminal: ["completed", "failed", "cancelled"],
-  transitions: [
-    ["queued", "running"], ["queued", "completed"], ["queued", "failed"], ["queued", "cancelled"],
-    ["running", "completed"], ["running", "failed"], ["running", "cancelled"],
-  ],
-});
-
-export const placeSweepRunMachine = define({
-  key: "place_sweep_run",
-  initial: ["queued"],
-  terminal: ["completed", "failed", "cancelled"],
-  transitions: [
-    ["queued", "running"], ["queued", "completed"], ["queued", "failed"], ["queued", "cancelled"],
-    ["running", "completed"], ["running", "failed"], ["running", "cancelled"],
   ],
 });
 
@@ -420,19 +325,12 @@ export const STATE_MACHINES = [
   campaignEnrolmentMachine,
   emailMessageMachine,
   pricingVersionMachine,
-  termsVersionMachine,
-  negotiationMachine,
-  quotationMachine,
-  agreementMachine,
-  reviewCaseMachine,
+  reviewOrderMachine,
   bankingDetailsMachine,
   invoiceMachine,
   bankTransactionMachine,
-  experimentMachine,
   businessImportMachine,
   placeLinkMachine,
-  marketMapRunMachine,
-  placeSweepRunMachine,
 ] as const;
 
 export type BackgroundJobStatus = (typeof backgroundJobMachine.transitions)[number][number];
@@ -452,13 +350,8 @@ export type OpportunityStatus = (typeof opportunityMachine.transitions)[number][
 export type EmailCampaignStatus = (typeof emailCampaignMachine.transitions)[number][number];
 export type EmailMessageStatus = (typeof emailMessageMachine.transitions)[number][number];
 export type ConversationStatus = (typeof conversationMachine.transitions)[number][number];
-export type NegotiationStatus = (typeof negotiationMachine.transitions)[number][number];
-export type QuotationStatus = (typeof quotationMachine.transitions)[number][number];
-export type AgreementStatus = (typeof agreementMachine.transitions)[number][number];
-export type ReviewCaseStatus = (typeof reviewCaseMachine.transitions)[number][number];
 export type InvoiceStatus = (typeof invoiceMachine.transitions)[number][number];
 export type BankTransactionStatus = (typeof bankTransactionMachine.transitions)[number][number];
-export type ExperimentStatus = (typeof experimentMachine.transitions)[number][number];
 
 export function statesOf<S extends string>(machine: StateMachineDefinition<S>): S[] {
   const states = new Set<S>([...machine.initial, ...machine.terminal]);

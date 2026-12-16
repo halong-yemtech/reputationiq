@@ -17,7 +17,7 @@ import { BackLink, DetailGrid, DetailItem, SectionCard } from "@/components/comm
 import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader, SectionHeading } from "@/components/common/page-header";
 import { StatusBadge, humanise, toneForStatus } from "@/components/common/status-badge";
-import { BreakdownTable } from "@/components/commercial/breakdown-table";
+import { BreakdownTable } from "@/components/common/breakdown-table";
 import { ActivateModelButton, ScoringModelForm } from "@/components/opportunities/scoring-model-form";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";

@@ -17,7 +17,6 @@ import {
   PauseIcon,
   ReceiptTextIcon,
   SendIcon,
-  TriangleAlertIcon,
   Undo2Icon,
   VaultIcon,
 } from "lucide-react";
@@ -34,7 +33,6 @@ import { StatCard, StatCardGrid } from "@/components/common/stat-card";
 import { StatusBadge, humanise, toneForStatus } from "@/components/common/status-badge";
 import { formatIsoDate } from "@/components/finance/format";
 import { InvoiceActions } from "@/components/finance/invoice-actions";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { fetchInvoice, OPEN_INVOICE_STATUSES, QueryError, type InvoiceDetail } from "@/lib/data/queries";
@@ -74,7 +72,6 @@ export default async function InvoicePage(props: PageProps<"/invoices/[invoiceId
   const { invoice } = detail;
   const lines = detail.lines.filter((l) => !l.released);
   const released = detail.lines.filter((l) => l.released);
-  const reappeared = lines.filter((l) => l.reappeared_at);
   const outstanding = invoice.total_cents - invoice.paid_cents;
   const bank = invoice.bank_details;
   const owing = Math.max(outstanding, 0);
@@ -133,16 +130,6 @@ export default async function InvoicePage(props: PageProps<"/invoices/[invoiceId
           </>
         }
       />
-      {reappeared.length > 0 ? (
-        <Alert>
-          <TriangleAlertIcon />
-          <AlertTitle>A review on this invoice reappeared</AlertTitle>
-          <AlertDescription>
-            {reappeared.map((l) => `case ${l.case_number}`).join(", ")} reappeared after removal was verified. Automatic issuing skips this
-            invoice: apply the agreement terms before issuing it by hand, or cancel it and reinvoice without that line.
-          </AlertDescription>
-        </Alert>
-      ) : null}
       {invoice.status_reason ? (
         <p className="flex items-start gap-2 text-sm text-foreground-light">
           <InfoIcon className="mt-0.5 size-4 shrink-0 text-foreground-lighter" aria-hidden />
@@ -193,10 +180,10 @@ export default async function InvoicePage(props: PageProps<"/invoices/[invoiceId
                   </Link>
                   {invoice.customer.abn ? <div className="text-xs text-foreground-lighter">ABN {formatAbn(invoice.customer.abn)}</div> : null}
                 </DetailItem>
-                <DetailItem label="Agreement" icon={FileSignatureIcon}>
-                  {invoice.agreement_id ? (
-                    <Link href={`/agreements/${invoice.agreement_id}`} className="text-brand-link hover:underline">
-                      A-{detail.agreement_number}
+                <DetailItem label="Order" icon={FileSignatureIcon}>
+                  {invoice.order_id ? (
+                    <Link href={`/businesses/${invoice.business_id}?order=${invoice.order_id}`} className="text-brand-link hover:underline">
+                      {detail.order_label ?? "Order"}
                     </Link>
                   ) : (
                     "—"
@@ -227,15 +214,14 @@ export default async function InvoicePage(props: PageProps<"/invoices/[invoiceId
               </DetailGrid>
             </SectionCard>
 
-            <SectionCard title="Lines" icon={ListIcon} description="One line per verified removal. Prices come from the accepted agreement, never from AI.">
+            <SectionCard title="Lines" icon={ListIcon} description="One line per review Google removed, at the order's price. Never set by AI.">
               {lines.length === 0 ? (
-                <EmptyState icon={ListIcon} title="No lines" description="Verified removals on this agreement are added as lines." className="py-8" />
+                <EmptyState icon={ListIcon} title="No lines" description="Removed reviews of the order are added as lines." className="py-8" />
               ) : (
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Case</TableHead>
-                      <TableHead>Description</TableHead>
+                      <TableHead>Review</TableHead>
                       <TableHead className="text-right">Qty</TableHead>
                       <TableHead className="text-right">Unit price</TableHead>
                       <TableHead className="text-right">Amount</TableHead>
@@ -244,14 +230,6 @@ export default async function InvoicePage(props: PageProps<"/invoices/[invoiceId
                   <TableBody>
                     {lines.map((l) => (
                       <TableRow key={l.id}>
-                        <TableCell>
-                          <span className="inline-flex flex-wrap items-center gap-2">
-                            <Link href={`/cases/${l.case_id}`} className="font-medium text-brand-link tabular-nums hover:underline">
-                              C-{l.case_number}
-                            </Link>
-                            {l.reappeared_at ? <StatusBadge tone="critical">Reappeared</StatusBadge> : null}
-                          </span>
-                        </TableCell>
                         <TableCell className="max-w-96 whitespace-normal">{l.description}</TableCell>
                         <TableCell className="text-right tabular-nums">{l.quantity}</TableCell>
                         <TableCell className="text-right tabular-nums">{formatAudCents(l.unit_price_cents)}</TableCell>

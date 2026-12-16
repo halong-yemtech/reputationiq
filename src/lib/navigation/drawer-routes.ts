@@ -16,10 +16,8 @@
 export const DRAWER_STATIC_SIBLINGS: ReadonlySet<string> = new Set([
   "/admin/integrations/new",
   "/businesses/duplicates",
-  "/cases/evidence",
   "/discovery/new",
   "/email/campaigns/new",
-  "/negotiations/decisions",
   "/opportunities/scoring",
 ]);
 

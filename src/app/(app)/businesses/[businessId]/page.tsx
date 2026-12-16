@@ -9,12 +9,13 @@ import {
   GitMergeIcon,
   GlobeIcon,
   LandmarkIcon,
+  MailIcon,
   MapPinIcon,
   MapPinnedIcon,
   NetworkIcon,
   PhoneIcon,
   RefreshCwIcon,
-  RouteIcon,
+  ShoppingCartIcon,
   TagsIcon,
 } from "lucide-react";
 import type { Metadata } from "next";
@@ -24,7 +25,6 @@ import { AccessDenied } from "@/components/common/access-denied";
 import { DataTable, type DataRow } from "@/components/common/data-table";
 import { DateTime } from "@/components/common/date-time";
 import { BackLink, DetailGrid, DetailItem, DetailLayout, SectionCard, Timeline } from "@/components/common/detail";
-import { DealJourneyTimeline } from "@/components/pipeline/journey";
 import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader, SectionHeading } from "@/components/common/page-header";
 import { StarRating } from "@/components/common/star-rating";
@@ -32,16 +32,36 @@ import { StatusBadge, humanise, toneForStatus } from "@/components/common/status
 import { BusinessRecordActions } from "@/components/businesses/business-record-actions";
 import { CandidateActions } from "@/components/businesses/candidate-actions";
 import { MatchSignals } from "@/components/businesses/match-signals";
+import { CustomerContactCard, DocumentsCard, HistoryCard, MarketingCard } from "@/components/orders/customer-panels";
+import {
+  GoogleReportsCard,
+  OrderedReviewsCard,
+  OrderInvoicesCard,
+  OrderSummaryCard,
+  type OrderPermissions,
+} from "@/components/orders/order-file";
+import { OrderStatusBadge } from "@/components/orders/order-status";
+import { CopyButton, LogCallDialog } from "@/components/orders/order-workflow";
 import { ContactsPanel } from "@/components/outreach/contacts-panel";
 import { PlaceLinkSection } from "@/components/places/place-link-section";
 import { RatingPopover } from "@/components/reviews/rating-popover";
 import { ReviewIntelligenceCard } from "@/components/reviews/review-intelligence-card";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  fetchBusinessEmails,
+  fetchBusinessNotes,
+  fetchLeadCalls,
+  fetchOrderFile,
+  fetchOrders,
+  fetchVisits,
+  type OrderFile,
+} from "@/lib/data/orders";
 import {
   fetchBusinessContacts,
-  fetchDealJourney,
   fetchEmailLookup,
+  fetchOrderPageSettings,
   fetchOutreachPolicy,
   fetchBusinessDetail,
   fetchBusinessReviewIntelligence,
@@ -56,9 +76,11 @@ import { createClient } from "@/lib/supabase/server";
 import { isUuid } from "@/lib/validation/schemas";
 import { can, requireOrganisation } from "@/server/auth/session";
 
-export const metadata: Metadata = { title: "Business" };
+export const metadata: Metadata = { title: "Customer file" };
 
 type Client = Awaited<ReturnType<typeof createClient>>;
+
+const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 
 async function load(client: Client, id: string): Promise<BusinessDetail | null> {
   try {
@@ -97,31 +119,71 @@ export default async function BusinessPage(props: PageProps<"/businesses/[busine
   const lookupPromise = can(org, "contacts.read") ? alongside(fetchEmailLookup(client, businessId)) : null;
   const policyPromise = can(org, "contacts.read") ? alongside(fetchOutreachPolicy(client, org.organisation_id)) : null;
   const placeLinkPromise = alongside(fetchPlaceLink(client, businessId));
-  const journeyPromise = can(org, "negotiations.read") ? alongside(fetchDealJourney(client, businessId)) : null;
-  const namesPromise = contactsPromise
+  const canOrders = can(org, "orders.read");
+  const ordersPromise = canOrders ? alongside(fetchOrders(client, org.organisation_id, { businessId, limit: 50 })) : null;
+  const settingsPromise = canOrders ? alongside(fetchOrderPageSettings(client, org.organisation_id)) : null;
+  const visitsPromise = canOrders ? alongside(fetchVisits(client, org.organisation_id, { businessId, limit: 50 })) : null;
+  const emailsPromise = can(org, "campaigns.read") ? alongside(fetchBusinessEmails(client, businessId)) : null;
+  const callsPromise = alongside(fetchLeadCalls(client, org.organisation_id, { businessId, limit: 200 }));
+  const notesPromise = alongside(fetchBusinessNotes(client, businessId));
+  // The selected order (?order=<id>, else the newest) and its reviews, reports and invoices.
+  const wanted = first((await props.searchParams).order);
+  const filePromise: Promise<OrderFile | null> | null = ordersPromise
     ? alongside(
-        contactsPromise.then((contacts) =>
-          fetchProfileNames(
-            client,
-            contacts.flatMap((c) => c.consents.flatMap((m) => [m.recorded_by, m.verified_by].filter((x): x is string => Boolean(x)))),
-          ),
-        ),
+        ordersPromise.then((orders) => {
+          const selected = orders.find((o) => o.id === wanted) ?? orders[0];
+          return selected
+            ? fetchOrderFile(client, selected.id, { reviews: can(org, "reviews.read"), invoices: can(org, "invoices.read") })
+            : null;
+        }),
       )
     : null;
+  const namesPromise = alongside(
+    Promise.all([contactsPromise, callsPromise, notesPromise, filePromise]).then(([contacts, calls, notes, file]) =>
+      fetchProfileNames(client, [
+        ...(contacts ?? []).flatMap((c) => c.consents.flatMap((m) => [m.recorded_by, m.verified_by].filter((x): x is string => Boolean(x)))),
+        ...calls.flatMap((c) => (c.called_by ? [c.called_by] : [])),
+        ...notes.flatMap((n) => (n.created_by ? [n.created_by] : [])),
+        ...(file?.reports ?? []).flatMap((r) => (r.reported_by ? [r.reported_by] : [])),
+      ]),
+    ),
+  );
 
   const detail = await detailPromise;
   if (!detail) notFound();
-  const [reviews, opportunityId, contacts, names, placeLink, emailLookup, outreachPolicy, journey] = await Promise.all([
-    reviewsPromise,
-    opportunityPromise,
-    contactsPromise,
-    namesPromise,
-    placeLinkPromise,
-    lookupPromise,
-    policyPromise,
-    journeyPromise,
-  ]);
-  const contactNames = names ? Object.fromEntries(names) : {};
+  const [reviews, opportunityId, contacts, names, placeLink, emailLookup, outreachPolicy, orders, settings, visits, emails, calls, notes, file] =
+    await Promise.all([
+      reviewsPromise,
+      opportunityPromise,
+      contactsPromise,
+      namesPromise,
+      placeLinkPromise,
+      lookupPromise,
+      policyPromise,
+      ordersPromise,
+      settingsPromise,
+      visitsPromise,
+      emailsPromise,
+      callsPromise,
+      notesPromise,
+      filePromise,
+    ]);
+  const contactNames = Object.fromEntries(names);
+  const base = settings?.base_url ?? null;
+  // The kept record's id: a merged record's old id would not open the order page.
+  const orderLink = base ? `${base}/order/${detail.business.id}` : null;
+  const order = file?.order ?? null;
+  const orderPermissions: OrderPermissions = {
+    manageOrders: can(org, "orders.manage"),
+    report: can(org, "cases.manage"),
+    verify: can(org, "cases.verify"),
+    invoices: can(org, "invoices.read"),
+    manageInvoices: can(org, "invoices.manage"),
+  };
+  const canCall = can(org, "opportunities.manage") || can(org, "invoices.manage");
+  const canNote = canCall || can(org, "orders.manage");
+  // Only the customer's own order email: a public listing address is not consent to contact.
+  const writeTo = order?.contact_email ?? null;
 
   const b = detail.business;
   const canManage = can(org, "businesses.manage");
@@ -220,27 +282,42 @@ export default async function BusinessPage(props: PageProps<"/businesses/[busine
 
   return (
     <>
-      <BackLink href="/businesses">All Businesses</BackLink>
+      <BackLink href="/search">Search</BackLink>
       <PageHeader
         title={b.display_name}
         description={[industryName(b.industry_key), location].filter(Boolean).join(" · ")}
         meta={
           <>
-            <StatusBadge tone={toneForStatus(b.status)}>{humanise(b.status)}</StatusBadge>
-            <Badge variant="outline">{humanise(b.structure)}</Badge>
+            {order ? <OrderStatusBadge status={order.status} /> : <StatusBadge tone={toneForStatus(b.status)}>{humanise(b.status)}</StatusBadge>}
             {rated ? (
               <span className="inline-flex items-center gap-1.5">
                 <RatingPopover businessId={b.id} name={b.display_name} rating={rated.rating} count={rated.review_count} provider={rated.provider_key} />
                 <span className="text-xs text-foreground-lighter">via {rated.provider_key}</span>
               </span>
             ) : null}
+            {orders && orders.length > 0 ? (
+              <Badge variant="outline">
+                {orders.length} order{orders.length === 1 ? "" : "s"}
+              </Badge>
+            ) : null}
             {pendingCandidates > 0 ? <StatusBadge tone="warning">{pendingCandidates} possible duplicate(s)</StatusBadge> : null}
           </>
         }
         actions={
-          canManage && b.status === "active" ? (
-            <BusinessRecordActions businessId={b.id} businessName={b.display_name} providerKeys={providerKeys} />
-          ) : null
+          <div className="flex flex-wrap items-center gap-2">
+            {orderLink ? <CopyButton value={orderLink} label="Copy order link" /> : null}
+            {writeTo ? (
+              <Button asChild size="sm" variant="outline">
+                <a href={`mailto:${writeTo}`}>
+                  <MailIcon /> Write email
+                </a>
+              </Button>
+            ) : null}
+            {canCall && b.status === "active" ? <LogCallDialog businessId={b.id} /> : null}
+            {canManage && b.status === "active" ? (
+              <BusinessRecordActions businessId={b.id} businessName={b.display_name} providerKeys={providerKeys} />
+            ) : null}
+          </div>
         }
       />
 
@@ -259,6 +336,86 @@ export default async function BusinessPage(props: PageProps<"/businesses/[busine
           </AlertDescription>
         </Alert>
       ) : null}
+
+      {orders && orders.length > 1 ? (
+        <nav aria-label="Orders" className="flex flex-wrap gap-2">
+          {orders.map((o) => {
+            const active = o.id === order?.id;
+            return (
+              <Link
+                key={o.id}
+                href={`/businesses/${b.id}?order=${o.id}`}
+                scroll={false}
+                aria-current={active ? "page" : undefined}
+                className={
+                  active
+                    ? "rounded-lg border border-brand/40 bg-card px-3 py-1.5 text-[13px] font-medium text-foreground shadow-card"
+                    : "rounded-lg border bg-surface-100 px-3 py-1.5 text-[13px] text-foreground-lighter hover:text-foreground"
+                }
+              >
+                <span className="tabular-nums">{o.order_label}</span>
+                <span className="text-foreground-lighter">
+                  {" "}
+                  · {o.item_count} review{o.item_count === 1 ? "" : "s"}
+                  {o.is_test ? " · test" : ""}
+                </span>
+              </Link>
+            );
+          })}
+        </nav>
+      ) : null}
+
+      <DetailLayout
+        main={
+          file ? (
+            <>
+              <OrderSummaryCard file={file} statusUrl={base ? `${base}/status/${file.order.status_token}` : null} can={orderPermissions} />
+              <OrderedReviewsCard file={file} can={orderPermissions} />
+              <GoogleReportsCard file={file} can={orderPermissions} names={contactNames} />
+              <OrderInvoicesCard file={file} can={orderPermissions} />
+            </>
+          ) : (
+            <SectionCard title="Orders" icon={ShoppingCartIcon}>
+              <EmptyState
+                icon={ShoppingCartIcon}
+                className="py-8"
+                title={canOrders ? "No orders yet" : "You cannot see orders"}
+                description={
+                  canOrders
+                    ? orderLink
+                      ? "Send the business its personal order link. Orders placed there appear here."
+                      : "Turn on the order page and set the website address in Settings → Email to get the order link."
+                    : undefined
+                }
+                action={orderLink ? <CopyButton value={orderLink} label="Copy order link" /> : undefined}
+              />
+            </SectionCard>
+          )
+        }
+        side={
+          <>
+            <CustomerContactCard order={order} businessPhone={b.phone_e164} website={b.website_domain} />
+            {canOrders || emails ? <MarketingCard visits={visits} emails={emails} /> : null}
+            {file ? <DocumentsCard base={base} token={file.order.status_token} /> : null}
+            <HistoryCard
+              businessId={b.id}
+              calls={calls}
+              notes={notes}
+              emails={emails ?? []}
+              orders={orders ?? []}
+              reports={file?.reports ?? []}
+              items={file?.items ?? []}
+              names={contactNames}
+              canNote={canNote && b.status === "active"}
+            />
+          </>
+        }
+      />
+
+      <SectionHeading
+        title="Lead and listing"
+        description="The business record behind the customer: identity, contacts and consent, its Google listing and review analysis."
+      />
 
       <DetailLayout
         main={
@@ -457,19 +614,6 @@ export default async function BusinessPage(props: PageProps<"/businesses/[busine
         }
         side={
           <>
-            {journey ? (
-              <SectionCard
-                title="Deal journey"
-                icon={RouteIcon}
-                description={
-                  <>
-                    From the first email to the paid invoice. <Link href="/pipeline/journey" className="text-brand-link hover:underline">All deals</Link>
-                  </>
-                }
-              >
-                <DealJourneyTimeline journey={journey} />
-              </SectionCard>
-            ) : null}
             <SectionCard title="Identifiers" icon={FingerprintIcon} description="How this record is recognised across providers. Matching uses these first.">
               {detail.identifiers.length === 0 ? (
                 <p className="text-sm text-foreground-lighter">No identifiers.</p>

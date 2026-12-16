@@ -414,41 +414,6 @@ export async function fetchAllowedHosts(client: SupabaseClient, orgId: string): 
   return z.array(allowedHostRowSchema).parse(data);
 }
 
-export const providerOverviewRowSchema = z.object({
-  id: z.uuid(),
-  key: z.string(),
-  name: z.string(),
-  kind: z.enum(PROVIDER_KINDS),
-  status: z.string(),
-  priority: z.number().int(),
-  is_synthetic: z.boolean(),
-  daily_limit_micros: numeric,
-  monthly_limit_micros: numeric,
-  rate_limit_per_minute: z.number().int(),
-  rate_limit_per_day: z.number().int(),
-  requests_today: numeric,
-  errors_today: numeric,
-  spend_today_micros: numeric,
-  requests_month: numeric,
-  spend_month_micros: numeric,
-  requests_last_minute: numeric,
-  pending_requests: numeric,
-  requests_24h: numeric,
-  failures_24h: numeric,
-  latency_p50_ms: nullableNumeric,
-  latency_p95_ms: nullableNumeric,
-  last_request_at: z.string().nullable(),
-  circuit_status: z.string(),
-  circuit_failures: numeric,
-  capabilities_enabled: numeric,
-});
-export type ProviderOverviewRow = z.infer<typeof providerOverviewRowSchema>;
-
-export async function fetchProviderOverview(client: SupabaseClient, orgId: string): Promise<ProviderOverviewRow[]> {
-  const data = check("get_provider_overview", await client.rpc("get_provider_overview", { p_organisation_id: orgId }));
-  return z.array(providerOverviewRowSchema).parse(data);
-}
-
 export const PROVIDER_REQUEST_COLUMNS =
   "id, provider_key, capability, intended_use, status, http_status, latency_ms, estimated_cost_micros, cost_micros, items_returned, completeness, error, requested_at, discovery_run_id, business_id, is_synthetic";
 
@@ -634,6 +599,7 @@ export async function fetchCoverage(client: SupabaseClient, orgId: string): Prom
   return coverageSchema.parse(data);
 }
 
+
 const businessSummarySchema = z.object({
   id: z.uuid(),
   display_name: z.string(),
@@ -816,8 +782,6 @@ export const businessPageRowSchema = businessListRowSchema.extend({
   /** Whether the domain resolves and the site responds; null without a website (version 2). */
   website_check: websiteCheckSchema.nullable().optional(),
 });
-export type BusinessPageRow = z.infer<typeof businessPageRowSchema>;
-
 export const businessPageSchema = z.object({
   /** 2 from migration 20261212000400 (rating sort and the presence filters); absent before. */
   version: z.number().int().optional(),
@@ -1233,8 +1197,6 @@ export const retrievalRowSchema = z.object({
   created_at: z.string(),
   finished_at: z.string().nullable(),
 });
-export type RetrievalRow = z.infer<typeof retrievalRowSchema>;
-
 export const businessReviewIntelligenceSchema = z.object({
   indicators: reviewIndicatorsSchema.nullable(),
   retrievals: z.array(retrievalRowSchema),
@@ -1276,71 +1238,6 @@ export const assessmentListRowSchema = assessmentSchema.extend({
   business: businessSummarySchema,
 });
 export type AssessmentListRow = z.infer<typeof assessmentListRowSchema>;
-
-export const assessmentCursorSchema = z.object({ assessed_at: z.string(), id: z.uuid() });
-export type AssessmentCursor = z.infer<typeof assessmentCursorSchema>;
-export const assessmentListSchema = z.object({
-  rows: z.array(assessmentListRowSchema),
-  next_cursor: assessmentCursorSchema.nullable(),
-  ...listTotal,
-});
-
-export function encodeAssessmentCursor(cursor: AssessmentCursor): string {
-  return `${cursor.assessed_at}|${cursor.id}`;
-}
-
-export function decodeAssessmentCursor(value: string | undefined): AssessmentCursor | undefined {
-  if (!value) return undefined;
-  const at = value.lastIndexOf("|");
-  const parsed = assessmentCursorSchema.safeParse({ assessed_at: value.slice(0, at), id: value.slice(at + 1) });
-  return at > 0 && parsed.success && !Number.isNaN(Date.parse(parsed.data.assessed_at)) ? parsed.data : undefined;
-}
-
-export const ASSESSMENT_PAGE_SIZE = 50;
-export interface AssessmentFilters {
-  queue?: "all" | "verification";
-  classification?: string;
-  eligibility?: string;
-  verification?: "all" | "unverified" | "confirmed" | "corrected";
-  synthetic?: "all" | "synthetic" | "real";
-  business_id?: string;
-  dir?: SortDir;
-  cursor?: AssessmentCursor;
-}
-
-export async function fetchAssessments(
-  client: SupabaseClient,
-  orgId: string,
-  filters: AssessmentFilters,
-  limit = ASSESSMENT_PAGE_SIZE,
-): Promise<z.infer<typeof assessmentListSchema>> {
-  const data = check(
-    "list_review_assessments",
-    await client.rpc("list_review_assessments", { p_organisation_id: orgId, p_filters: filters, p_limit: limit }),
-  );
-  return assessmentListSchema.parse(data);
-}
-
-export const RETRIEVAL_COLUMNS =
-  "id, business_id, provider_key, status, trigger, pages_fetched, max_pages, reviews_returned, reviews_new, reviews_changed, reported_review_count, completeness, waiting_reason, error, cost_micros, is_synthetic, created_at, finished_at";
-export const retrievalListRowSchema = retrievalRowSchema.extend({
-  business_id: z.uuid(),
-  business: z.object({ display_name: z.string() }).nullable(),
-});
-export type RetrievalListRow = z.infer<typeof retrievalListRowSchema>;
-
-export async function fetchRecentRetrievals(client: SupabaseClient, orgId: string, limit = 50): Promise<RetrievalListRow[]> {
-  const data = check(
-    "review_retrievals",
-    await client
-      .from("review_retrievals")
-      .select(`${RETRIEVAL_COLUMNS}, business:businesses(display_name)`)
-      .eq("organisation_id", orgId)
-      .order("created_at", { ascending: false })
-      .limit(limit),
-  );
-  return z.array(retrievalListRowSchema).parse(data);
-}
 
 /* -------------------------------------------------------------------------- */
 /* Opportunities, leads, scoring models, probability estimates (Phase 3)       */
@@ -1533,52 +1430,6 @@ export async function fetchScoringModels(client: SupabaseClient, orgId: string):
       .limit(100),
   );
   return z.array(scoringModelRowSchema).parse(data);
-}
-
-export const PROBABILITY_ESTIMATE_COLUMNS =
-  "id, model_version_id, stage, segment_type, segment_key, prior_alpha, prior_beta, prior_source, successes, failures, pending, posterior_alpha, posterior_beta, posterior_mean, ci_low, ci_high, low_evidence, data_status, is_synthetic, computed_at";
-export const probabilityEstimateRowSchema = z.object({
-  id: numeric,
-  model_version_id: z.uuid(),
-  stage: z.string(),
-  segment_type: z.enum(["organisation", "industry", "state"]),
-  segment_key: z.string(),
-  prior_alpha: numeric,
-  prior_beta: numeric,
-  prior_source: z.enum(["configured", "shrinkage"]),
-  successes: z.number().int(),
-  failures: z.number().int(),
-  pending: z.number().int(),
-  posterior_alpha: numeric,
-  posterior_beta: numeric,
-  posterior_mean: numeric,
-  ci_low: numeric,
-  ci_high: numeric,
-  low_evidence: z.boolean(),
-  data_status: z.enum(["observed", "no_data_source"]),
-  is_synthetic: z.boolean(),
-  computed_at: z.string(),
-});
-export type ProbabilityEstimateRow = z.infer<typeof probabilityEstimateRowSchema>;
-
-export async function fetchProbabilityEstimates(
-  client: SupabaseClient,
-  orgId: string,
-  modelVersionId: string,
-): Promise<ProbabilityEstimateRow[]> {
-  const data = check(
-    "probability_estimates",
-    await client
-      .from("probability_estimates")
-      .select(PROBABILITY_ESTIMATE_COLUMNS)
-      .eq("organisation_id", orgId)
-      .eq("model_version_id", modelVersionId)
-      .order("stage")
-      .order("segment_type")
-      .order("segment_key")
-      .limit(2000),
-  );
-  return z.array(probabilityEstimateRowSchema).parse(data);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1919,8 +1770,6 @@ export const enrolmentRowSchema = z.object({
   finished_at: z.string().nullable(),
   business: z.object({ display_name: z.string() }).nullable(),
 });
-export type EnrolmentRow = z.infer<typeof enrolmentRowSchema>;
-
 export async function fetchEmailCampaign(client: SupabaseClient, orgId: string, id: string) {
   const c = check(
     "email_campaigns",
@@ -1990,10 +1839,7 @@ export const emailMessageRowSchema = z.object({
   click_count: numeric.default(0),
   first_clicked_at: z.string().nullable().default(null),
 });
-export type EmailMessageRow = z.infer<typeof emailMessageRowSchema>;
 export const timeCursorSchema = z.object({ created_at: z.string(), id: z.uuid() });
-export type TimeCursor = z.infer<typeof timeCursorSchema>;
-
 export function encodeTimeCursor(c: { at: string; id: string }): string {
   return `${c.at}|${c.id}`;
 }
@@ -2264,6 +2110,10 @@ export async function fetchDeliverability(client: SupabaseClient, orgId: string)
 /* Unified inbox (Phase 4)                                                     */
 /* -------------------------------------------------------------------------- */
 
+/* -------------------------------------------------------------------------- */
+/* Unified inbox (Phase 4)                                                     */
+/* -------------------------------------------------------------------------- */
+
 export const INBOX_VIEWS = ["all", "unread", "needs_attention", "awaiting_us", "awaiting_customer", "taken_over", "closed"] as const;
 export type InboxView = (typeof INBOX_VIEWS)[number];
 
@@ -2414,161 +2264,9 @@ export async function fetchUnmatchedInbound(client: SupabaseClient, orgId: strin
 }
 
 // -----------------------------------------------------------------------------
-// Phase 5: pricing, terms, AI settings, negotiations, quotations, agreements, clients
+// Shared helpers for money and the embedded business name
 // -----------------------------------------------------------------------------
 const cents = z.coerce.number().int();
-const nullableCents = z.coerce.number().int().nullable();
-
-export const PRICING_VERSION_COLUMNS =
-  "id, version, name, status, standard_unit_price_cents, minimum_unit_price_cents, max_auto_discount_bps, min_contribution_margin_bps, minimum_order_cents, quote_validity_days, payment_terms_days, industry_overrides, volume_tiers, packages, gst_registered, gst_rate_bps, notes, created_by, activated_by, activated_at, created_at, updated_at";
-
-export const pricingVersionRowSchema = z.object({
-  id: z.uuid(),
-  version: z.number().int(),
-  name: z.string(),
-  status: z.enum(["draft", "active", "retired"]),
-  standard_unit_price_cents: cents,
-  minimum_unit_price_cents: cents,
-  max_auto_discount_bps: z.number().int(),
-  min_contribution_margin_bps: z.number().int(),
-  minimum_order_cents: cents,
-  quote_validity_days: z.number().int(),
-  payment_terms_days: z.number().int(),
-  industry_overrides: z.record(z.string(), cents),
-  volume_tiers: z.array(z.object({ min_qty: z.number().int(), discount_bps: z.number().int() })),
-  packages: z.array(z.object({ key: z.string(), name: z.string(), qty: z.number().int(), price_cents: cents })),
-  gst_registered: z.boolean(),
-  gst_rate_bps: z.number().int(),
-  notes: z.string().nullable(),
-  created_by: z.uuid().nullable(),
-  activated_by: z.uuid().nullable(),
-  activated_at: z.string().nullable(),
-  created_at: z.string(),
-  updated_at: z.string(),
-});
-export type PricingVersionRow = z.infer<typeof pricingVersionRowSchema>;
-
-export async function fetchPricingVersions(client: SupabaseClient, orgId: string): Promise<PricingVersionRow[]> {
-  const data = check(
-    "pricing_versions",
-    await client.from("pricing_versions").select(PRICING_VERSION_COLUMNS).eq("organisation_id", orgId).order("version", { ascending: false }),
-  );
-  return z.array(pricingVersionRowSchema).parse(data);
-}
-
-export const TERMS_VERSION_COLUMNS =
-  "id, version, title, body, status, legal_review_reference, content_sha256, created_by, approved_by, approved_at, created_at";
-
-export const termsVersionRowSchema = z.object({
-  id: z.uuid(),
-  version: z.number().int(),
-  title: z.string(),
-  body: z.string(),
-  status: z.enum(["draft", "approved", "retired"]),
-  legal_review_reference: z.string().nullable(),
-  content_sha256: z.string(),
-  created_by: z.uuid().nullable(),
-  approved_by: z.uuid().nullable(),
-  approved_at: z.string().nullable(),
-  created_at: z.string(),
-});
-export type TermsVersionRow = z.infer<typeof termsVersionRowSchema>;
-
-export async function fetchTermsVersions(client: SupabaseClient, orgId: string): Promise<TermsVersionRow[]> {
-  const data = check(
-    "terms_versions",
-    await client.from("terms_versions").select(TERMS_VERSION_COLUMNS).eq("organisation_id", orgId).order("version", { ascending: false }),
-  );
-  return z.array(termsVersionRowSchema).parse(data);
-}
-
-export const AI_SETTINGS_COLUMNS = "organisation_id, autonomy_mode, unattended_intents, confidence_threshold, model, effort, changed_by, changed_at";
-export const aiSettingsRowSchema = z.object({
-  organisation_id: z.uuid(),
-  autonomy_mode: z.enum(["manual", "supervised", "controlled"]),
-  unattended_intents: z.array(z.string()),
-  confidence_threshold: numeric,
-  model: z.string(),
-  effort: z.enum(["low", "medium", "high", "xhigh", "max"]),
-  changed_by: z.uuid().nullable(),
-  changed_at: z.string(),
-});
-export type AiSettingsRow = z.infer<typeof aiSettingsRowSchema>;
-
-export const SERVICE_FACT_COLUMNS = "id, key, title, body, status, created_at, retired_at";
-export const serviceFactRowSchema = z.object({
-  id: z.uuid(),
-  key: z.string(),
-  title: z.string(),
-  body: z.string(),
-  status: z.enum(["active", "retired"]),
-  created_at: z.string(),
-  retired_at: z.string().nullable(),
-});
-export type ServiceFactRow = z.infer<typeof serviceFactRowSchema>;
-
-export async function fetchAiSettings(client: SupabaseClient, orgId: string) {
-  const [settings, facts] = await Promise.all([
-    client.from("ai_settings").select(AI_SETTINGS_COLUMNS).eq("organisation_id", orgId).maybeSingle(),
-    client.from("service_facts").select(SERVICE_FACT_COLUMNS).eq("organisation_id", orgId).order("status").order("key"),
-  ]);
-  return {
-    settings: aiSettingsRowSchema.nullable().parse(check("ai_settings", settings)),
-    facts: z.array(serviceFactRowSchema).parse(check("service_facts", facts)),
-  };
-}
-
-export const priceOptionSchema = z
-  .object({
-    id: z.string(),
-    label: z.string(),
-    quantity: z.number().int(),
-    base_unit_price_cents: cents,
-    discount_bps: z.number().int(),
-    unit_price_cents: cents,
-    subtotal_cents: cents,
-    gst_cents: cents,
-    gst_rate_bps: z.number().int(),
-    total_cents: cents,
-    below_floor: z.boolean(),
-    above_auto_discount: z.boolean(),
-    below_minimum_order: z.boolean(),
-    pricing_version_id: z.uuid(),
-  })
-  .loose();
-export type PriceOptionRow = z.infer<typeof priceOptionSchema>;
-
-export const QUOTATION_COLUMNS =
-  "id, quote_number, negotiation_id, business_id, pricing_version_id, option_id, quantity, unit_price_cents, discount_bps, subtotal_cents, gst_rate_bps, gst_cents, total_cents, case_references, valid_until, status, source, special_price, special_reason, special_approved_by, ai_decision_id, message_id, created_by, is_synthetic, created_at";
-export const quotationRowSchema = z.object({
-  id: z.uuid(),
-  quote_number: z.number().int(),
-  negotiation_id: z.uuid(),
-  business_id: z.uuid(),
-  pricing_version_id: z.uuid(),
-  option_id: z.string(),
-  quantity: z.number().int(),
-  unit_price_cents: cents,
-  discount_bps: z.number().int(),
-  subtotal_cents: cents,
-  gst_rate_bps: z.number().int(),
-  gst_cents: cents,
-  total_cents: cents,
-  case_references: z.array(z.object({ assessment_id: z.string().nullable(), review_id: z.string().nullable() }).loose()),
-  valid_until: z.string(),
-  status: z.enum(["draft", "sent", "accepted", "declined", "expired", "superseded"]),
-  source: z.enum(["ai", "staff"]),
-  special_price: z.boolean(),
-  special_reason: z.string().nullable(),
-  special_approved_by: z.uuid().nullable(),
-  ai_decision_id: z.uuid().nullable(),
-  message_id: z.uuid().nullable(),
-  created_by: z.uuid().nullable(),
-  is_synthetic: z.boolean(),
-  created_at: z.string(),
-});
-export type QuotationRow = z.infer<typeof quotationRowSchema>;
-
 /** Embedded business name (many-to-one), fetched in the same request as the row. */
 const BUSINESS_EMBED = "business:businesses(display_name)";
 const businessEmbedSchema = z.object({ business: z.object({ display_name: z.string() }).nullable() });
@@ -2577,566 +2275,14 @@ const withBusinessName = <T extends z.infer<typeof businessEmbedSchema>>({ busin
   business_name: business?.display_name ?? "Unknown business",
 });
 
-/** Embedded case number and business name, fetched in the same request as the row. */
-const CASE_EMBED = "case:review_cases(case_number, business:businesses(display_name))";
-const caseEmbedSchema = z.object({
-  case: z.object({ case_number: z.number().int(), business: z.object({ display_name: z.string() }).nullable() }).nullable(),
-});
-const withCaseLabel = <T extends z.infer<typeof caseEmbedSchema>>({ case: c, ...rest }: T) => ({
-  ...rest,
-  case_number: c?.case_number ?? null,
-  business_name: c?.business?.display_name ?? "Unknown business",
-});
-
-export async function fetchQuotations(client: SupabaseClient, orgId: string, status?: string) {
-  let q = client
-    .from("quotations")
-    .select(`${QUOTATION_COLUMNS}, ${BUSINESS_EMBED}`)
-    .eq("organisation_id", orgId)
-    .order("created_at", { ascending: false })
-    .limit(200);
-  if (status) q = q.eq("status", status);
-  return z.array(quotationRowSchema.extend(businessEmbedSchema.shape)).parse(check("quotations", await q)).map(withBusinessName);
-}
-
-export const AGREEMENT_LIST_COLUMNS =
-  "id, agreement_number, negotiation_id, quotation_id, business_id, status, authority_status, token_expires_at, accepted_at, accepted_name, is_synthetic, created_at, updated_at";
-export const agreementListRowSchema = z.object({
-  id: z.uuid(),
-  agreement_number: z.number().int(),
-  negotiation_id: z.uuid(),
-  quotation_id: z.uuid(),
-  business_id: z.uuid(),
-  status: z.enum(["draft", "sent", "accepted", "active", "completed", "terminated", "expired", "declined"]),
-  authority_status: z.enum(["pending", "verified", "rejected"]),
-  token_expires_at: z.string().nullable(),
-  accepted_at: z.string().nullable(),
-  accepted_name: z.string().nullable(),
-  is_synthetic: z.boolean(),
-  created_at: z.string(),
-  updated_at: z.string(),
-});
-
-export async function fetchAgreements(client: SupabaseClient, orgId: string, status?: string) {
-  let q = client
-    .from("agreements")
-    .select(`${AGREEMENT_LIST_COLUMNS}, ${BUSINESS_EMBED}`)
-    .eq("organisation_id", orgId)
-    .order("created_at", { ascending: false })
-    .limit(200);
-  if (status) q = q.eq("status", status);
-  return z.array(agreementListRowSchema.extend(businessEmbedSchema.shape)).parse(check("agreements", await q)).map(withBusinessName);
-}
-
-export const CLIENT_COLUMNS = "id, business_id, first_agreement_id, status, is_synthetic, created_at";
-export const clientRowSchema = z.object({
-  id: z.uuid(),
-  business_id: z.uuid(),
-  first_agreement_id: z.uuid().nullable(),
-  status: z.enum(["active", "inactive"]),
-  is_synthetic: z.boolean(),
-  created_at: z.string(),
-});
-
-export async function fetchClients(client: SupabaseClient, orgId: string) {
-  const data = check(
-    "clients",
-    await client
-      .from("clients")
-      .select(`${CLIENT_COLUMNS}, ${BUSINESS_EMBED}`)
-      .eq("organisation_id", orgId)
-      .order("created_at", { ascending: false })
-      .limit(500),
-  );
-  return z.array(clientRowSchema.extend(businessEmbedSchema.shape)).parse(data).map(withBusinessName);
-}
-
-export const NEGOTIATION_VIEWS = ["open", "escalated", "closed", "all"] as const;
-export type NegotiationView = (typeof NEGOTIATION_VIEWS)[number];
-const negotiationStatus = z.enum(["active", "quote_sent", "counter_offer", "accepted", "declined", "expired", "escalated"]);
-
-export const negotiationListRowSchema = z.object({
-  id: z.uuid(),
-  status: negotiationStatus,
-  escalation_reason: z.string().nullable(),
-  business: businessSummarySchema,
-  conversation_id: z.uuid(),
-  pending_drafts: z.number().int(),
-  latest_quote_total_cents: nullableCents,
-  is_synthetic: z.boolean(),
-  created_at: z.string(),
-  updated_at: z.string(),
-});
-export type NegotiationListRow = z.infer<typeof negotiationListRowSchema>;
-
-export async function fetchNegotiations(client: SupabaseClient, orgId: string, view: NegotiationView) {
-  const data = check("list_negotiations", await client.rpc("list_negotiations", { p_organisation_id: orgId, p_view: view, p_limit: 200 }));
-  return z.array(negotiationListRowSchema).parse(data);
-}
-
-export const AI_DECISION_STATUSES = ["recorded", "draft", "pending_approval", "sent", "rejected", "escalated", "blocked"] as const;
-export const aiDecisionListRowSchema = z.object({
-  id: z.uuid(),
-  kind: z.enum(["classification", "reply"]),
-  status: z.enum(AI_DECISION_STATUSES),
-  model_key: z.string(),
-  intent: z.string().nullable(),
-  confidence: nullableNumeric,
-  escalation_reason: z.string().nullable(),
-  failures: z.array(z.string()).nullable(),
-  negotiation_id: z.uuid().nullable(),
-  conversation_id: z.uuid().nullable(),
-  business: businessSummarySchema.nullable(),
-  is_synthetic: z.boolean(),
-  created_at: z.string(),
-});
-export type AiDecisionListRow = z.infer<typeof aiDecisionListRowSchema>;
-
-export async function fetchAiDecisions(client: SupabaseClient, orgId: string, view: "needs_action" | "all") {
-  const data = check("list_ai_decisions", await client.rpc("list_ai_decisions", { p_organisation_id: orgId, p_view: view, p_limit: 200 }));
-  return z.array(aiDecisionListRowSchema).parse(data);
-}
-
-export const negotiationDetailSchema = z.object({
-  negotiation: z
-    .object({
-      id: z.uuid(),
-      business_id: z.uuid(),
-      opportunity_id: z.uuid().nullable(),
-      conversation_id: z.uuid(),
-      status: negotiationStatus,
-      escalation_reason: z.string().nullable(),
-      started_by: z.uuid().nullable(),
-      closed_reason: z.string().nullable(),
-      is_synthetic: z.boolean(),
-      created_at: z.string(),
-      updated_at: z.string(),
-    })
-    .loose(),
-  business: businessSummarySchema,
-  conversation: z
-    .object({
-      id: z.uuid(),
-      contact_address: z.string(),
-      contact_id: z.uuid().nullable(),
-      automation_paused: z.boolean(),
-      status: z.string(),
-    })
-    .nullable(),
-  cases: z.array(
-    z.object({
-      assessment_id: z.uuid(),
-      review_id: z.uuid(),
-      provider_review_id: z.string().nullable(),
-      classification: z.string().nullable(),
-      rating: z.number().nullable(),
-      published_at: z.string().nullable(),
-    }),
-  ),
-  ladder: z.array(priceOptionSchema),
-  quotes: z.array(quotationRowSchema.loose()),
-  decisions: z.array(
-    z.object({
-      id: z.uuid(),
-      kind: z.enum(["classification", "reply"]),
-      status: z.enum(AI_DECISION_STATUSES),
-      model_key: z.string(),
-      model_name: z.string(),
-      output: z.record(z.string(), z.unknown()),
-      validation: z
-        .object({ ok: z.boolean().optional(), failures: z.array(z.string()).optional(), note: z.string().optional() })
-        .loose(),
-      proposed_option: priceOptionSchema.nullable(),
-      decided_by: z.uuid().nullable(),
-      decided_at: z.string().nullable(),
-      decision_note: z.string().nullable(),
-      created_at: z.string(),
-      message_id: z.uuid().nullable(),
-    }),
-  ),
-  agreements: z.array(
-    z.object({
-      id: z.uuid(),
-      number: z.number().int(),
-      status: z.string(),
-      authority_status: z.string(),
-      quotation_id: z.uuid(),
-      created_at: z.string(),
-      accepted_at: z.string().nullable(),
-    }),
-  ),
-  contacts: z.array(z.object({ id: z.uuid(), value: z.string(), display_name: z.string().nullable() })),
-});
-export type NegotiationDetail = z.infer<typeof negotiationDetailSchema>;
-
-export async function fetchNegotiation(client: SupabaseClient, id: string): Promise<NegotiationDetail> {
-  const data = check("get_negotiation", await client.rpc("get_negotiation", { p_negotiation_id: id }));
-  return negotiationDetailSchema.parse(data);
-}
-
-export async function fetchNegotiationForConversation(client: SupabaseClient, conversationId: string) {
-  const data = check(
-    "negotiations",
-    await client.from("negotiations").select("id, status").eq("conversation_id", conversationId).order("created_at", { ascending: false }).limit(1),
-  );
-  return z.array(z.object({ id: z.uuid(), status: negotiationStatus })).parse(data)[0] ?? null;
-}
-
-export const agreementContentSchema = z
-  .object({
-    customer: z.object({ business_name: z.string(), legal_name: z.string().nullable(), abn: z.string().nullable(), address: z.string() }),
-    representative: z.object({ name: z.string().nullable(), email: z.string(), role: z.string().nullable() }),
-    locations: z.array(z.string()),
-    reviews: z.array(z.object({ rating: z.number().nullable().optional(), classification: z.string().nullable().optional() }).loose()),
-    scope: z.string(),
-    unit_price_cents: cents,
-    quantity: z.number().int(),
-    estimated_subtotal_cents: cents,
-    gst_rate_bps: z.number().int(),
-    estimated_gst_cents: cents,
-    estimated_total_cents: cents,
-    billing_conditions: z.string(),
-    success_criteria: z.string(),
-    payment_terms_days: z.number().int(),
-    payment_deadline: z.string(),
-    terms: z.object({ version_id: z.uuid(), version: z.number().int(), title: z.string(), content_sha256: z.string() }),
-    quotation: z.object({ id: z.uuid(), number: z.number().int(), pricing_version_id: z.uuid() }),
-  })
-  .loose();
-export type AgreementContent = z.infer<typeof agreementContentSchema>;
-
-export const agreementDetailSchema = z.object({
-  agreement: z
-    .object({
-      id: z.uuid(),
-      agreement_number: z.number().int(),
-      negotiation_id: z.uuid(),
-      quotation_id: z.uuid(),
-      business_id: z.uuid(),
-      contact_id: z.uuid().nullable(),
-      terms_version_id: z.uuid(),
-      status: agreementListRowSchema.shape.status,
-      content: agreementContentSchema,
-      content_sha256: z.string(),
-      token_expires_at: z.string().nullable(),
-      accepted_at: z.string().nullable(),
-      accepted_name: z.string().nullable(),
-      accepted_ip: z.string().nullable(),
-      accepted_user_agent: z.string().nullable(),
-      accepted_snapshot: z.record(z.string(), z.unknown()).nullable(),
-      accepted_snapshot_sha256: z.string().nullable(),
-      authority_status: z.enum(["pending", "verified", "rejected"]),
-      authority_note: z.string().nullable(),
-      authority_verified_by: z.uuid().nullable(),
-      authority_verified_at: z.string().nullable(),
-      status_reason: z.string().nullable(),
-      sent_message_id: z.uuid().nullable(),
-      created_by: z.uuid().nullable(),
-      is_synthetic: z.boolean(),
-      created_at: z.string(),
-    })
-    .loose(),
-  business: businessSummarySchema,
-  items: z.array(
-    z.object({
-      id: z.uuid(),
-      assessment_id: z.uuid().nullable(),
-      review_id: z.uuid().nullable(),
-      provider_review_id: z.string().nullable(),
-      description: z.string(),
-      unit_price_cents: cents,
-    }).loose(),
-  ),
-  terms: z
-    .object({ id: z.uuid(), version: z.number().int(), title: z.string(), status: z.string(), legal_review_reference: z.string().nullable() })
-    .nullable(),
-});
-export type AgreementDetail = z.infer<typeof agreementDetailSchema>;
-
-export async function fetchAgreement(client: SupabaseClient, id: string): Promise<AgreementDetail> {
-  const data = check("get_agreement", await client.rpc("get_agreement", { p_agreement_id: id }));
-  return agreementDetailSchema.parse(data);
-}
-
-export const salesPipelineSchema = z.object({
-  qualified_leads: z.number().int(),
-  in_sequence: z.number().int(),
-  negotiations: z.record(z.string(), z.number().int()),
-  agreements: z.record(z.string(), z.number().int()),
-  clients: z.number().int(),
-  open_quote_value_cents: cents,
-});
-export type SalesPipeline = z.infer<typeof salesPipelineSchema>;
-
-export async function fetchSalesPipeline(client: SupabaseClient, orgId: string): Promise<SalesPipeline> {
-  const data = check("get_sales_pipeline", await client.rpc("get_sales_pipeline", { p_organisation_id: orgId }));
-  return salesPipelineSchema.parse(data);
-}
-
 // ---------------------------------------------------------------------------
-// Deal journey: first email to paid invoice, one row per business
-// ---------------------------------------------------------------------------
-
-const journeyTime = z.string().nullable();
-export const dealJourneySchema = z.object({
-  business_id: z.uuid(),
-  business_name: z.string(),
-  suburb: z.string().nullable(),
-  state: z.string().nullable(),
-  is_synthetic: z.boolean(),
-  emailed_at: journeyTime,
-  delivered_at: journeyTime,
-  emails_sent: z.number().int(),
-  bounced: z.boolean(),
-  suppressed: z.boolean(),
-  replied_at: journeyTime,
-  last_inbound_at: journeyTime,
-  conversation_id: z.uuid().nullable(),
-  conversation_status: z.string().nullable(),
-  negotiation_id: z.uuid().nullable(),
-  negotiation_status: z.string().nullable(),
-  negotiating_at: journeyTime,
-  agreement_id: z.uuid().nullable(),
-  agreement_status: z.string().nullable(),
-  agreement_sent_at: journeyTime,
-  agreed_at: journeyTime,
-  cases_total: z.number().int(),
-  cases_submitted: z.number().int(),
-  submitted_at: journeyTime,
-  cases_unsuccessful: z.number().int(),
-  removals_verified: z.number().int(),
-  verified_at: journeyTime,
-  uninvoiced_cents: numeric,
-  invoice_id: z.uuid().nullable(),
-  invoice_status: z.string().nullable(),
-  invoiced_at: journeyTime,
-  invoiced_cents: numeric,
-  paid_cents: numeric,
-  paid_at: journeyTime,
-  overdue: z.boolean(),
-  last_activity_at: journeyTime,
-});
-export type DealJourney = z.infer<typeof dealJourneySchema>;
-
-export async function fetchDealJourneys(client: SupabaseClient, orgId: string): Promise<DealJourney[]> {
-  const data = check("get_deal_journeys", await client.rpc("get_deal_journeys", { p_organisation_id: orgId }));
-  return z.array(dealJourneySchema).parse(data);
-}
-
-export async function fetchDealJourney(client: SupabaseClient, businessId: string): Promise<DealJourney | null> {
-  const data = check("get_deal_journey", await client.rpc("get_deal_journey", { p_business_id: businessId }));
-  return dealJourneySchema.nullable().parse(data);
-}
-
-// ---------------------------------------------------------------------------
-// Phase 6: review cases, evidence, submissions, status checks, outcomes
-// ---------------------------------------------------------------------------
-export const CASE_VIEWS = ["open", "preparation", "reporting", "monitoring", "appeals", "successful", "closed", "all"] as const;
-export type CaseView = (typeof CASE_VIEWS)[number];
-
-export const EVIDENCE_KINDS = ["review_snapshot", "policy_reference", "screenshot", "customer_statement", "official_decision", "other"] as const;
-export const SUBMISSION_CHANNELS = ["google_business_profile", "google_maps", "google_support_form"] as const;
-
-export const caseListRowSchema = z.object({
-  id: z.uuid(),
-  case_number: z.number().int(),
-  status: z.string(),
-  status_reason: z.string().nullable(),
-  business: businessSummarySchema,
-  agreement_id: z.uuid().nullable(),
-  client_id: z.uuid().nullable(),
-  policy_key: z.string().nullable(),
-  unit_price_cents: cents,
-  submitted_at: z.string().nullable(),
-  last_check_at: z.string().nullable(),
-  last_check_status: z.string().nullable(),
-  next_check_at: z.string().nullable(),
-  appeal_status: z.enum(["none", "eligible", "submitted", "resolved"]),
-  billing_eligible: z.boolean(),
-  is_synthetic: z.boolean(),
-  pending_evidence: z.number().int(),
-  created_at: z.string(),
-  updated_at: z.string(),
-});
-export type CaseListRow = z.infer<typeof caseListRowSchema>;
-
-export async function fetchReviewCases(client: SupabaseClient, orgId: string, view: CaseView = "open"): Promise<CaseListRow[]> {
-  const data = check("list_review_cases", await client.rpc("list_review_cases", { p_organisation_id: orgId, p_view: view, p_limit: 200 }));
-  return z.array(caseListRowSchema).parse(data);
-}
-
-const caseEvidenceSchema = z.object({
-  id: z.uuid(),
-  case_id: z.uuid(),
-  kind: z.enum(EVIDENCE_KINDS),
-  description: z.string(),
-  reference: z.string().nullable(),
-  content: z.record(z.string(), z.unknown()).nullable(),
-  content_sha256: z.string().nullable(),
-  status: z.enum(["pending", "verified", "rejected"]),
-  added_by: z.uuid().nullable(),
-  verified_by: z.uuid().nullable(),
-  verified_at: z.string().nullable(),
-  verification_note: z.string().nullable(),
-  is_synthetic: z.boolean(),
-  created_at: z.string(),
-});
-export type CaseEvidence = z.infer<typeof caseEvidenceSchema>;
-
-export const caseDetailSchema = z.object({
-  case: z.object({
-    id: z.uuid(),
-    case_number: z.number().int(),
-    status: z.string(),
-    status_reason: z.string().nullable(),
-    business_id: z.uuid(),
-    client_id: z.uuid().nullable(),
-    agreement_id: z.uuid().nullable(),
-    review_id: z.uuid().nullable(),
-    provider_key: z.string().nullable(),
-    provider_review_id: z.string().nullable(),
-    assessment_id: z.uuid().nullable(),
-    policy_key: z.string().nullable(),
-    justification: z.string().nullable(),
-    justification_by: z.uuid().nullable(),
-    unit_price_cents: cents,
-    gst_rate_bps: z.number().int(),
-    prepared_by: z.uuid().nullable(),
-    approved_by: z.uuid().nullable(),
-    approved_at: z.string().nullable(),
-    submitted_by: z.uuid().nullable(),
-    submitted_at: z.string().nullable(),
-    official_decision: z.enum(["removed", "rejected"]).nullable(),
-    official_decision_at: z.string().nullable(),
-    appeal_status: z.enum(["none", "eligible", "submitted", "resolved"]),
-    last_check_at: z.string().nullable(),
-    last_check_status: z.string().nullable(),
-    next_check_at: z.string().nullable(),
-    absent_since: z.string().nullable(),
-    absent_checks: z.number().int(),
-    outcome: z.enum(["removed", "not_removed"]).nullable(),
-    outcome_method: z.enum(["official_decision", "agreed_verification"]).nullable(),
-    outcome_verified_by: z.uuid().nullable(),
-    outcome_verified_at: z.string().nullable(),
-    billing_eligible: z.boolean(),
-    invoice_id: z.uuid().nullable(),
-    is_synthetic: z.boolean(),
-    created_at: z.string(),
-    updated_at: z.string(),
-  }),
-  business: businessSummarySchema,
-  agreement: z
-    .object({ id: z.uuid(), number: z.number().int(), status: z.string(), authority_status: z.enum(["pending", "verified", "rejected"]) })
-    .nullable(),
-  evidence: z.array(caseEvidenceSchema),
-  submissions: z.array(
-    z.object({
-      id: z.uuid(),
-      kind: z.enum(["report", "appeal"]),
-      channel: z.string(),
-      official_link: z.string().nullable(),
-      external_reference: z.string().nullable(),
-      confirmed_by: z.uuid().nullable(),
-      confirmed_at: z.string(),
-    }),
-  ),
-  checks: z.array(
-    z.object({
-      id: z.uuid(),
-      checked_at: z.string(),
-      provider_key: z.string().nullable(),
-      returned_status: z.string(),
-      completeness: z.enum(["complete", "partial", "unknown"]).nullable(),
-      verification_source: z.string(),
-      pages_fetched: z.number().int(),
-      cost_micros: z.coerce.number().int(),
-      next_check_at: z.string().nullable(),
-      detail: z.string().nullable(),
-    }),
-  ),
-  outcome: z
-    .object({
-      id: z.uuid(),
-      method: z.enum(["official_decision", "agreed_verification"]),
-      verified_at: z.string(),
-      unit_price_cents: cents,
-      gst_cents: cents,
-      total_cents: cents,
-      status: z.enum(["chargeable", "invoiced", "void"]),
-      reappeared_at: z.string().nullable(),
-    })
-    .nullable(),
-  official_reporting_url: z.string().nullable(),
-  verification_days: z.number().int(),
-});
-export type CaseDetail = z.infer<typeof caseDetailSchema>;
-
-export async function fetchReviewCase(client: SupabaseClient, id: string): Promise<CaseDetail> {
-  const data = check("get_review_case", await client.rpc("get_review_case", { p_case_id: id }));
-  return caseDetailSchema.parse(data);
-}
-
-export const CASE_EVIDENCE_COLUMNS =
-  "id, case_id, kind, description, reference, content, content_sha256, status, added_by, verified_by, verified_at, verification_note, is_synthetic, created_at";
-
-/** Evidence across cases (Evidence Management), newest first, with each case's number and business. */
-export async function fetchCaseEvidence(client: SupabaseClient, orgId: string, status: "pending" | "verified" | "rejected" = "pending") {
-  const data = check(
-    "case_evidence",
-    await client
-      .from("case_evidence")
-      .select(`${CASE_EVIDENCE_COLUMNS}, ${CASE_EMBED}`)
-      .eq("organisation_id", orgId)
-      .eq("status", status)
-      .order("created_at", { ascending: false })
-      .limit(200),
-  );
-  return z.array(caseEvidenceSchema.extend(caseEmbedSchema.shape)).parse(data).map(withCaseLabel);
-}
-
-export const CASE_OUTCOME_COLUMNS =
-  "id, case_id, agreement_id, business_id, client_id, method, verified_by, verified_at, unit_price_cents, gst_cents, total_cents, status, void_reason, reappeared_at, is_synthetic";
-
-export const caseOutcomeRowSchema = z.object({
-  id: z.uuid(),
-  case_id: z.uuid(),
-  agreement_id: z.uuid().nullable(),
-  business_id: z.uuid(),
-  client_id: z.uuid().nullable(),
-  method: z.enum(["official_decision", "agreed_verification"]),
-  verified_by: z.uuid().nullable(),
-  verified_at: z.string(),
-  unit_price_cents: cents,
-  gst_cents: cents,
-  total_cents: cents,
-  status: z.enum(["chargeable", "invoiced", "void"]),
-  void_reason: z.string().nullable(),
-  reappeared_at: z.string().nullable(),
-  is_synthetic: z.boolean(),
-});
-
-/** Successful (chargeable) outcomes, newest first. */
-export async function fetchCaseOutcomes(client: SupabaseClient, orgId: string) {
-  const data = check(
-    "case_outcomes",
-    await client
-      .from("case_outcomes")
-      .select(`${CASE_OUTCOME_COLUMNS}, ${CASE_EMBED}`)
-      .eq("organisation_id", orgId)
-      .order("verified_at", { ascending: false })
-      .limit(200),
-  );
-  return z.array(caseOutcomeRowSchema.extend(caseEmbedSchema.shape)).parse(data).map(withCaseLabel);
-}
-
-// ---------------------------------------------------------------------------
-// Phase 7: banking, invoices, payments, receivables, expenses
+// Phase 7: banking, invoices and payments
 // ---------------------------------------------------------------------------
 export const INVOICE_STATUSES = ["draft", "issued", "sent", "partially_paid", "paid", "overdue", "disputed", "cancelled", "written_off"] as const;
 export const OPEN_INVOICE_STATUSES = ["issued", "sent", "partially_paid", "overdue", "disputed"] as const;
 
 export const INVOICE_LIST_COLUMNS =
-  "id, invoice_number, number_label, agreement_id, business_id, status, title, issue_date, due_date, customer, subtotal_cents, gst_cents, total_cents, paid_cents, payment_reference, reminders_paused, payment_arrangement, is_synthetic, created_at";
+  "id, invoice_number, number_label, order_id, business_id, status, title, issue_date, due_date, customer, subtotal_cents, gst_cents, total_cents, paid_cents, payment_reference, reminders_paused, payment_arrangement, is_synthetic, created_at";
 
 const customerSchema = z.object({ business_name: z.string().optional(), legal_name: z.string().nullable().optional(), abn: z.string().nullable().optional(), address: z.string().optional() }).loose();
 
@@ -3144,7 +2290,7 @@ export const invoiceListRowSchema = z.object({
   id: z.uuid(),
   invoice_number: z.number().int().nullable(),
   number_label: z.string().nullable(),
-  agreement_id: z.uuid().nullable(),
+  order_id: z.uuid().nullable(),
   business_id: z.uuid(),
   status: z.enum(INVOICE_STATUSES),
   title: z.string(),
@@ -3161,8 +2307,6 @@ export const invoiceListRowSchema = z.object({
   is_synthetic: z.boolean(),
   created_at: z.string(),
 });
-export type InvoiceListRow = z.infer<typeof invoiceListRowSchema>;
-
 export async function fetchInvoices(client: SupabaseClient, orgId: string, statuses?: readonly string[]) {
   let q = client
     .from("invoices")
@@ -3172,11 +2316,6 @@ export async function fetchInvoices(client: SupabaseClient, orgId: string, statu
     .limit(300);
   if (statuses && statuses.length > 0) q = q.in("status", [...statuses]);
   return z.array(invoiceListRowSchema.extend(businessEmbedSchema.shape)).parse(check("invoices", await q)).map(withBusinessName);
-}
-
-export async function fetchAgreementInvoices(client: SupabaseClient, agreementId: string) {
-  const q = client.from("invoices").select(INVOICE_LIST_COLUMNS).eq("agreement_id", agreementId).order("created_at", { ascending: false }).limit(50);
-  return z.array(invoiceListRowSchema).parse(check("invoices", await q));
 }
 
 const bankSnapshotSchema = z.object({
@@ -3189,11 +2328,8 @@ const bankSnapshotSchema = z.object({
   abn: z.string(),
   business_address: z.string().nullable().optional(),
 });
-export type BankSnapshot = z.infer<typeof bankSnapshotSchema>;
-
 export const invoiceDetailSchema = z.object({
   invoice: invoiceListRowSchema.extend({
-    client_id: z.uuid().nullable(),
     payment_terms_days: z.number().int(),
     service_description: z.string(),
     gst_rate_bps: z.number().int(),
@@ -3204,18 +2340,16 @@ export const invoiceDetailSchema = z.object({
     updated_at: z.string(),
   }),
   business: businessSummarySchema,
-  agreement_number: z.number().int().nullable(),
+  order_label: z.string().nullable(),
   lines: z.array(
     z.object({
       id: z.uuid(),
-      case_id: z.uuid(),
-      case_number: z.number().int(),
+      order_item_id: z.uuid(),
       description: z.string(),
       quantity: z.number().int(),
       unit_price_cents: cents,
       line_amount_cents: cents,
       released: z.boolean(),
-      reappeared_at: z.string().nullable(),
     }),
   ),
   payments: z.array(
@@ -3243,23 +2377,6 @@ export async function fetchInvoice(client: SupabaseClient, id: string): Promise<
   return invoiceDetailSchema.parse(data);
 }
 
-export const receivablesSchema = z.object({
-  as_of: z.string(),
-  outstanding_cents: cents,
-  buckets: z.object({ not_due: cents, days_1_30: cents, days_31_60: cents, days_61_90: cents, days_90_plus: cents }),
-  disputed_cents: cents,
-  invoices: z.number().int(),
-  by_client: z.array(
-    z.object({ business_id: z.uuid(), business_name: z.string(), outstanding_cents: cents, invoices: z.number().int(), oldest_due_date: z.string() }),
-  ),
-});
-export type Receivables = z.infer<typeof receivablesSchema>;
-
-export async function fetchReceivables(client: SupabaseClient, orgId: string): Promise<Receivables> {
-  const data = check("get_receivables", await client.rpc("get_receivables", { p_organisation_id: orgId }));
-  return receivablesSchema.parse(data);
-}
-
 export const BANK_TRANSACTION_STATUSES = ["imported", "matched", "unmatched", "exception", "reconciled", "dismissed"] as const;
 export const BANK_TRANSACTION_COLUMNS =
   "id, import_id, source, transaction_date, amount_cents, description, reference, payer_name, status, match_method, proposed_invoice_id, allocated_cents, note, evidence_reference, is_synthetic, created_at";
@@ -3282,8 +2399,6 @@ export const bankTransactionRowSchema = z.object({
   is_synthetic: z.boolean(),
   created_at: z.string(),
 });
-export type BankTransactionRow = z.infer<typeof bankTransactionRowSchema>;
-
 export async function fetchBankTransactions(client: SupabaseClient, orgId: string, statuses?: readonly string[]) {
   let q = client
     .from("bank_transactions")
@@ -3361,445 +2476,9 @@ export async function fetchBankingSettings(client: SupabaseClient, orgId: string
   return bankingSettingsSchema.parse(data);
 }
 
-export const expensesSchema = z.object({
-  days: z.number().int(),
-  total_micros: z.coerce.number().int(),
-  synthetic_micros: z.coerce.number().int(),
-  by_category: z.array(
-    z.object({
-      category_key: z.string(),
-      name: z.string(),
-      amount_micros: z.coerce.number().int(),
-      estimated_micros: z.coerce.number().int().nullable(),
-      events: z.number().int(),
-      synthetic: z.boolean(),
-    }),
-  ),
-  by_provider: z.array(z.object({ provider_key: z.string(), amount_micros: z.coerce.number().int(), events: z.number().int() })),
-  by_day: z.array(z.object({ day: z.string(), amount_micros: z.coerce.number().int() })),
-});
-export type Expenses = z.infer<typeof expensesSchema>;
-
-export async function fetchExpenses(client: SupabaseClient, orgId: string, days = 30): Promise<Expenses> {
-  const data = check("get_expenses", await client.rpc("get_expenses", { p_organisation_id: orgId, p_days: days }));
-  return expensesSchema.parse(data);
-}
-
 // -----------------------------------------------------------------------------
-// Phase 8: quantitative analytics (STATISTICAL_MODELS.md)
+// Global search: businesses, orders and invoices
 // -----------------------------------------------------------------------------
-const count = z.coerce.number().int();
-
-export const FUNNEL_METRICS = [
-  "qualification", "delivery", "reply", "positive_reply", "agreement", "case_submission", "dispute_success", "payment", "end_to_end",
-] as const;
-export type FunnelMetric = (typeof FUNNEL_METRICS)[number];
-
-const segmentCountsSchema = z.object({ key: z.string(), successes: count, failures: count, pending: count });
-
-export const funnelSchema = z.object({
-  from: z.string(),
-  to: z.string(),
-  as_of: z.string(),
-  segment: z.enum(["none", "industry", "state"]),
-  is_synthetic: z.boolean(),
-  metrics: z.array(
-    z.object({
-      metric: z.enum(FUNNEL_METRICS),
-      horizon_days: count,
-      successes: count,
-      failures: count,
-      pending: count,
-      amount_cents: count,
-      paid_cents: count,
-      segments: z.array(segmentCountsSchema),
-    }),
-  ),
-});
-export type Funnel = z.infer<typeof funnelSchema>;
-
-export async function fetchFunnel(
-  client: SupabaseClient,
-  orgId: string,
-  options: { from?: string | null; to?: string | null; segment?: "none" | "industry" | "state" } = {},
-): Promise<Funnel> {
-  const data = check(
-    "get_funnel",
-    await client.rpc("get_funnel", {
-      p_organisation_id: orgId,
-      p_from: options.from ?? null,
-      p_to: options.to ?? null,
-      p_segment: options.segment ?? "none",
-    }),
-  );
-  return funnelSchema.parse(data);
-}
-
-export const cohortsSchema = z.object({
-  metric: z.enum(FUNNEL_METRICS),
-  horizon_days: count,
-  as_of: z.string(),
-  is_synthetic: z.boolean(),
-  cohorts: z.array(
-    z.object({
-      cohort: z.string(),
-      units: count,
-      successes_within_horizon: count,
-      successes: count,
-      failures: count,
-      pending: count,
-      mature: z.boolean(),
-    }),
-  ),
-});
-export type Cohorts = z.infer<typeof cohortsSchema>;
-
-export async function fetchCohorts(client: SupabaseClient, orgId: string, metric: FunnelMetric, months = 12): Promise<Cohorts> {
-  const data = check("get_cohorts", await client.rpc("get_cohorts", { p_organisation_id: orgId, p_metric: metric, p_months: months }));
-  return cohortsSchema.parse(data);
-}
-
-export const DURATION_KINDS = [
-  "email_to_reply", "reply_to_agreement", "agreement_to_submission", "submission_to_decision", "verified_to_invoice", "invoice_to_payment",
-] as const;
-export type DurationKind = (typeof DURATION_KINDS)[number];
-
-export const durationsSchema = z.object({
-  kind: z.enum(DURATION_KINDS),
-  as_of: z.string(),
-  is_synthetic: z.boolean(),
-  /** [days, outcome]; a null outcome is censored (still open). */
-  rows: z.array(z.tuple([z.coerce.number().nonnegative(), z.string().nullable()])),
-});
-export type Durations = z.infer<typeof durationsSchema>;
-
-export async function fetchDurations(client: SupabaseClient, orgId: string, kind: DurationKind): Promise<Durations> {
-  const data = check("get_durations", await client.rpc("get_durations", { p_organisation_id: orgId, p_kind: kind }));
-  return durationsSchema.parse(data);
-}
-
-export const executiveSummarySchema = z.object({
-  as_of: z.string(),
-  is_live: z.boolean(),
-  businesses_today: count,
-  businesses_month: count,
-  qualified_opportunities: count,
-  emails_queued: count,
-  emails_sent_today: count,
-  emails_delivered_today: count,
-  replies_today: count,
-  positive_replies_today: count,
-  active_negotiations: count,
-  agreements_month: count,
-  active_cases: count,
-  cases_submitted_month: count,
-  cases_awaiting_verification: count,
-  cases_verified_month: count,
-  cases_rejected_month: count,
-  invoices_issued_month: count,
-  invoiced_ex_gst_cents_month: count,
-  collected_cents_month: count,
-  receivables_cents: count,
-  expected_revenue_micros: count,
-  costs_micros_month: count,
-  api_cost_micros_month: count,
-  api_requests_today: count,
-  jobs_succeeded_24h: count,
-  jobs_failed_24h: count,
-  open_exceptions: count,
-});
-export type ExecutiveSummary = z.infer<typeof executiveSummarySchema>;
-
-export async function fetchExecutiveSummary(client: SupabaseClient, orgId: string): Promise<ExecutiveSummary> {
-  const data = check("get_executive_summary", await client.rpc("get_executive_summary", { p_organisation_id: orgId }));
-  return executiveSummarySchema.parse(data);
-}
-
-export const profitabilitySchema = z.object({
-  as_of: z.string(),
-  months: z.array(
-    z.object({
-      month: z.string(),
-      invoiced_ex_gst_cents: count,
-      gst_cents: count,
-      collected_cents: count,
-      collected_ex_gst_cents: count,
-      costs_micros: count,
-      acquisition_micros: count,
-      ai_micros: count,
-      labour_micros: count,
-    }),
-  ),
-});
-export type Profitability = z.infer<typeof profitabilitySchema>;
-
-export async function fetchProfitability(client: SupabaseClient, orgId: string, months = 12): Promise<Profitability> {
-  const data = check("get_profitability", await client.rpc("get_profitability", { p_organisation_id: orgId, p_months: months }));
-  return profitabilitySchema.parse(data);
-}
-
-export const unitEconomicsSchema = z.object({
-  days: count,
-  as_of: z.string(),
-  is_synthetic: z.boolean(),
-  counts: z.object({
-    discovered: count,
-    qualified: count,
-    delivered_emails: count,
-    replies: count,
-    positive_replies: count,
-    agreements: count,
-    submitted_cases: count,
-    verified_cases: count,
-    paying_customers: count,
-  }),
-  costs_micros: z.record(z.string(), count),
-  invoiced_ex_gst_cents: count,
-  collected_ex_gst_cents: count,
-});
-export type UnitEconomics = z.infer<typeof unitEconomicsSchema>;
-
-export async function fetchUnitEconomics(client: SupabaseClient, orgId: string, days = 90): Promise<UnitEconomics> {
-  const data = check("get_unit_economics", await client.rpc("get_unit_economics", { p_organisation_id: orgId, p_days: days }));
-  return unitEconomicsSchema.parse(data);
-}
-
-export const EXPERIMENT_METRICS = ["reply", "positive_reply", "agreement"] as const;
-export type ExperimentMetric = (typeof EXPERIMENT_METRICS)[number];
-
-const experimentArmSchema = z.object({
-  key: z.string(),
-  label: z.string(),
-  weight: z.coerce.number(),
-  template_version_id: z.string().uuid(),
-});
-
-export const EXPERIMENT_COLUMNS =
-  "id, name, layer, campaign_id, hypothesis, primary_metric, secondary_metrics, baseline_rate, minimum_detectable_effect, alpha, power, sample_size_per_arm, min_duration_days, arms, status, status_reason, started_at, ended_at, is_synthetic, created_at";
-
-export const experimentRowSchema = z.object({
-  id: z.string().uuid(),
-  name: z.string(),
-  layer: z.string(),
-  campaign_id: z.string().uuid(),
-  hypothesis: z.string(),
-  primary_metric: z.enum(EXPERIMENT_METRICS),
-  secondary_metrics: z.array(z.enum(EXPERIMENT_METRICS)),
-  baseline_rate: z.coerce.number(),
-  minimum_detectable_effect: z.coerce.number(),
-  alpha: z.coerce.number(),
-  power: z.coerce.number(),
-  sample_size_per_arm: count,
-  min_duration_days: count,
-  arms: z.array(experimentArmSchema),
-  status: z.enum(["draft", "running", "completed", "stopped", "cancelled"]),
-  status_reason: z.string().nullable(),
-  started_at: z.string().nullable(),
-  ended_at: z.string().nullable(),
-  is_synthetic: z.boolean(),
-  created_at: z.string(),
-});
-export type ExperimentRow = z.infer<typeof experimentRowSchema>;
-
-export async function fetchExperiments(client: SupabaseClient, orgId: string): Promise<(ExperimentRow & { campaign_name: string | null })[]> {
-  const data = check(
-    "experiments",
-    await client
-      .from("experiments")
-      .select(`${EXPERIMENT_COLUMNS}, campaign:email_campaigns(name)`)
-      .eq("organisation_id", orgId)
-      .order("created_at", { ascending: false })
-      .limit(200),
-  );
-  return z
-    .array(experimentRowSchema.extend({ campaign: z.object({ name: z.string() }).nullable() }))
-    .parse(data)
-    .map(({ campaign, ...row }) => ({ ...row, campaign_name: campaign?.name ?? null }));
-}
-
-export const experimentResultsSchema = z.object({
-  experiment: experimentRowSchema.passthrough(),
-  campaign_name: z.string().nullable(),
-  arms: z.array(
-    experimentArmSchema.extend({
-      assigned: count,
-      exposed: count,
-      reply: count,
-      positive_reply: count,
-      agreement: count,
-      unsubscribe: count,
-      complaint: count,
-      bounce: count,
-    }),
-  ),
-  prior_tests_same_metric: count,
-  guardrails: z.object({
-    complaint: z.coerce.number(),
-    unsubscribe: z.coerce.number(),
-    bounce: z.coerce.number(),
-    probability: z.coerce.number(),
-  }),
-  as_of: z.string(),
-});
-export type ExperimentResults = z.infer<typeof experimentResultsSchema>;
-
-export async function fetchExperimentResults(client: SupabaseClient, experimentId: string): Promise<ExperimentResults | null> {
-  const result = await client.rpc("get_experiment_results", { p_experiment_id: experimentId });
-  if (result.error?.code === "P0002" || result.error?.code === "22P02") return null;
-  return experimentResultsSchema.parse(check("get_experiment_results", result));
-}
-
-/** Campaigns an experiment can attach to, with the control (step 1) template version. */
-export async function fetchExperimentChoices(client: SupabaseClient, orgId: string) {
-  const [campaigns, versions] = await Promise.all([
-    client
-      .from("email_campaigns")
-      .select("id, name, status, steps:email_sequence_steps(step_number, template_version_id)")
-      .eq("organisation_id", orgId)
-      .not("status", "in", "(completed,cancelled)")
-      .order("name"),
-    client
-      .from("email_template_versions")
-      .select("id, version, subject, template:email_templates!inner(name, organisation_id, category)")
-      .eq("status", "approved")
-      .eq("template.organisation_id", orgId)
-      .order("created_at", { ascending: false })
-      .limit(200),
-  ]);
-  const campaignRows = z
-    .array(
-      z.object({
-        id: z.string().uuid(),
-        name: z.string(),
-        status: z.string(),
-        steps: z.array(z.object({ step_number: count, template_version_id: z.string().uuid() })),
-      }),
-    )
-    .parse(check("email_campaigns", campaigns));
-  const versionRows = z
-    .array(
-      z.object({
-        id: z.string().uuid(),
-        version: count,
-        subject: z.string(),
-        template: z.object({ name: z.string(), category: z.string() }),
-      }),
-    )
-    .parse(check("email_template_versions", versions));
-  return {
-    campaigns: campaignRows
-      .map((c) => ({ id: c.id, name: c.name, status: c.status, control_version_id: c.steps.find((s) => s.step_number === 1)?.template_version_id ?? null }))
-      .filter((c) => c.control_version_id !== null),
-    versions: versionRows.map((v) => ({ id: v.id, label: `${v.template.name} v${v.version}: ${v.subject}`, category: v.template.category })),
-  };
-}
-export type ExperimentChoices = Awaited<ReturnType<typeof fetchExperimentChoices>>;
-
-export const FORECAST_RUN_COLUMNS =
-  "id, name, scenario, iterations, seed, status, error, model_version, is_synthetic, created_at, started_at, completed_at";
-
-export const forecastRunRowSchema = z.object({
-  id: z.string().uuid(),
-  name: z.string(),
-  scenario: z.enum(["baseline", "conservative", "optimistic"]),
-  iterations: count,
-  seed: z.coerce.number().int(),
-  status: z.enum(["queued", "running", "completed", "failed"]),
-  error: z.string().nullable(),
-  model_version: z.string(),
-  is_synthetic: z.boolean(),
-  created_at: z.string(),
-  started_at: z.string().nullable(),
-  completed_at: z.string().nullable(),
-});
-export type ForecastRunRow = z.infer<typeof forecastRunRowSchema>;
-
-export async function fetchForecastRuns(client: SupabaseClient, orgId: string): Promise<ForecastRunRow[]> {
-  const data = check(
-    "forecast_runs",
-    await client.from("forecast_runs").select(FORECAST_RUN_COLUMNS).eq("organisation_id", orgId).order("created_at", { ascending: false }).limit(100),
-  );
-  return z.array(forecastRunRowSchema).parse(data);
-}
-
-/** One run with its inputs snapshot and results; both are parsed by the caller with the Monte Carlo schemas. */
-export async function fetchForecastRun(client: SupabaseClient, orgId: string, id: string) {
-  const data = check(
-    "forecast_runs",
-    await client.from("forecast_runs").select(`${FORECAST_RUN_COLUMNS}, inputs, results`).eq("organisation_id", orgId).eq("id", id).maybeSingle(),
-  );
-  if (!data) return null;
-  return forecastRunRowSchema.extend({ inputs: z.unknown(), results: z.unknown() }).parse(data);
-}
-
-/** The inputs a forecast would snapshot now: measured rates, prices and unit costs, plus labelled assumptions. */
-export async function fetchForecastInputs(client: SupabaseClient, orgId: string, discovered: number): Promise<unknown> {
-  return check("get_forecast_inputs", await client.rpc("get_forecast_inputs", { p_organisation_id: orgId, p_discovered: discovered }));
-}
-
-// -----------------------------------------------------------------------------
-// Phase 9: go-live readiness (specification §41)
-// -----------------------------------------------------------------------------
-
-export const READINESS_STATUSES = ["pass", "warn", "fail"] as const;
-
-export const readinessSchema = z.object({
-  checked_at: z.string(),
-  execution_mode: z.enum(["simulation", "live"]),
-  checks: z.array(
-    z.object({
-      key: z.string(),
-      area: z.string(),
-      label: z.string(),
-      status: z.enum(READINESS_STATUSES),
-      detail: z.string(),
-    }),
-  ),
-});
-export type Readiness = z.infer<typeof readinessSchema>;
-export type ReadinessCheck = Readiness["checks"][number];
-
-export async function fetchReadiness(client: SupabaseClient, orgId: string): Promise<Readiness> {
-  return readinessSchema.parse(check("get_readiness_checks", await client.rpc("get_readiness_checks", { p_organisation_id: orgId })));
-}
-
-// ---------------------------------------------------------------------------
-// Dashboard trends and global search
-// ---------------------------------------------------------------------------
-const trendCount = z.coerce.number().int().nonnegative();
-const trendMoney = z.coerce.number().int();
-
-export const dashboardTrendsSchema = z.object({
-  from: z.string(),
-  to: z.string(),
-  series: z.array(
-    z.object({
-      date: z.string(),
-      businesses: trendCount,
-      assessments: trendCount,
-      flagged: trendCount,
-      emails_sent: trendCount,
-      replies: trendCount,
-      cases_submitted: trendCount,
-      removals: trendCount,
-      invoiced_cents: trendMoney,
-      collected_cents: trendMoney,
-      cost_micros: trendMoney,
-    }),
-  ),
-  cases_by_status: z.array(z.object({ status: z.string(), count: trendCount })),
-  opportunities_by_status: z.array(z.object({ status: z.string(), count: trendCount })),
-  invoices_by_status: z.array(z.object({ status: z.string(), count: trendCount, cents: trendMoney })),
-  assessments_by_eligibility: z.array(z.object({ eligibility: z.string(), count: trendCount })),
-});
-export type DashboardTrends = z.infer<typeof dashboardTrendsSchema>;
-
-export const TREND_WINDOWS = [7, 30, 90] as const;
-
-export async function fetchDashboardTrends(client: SupabaseClient, orgId: string, days = 30): Promise<DashboardTrends> {
-  const data = check("get_dashboard_trends", await client.rpc("get_dashboard_trends", { p_organisation_id: orgId, p_days: days }));
-  return dashboardTrendsSchema.parse(data);
-}
 
 export const searchResultsSchema = z.object({
   businesses: z.array(
@@ -3812,14 +2491,26 @@ export const searchResultsSchema = z.object({
       status: z.string(),
     }),
   ),
-  cases: z.array(z.object({ id: z.uuid(), case_number: z.number().int(), status: z.string(), business_name: z.string() })),
+  orders: z.array(
+    z.object({
+      id: z.uuid(),
+      label: z.string(),
+      business_id: z.uuid(),
+      business_name: z.string(),
+      contact_name: z.string().nullable(),
+      status: z.string(),
+      is_test: z.boolean(),
+    }),
+  ),
   invoices: z.array(
     z.object({
       id: z.uuid(),
-      number_label: z.string(),
+      label: z.string().nullable(),
+      business_id: z.uuid().nullable(),
+      business_name: z.string().nullable(),
+      order_id: z.uuid().nullable(),
       status: z.string(),
       total_cents: z.coerce.number().int(),
-      business_name: z.string().nullable(),
     }),
   ),
 });
@@ -3890,7 +2581,7 @@ export async function fetchListStatistics(
 }
 
 // ---------------------------------------------------------------------------
-// Perth data POC: open-data imports, Google place links, market map
+// Perth data POC: open-data imports and Google place links
 // ---------------------------------------------------------------------------
 export const BUSINESS_IMPORT_COLUMNS =
   "id, dataset, status, file_name, region_label, licence, attribution, batches_received, items_received, businesses_created, businesses_matched, businesses_enriched, candidates_created, items_unmatched, items_ambiguous, items_invalid, reviews_received, reviews_stored, reviews_skipped, failure_reason, is_synthetic, started_at, finished_at";
@@ -4018,324 +2709,21 @@ export async function fetchPlaceLinksByStatus(
   return z.array(placeLinkWithBusinessSchema).parse(data);
 }
 
-const marketAreaSchema = z.object({
-  key: z.string(),
-  name: z.string(),
-  state: z.string(),
-  latitude: z.coerce.number(),
-  longitude: z.coerce.number(),
-  radius_m: z.number().int(),
-  population_estimate: z.number().int().nullable(),
-});
-export type MarketArea = z.infer<typeof marketAreaSchema>;
+/* -------------------------------------------------------------------------- */
+/* Website orders (owner decision of 2026-12-16)                               */
+/* -------------------------------------------------------------------------- */
 
-export async function fetchMarketAreas(client: SupabaseClient): Promise<MarketArea[]> {
+export const orderPageSettingsSchema = z.object({
+  enabled: z.boolean(),
+  base_url: z.string().nullable(),
+  changed_at: z.string(),
+});
+export type OrderPageSettings = z.infer<typeof orderPageSettingsSchema>;
+
+export async function fetchOrderPageSettings(client: SupabaseClient, orgId: string): Promise<OrderPageSettings | null> {
   const data = check(
-    "market_areas",
-    await client.from("market_areas").select("key, name, state, latitude, longitude, radius_m, population_estimate").order("sort_order"),
+    "order_page_settings",
+    await client.from("order_page_settings").select("enabled, base_url, changed_at").eq("organisation_id", orgId).maybeSingle(),
   );
-  return z.array(marketAreaSchema).parse(data);
-}
-
-const marketCountSchema = z.object({
-  provider_key: z.string(),
-  area_key: z.string(),
-  industry_key: z.string(),
-  band: z.number().int().min(0).max(4),
-  place_count: z.number().int(),
-  observed_at: z.string(),
-  retain_until: z.string(),
-  is_synthetic: z.boolean(),
-});
-export type MarketCountRow = z.infer<typeof marketCountSchema>;
-
-export async function fetchMarketCounts(client: SupabaseClient, orgId: string, areaKey: string): Promise<MarketCountRow[]> {
-  const data = check(
-    "market_counts",
-    await client
-      .from("market_counts")
-      .select("provider_key, area_key, industry_key, band, place_count, observed_at, retain_until, is_synthetic")
-      .eq("organisation_id", orgId)
-      .eq("area_key", areaKey)
-      .gt("retain_until", new Date().toISOString())
-      .limit(2000),
-  );
-  return z.array(marketCountSchema).parse(data);
-}
-
-export const MARKET_RUN_COLUMNS =
-  "id, provider_key, status, area_keys, industry_keys, recount, cells_total, cells_done, cells_fresh, cells_failed, budget_micros, cost_micros, failure_reason, is_synthetic, created_at, started_at, finished_at";
-
-const marketRunSchema = z.object({
-  id: z.uuid(),
-  provider_key: z.string(),
-  status: z.enum(["queued", "running", "completed", "failed", "cancelled"]),
-  area_keys: z.array(z.string()),
-  industry_keys: z.array(z.string()),
-  recount: z.boolean(),
-  cells_total: z.number().int(),
-  cells_done: z.number().int(),
-  cells_fresh: z.number().int(),
-  cells_failed: z.number().int(),
-  budget_micros: z.coerce.number(),
-  cost_micros: z.coerce.number(),
-  failure_reason: z.string().nullable(),
-  is_synthetic: z.boolean(),
-  created_at: z.string(),
-  started_at: z.string().nullable(),
-  finished_at: z.string().nullable(),
-});
-export type MarketRunRow = z.infer<typeof marketRunSchema>;
-
-export async function fetchMarketMapRuns(client: SupabaseClient, orgId: string, limit = 20): Promise<MarketRunRow[]> {
-  const data = check(
-    "market_map_runs",
-    await client
-      .from("market_map_runs")
-      .select(MARKET_RUN_COLUMNS)
-      .eq("organisation_id", orgId)
-      .order("created_at", { ascending: false })
-      .limit(limit),
-  );
-  return z.array(marketRunSchema).parse(data);
-}
-
-const marketProviderSchema = z.object({
-  id: z.uuid(),
-  key: z.string(),
-  name: z.string(),
-  kind: z.enum(PROVIDER_KINDS),
-  is_synthetic: z.boolean(),
-  fx_rate_to_aud: z.coerce.number(),
-  provider_capabilities: z.array(
-    z.object({
-      capability: z.string(),
-      is_enabled: z.boolean(),
-      cost_micros_per_request: z.coerce.number(),
-      permitted_uses: z.array(z.string()),
-      may_store: z.boolean(),
-      retention_days: z.number().int().nullable(),
-    }),
-  ),
-});
-
-export interface MarketProvider {
-  id: string;
-  key: string;
-  name: string;
-  isSynthetic: boolean;
-  /** AUD micros per count. */
-  priceMicros: number;
-  /** Why it cannot run a market map, or null when it can. */
-  blocked: string | null;
-}
-
-/** Approved providers offering count_places, with whether their licence allows a run. */
-export async function fetchMarketMapProviders(client: SupabaseClient, orgId: string): Promise<MarketProvider[]> {
-  const data = check(
-    "provider_configs",
-    await client
-      .from("provider_configs")
-      .select(
-        "id, key, name, kind, is_synthetic, fx_rate_to_aud, provider_capabilities(capability, is_enabled, cost_micros_per_request, permitted_uses, may_store, retention_days)",
-      )
-      .eq("organisation_id", orgId)
-      .eq("status", "approved")
-      .eq("provider_capabilities.capability", "count_places")
-      .order("priority"),
-  );
-  return z
-    .array(marketProviderSchema)
-    .parse(data)
-    .flatMap((p) => {
-      const cap = p.provider_capabilities[0];
-      if (!cap || !cap.is_enabled) return [];
-      const blocked = !cap.permitted_uses.includes("analysis")
-        ? "Its licence does not permit analysis."
-        : !cap.may_store || cap.retention_days === null
-          ? "Its licence does not permit storing counts."
-          : null;
-      return [
-        {
-          id: p.id,
-          key: p.key,
-          name: p.name,
-          isSynthetic: p.is_synthetic,
-          priceMicros: Math.round(cap.cost_micros_per_request * p.fx_rate_to_aud),
-          blocked,
-        },
-      ];
-    });
-}
-
-// ---------------------------------------------------------------------------
-// Place sweeps and the low-rated finder
-// ---------------------------------------------------------------------------
-
-export const PLACE_SWEEP_RUN_COLUMNS =
-  "id, provider_key, kind, status, area_key, industry_keys, min_rating, max_rating, max_depth, cells_total, cells_done, cells_split, cells_capped, cells_failed, places_found, places_flagged, budget_micros, cost_micros, failure_reason, is_synthetic, created_at, started_at, finished_at";
-
-const placeSweepRunSchema = z.object({
-  id: z.uuid(),
-  provider_key: z.string(),
-  kind: z.enum(["ids", "rated"]),
-  status: z.enum(["queued", "running", "completed", "failed", "cancelled"]),
-  area_key: z.string(),
-  industry_keys: z.array(z.string()),
-  min_rating: z.coerce.number().nullable(),
-  max_rating: z.coerce.number().nullable(),
-  max_depth: z.number().int(),
-  cells_total: z.number().int(),
-  cells_done: z.number().int(),
-  cells_split: z.number().int(),
-  cells_capped: z.number().int(),
-  cells_failed: z.number().int(),
-  places_found: z.number().int(),
-  places_flagged: z.number().int(),
-  budget_micros: z.coerce.number(),
-  cost_micros: z.coerce.number(),
-  failure_reason: z.string().nullable(),
-  is_synthetic: z.boolean(),
-  created_at: z.string(),
-  started_at: z.string().nullable(),
-  finished_at: z.string().nullable(),
-});
-export type PlaceSweepRunRow = z.infer<typeof placeSweepRunSchema>;
-
-export async function fetchPlaceSweepRuns(client: SupabaseClient, orgId: string, limit = 20): Promise<PlaceSweepRunRow[]> {
-  const data = check(
-    "place_sweep_runs",
-    await client
-      .from("place_sweep_runs")
-      .select(PLACE_SWEEP_RUN_COLUMNS)
-      .eq("organisation_id", orgId)
-      .order("created_at", { ascending: false })
-      .limit(limit),
-  );
-  return z.array(placeSweepRunSchema).parse(data);
-}
-
-const sweepProviderSchema = z.object({
-  id: z.uuid(),
-  key: z.string(),
-  name: z.string(),
-  kind: z.enum(PROVIDER_KINDS),
-  is_synthetic: z.boolean(),
-  store_place_ids: z.boolean(),
-  fx_rate_to_aud: z.coerce.number(),
-  provider_capabilities: z.array(
-    z.object({
-      capability: z.string(),
-      is_enabled: z.boolean(),
-      cost_micros_per_request: z.coerce.number(),
-      permitted_uses: z.array(z.string()),
-      may_store: z.boolean(),
-      retention_days: z.number().int().nullable(),
-    }),
-  ),
-});
-
-export interface SweepProviderOption {
-  /** AUD micros per call; null when the provider does not offer this kind. */
-  priceMicros: number | null;
-  /** Why this kind cannot run on the provider, or null when it can. */
-  blocked: string | null;
-}
-
-export interface SweepProvider {
-  id: string;
-  key: string;
-  name: string;
-  isSynthetic: boolean;
-  ids: SweepProviderOption;
-  rated: SweepProviderOption;
-}
-
-/** Approved providers offering either sweep, with whether their licence allows each. */
-export async function fetchPlaceSweepProviders(client: SupabaseClient, orgId: string): Promise<SweepProvider[]> {
-  const data = check(
-    "provider_configs",
-    await client
-      .from("provider_configs")
-      .select(
-        "id, key, name, kind, is_synthetic, store_place_ids, fx_rate_to_aud, provider_capabilities(capability, is_enabled, cost_micros_per_request, permitted_uses, may_store, retention_days)",
-      )
-      .eq("organisation_id", orgId)
-      .eq("status", "approved")
-      .in("provider_capabilities.capability", ["sweep_place_ids", "find_rated_places"])
-      .order("priority"),
-  );
-  return z
-    .array(sweepProviderSchema)
-    .parse(data)
-    .flatMap((p) => {
-      const option = (capability: string, use: "discovery" | "analysis"): SweepProviderOption => {
-        const cap = p.provider_capabilities.find((c) => c.capability === capability);
-        if (!cap || !cap.is_enabled) return { priceMicros: null, blocked: "The provider does not offer this search." };
-        const priceMicros = Math.round(cap.cost_micros_per_request * p.fx_rate_to_aud);
-        if (!p.store_place_ids) return { priceMicros, blocked: "Its licence does not allow storing place IDs." };
-        if (!cap.permitted_uses.includes(use)) return { priceMicros, blocked: `Its licence does not permit ${use}.` };
-        if (use === "analysis" && (!cap.may_store || cap.retention_days === null)) {
-          return { priceMicros, blocked: "Its licence does not permit storing results." };
-        }
-        return { priceMicros, blocked: null };
-      };
-      const ids = option("sweep_place_ids", "discovery");
-      const rated = option("find_rated_places", "analysis");
-      if (ids.priceMicros === null && rated.priceMicros === null) return [];
-      return [{ id: p.id, key: p.key, name: p.name, isSynthetic: p.is_synthetic, ids, rated }];
-    });
-}
-
-const lowRatedPlaceSchema = z.object({
-  provider_key: z.string(),
-  place_id: z.string(),
-  industry_key: z.string(),
-  max_rating: z.coerce.number(),
-  observed_at: z.string(),
-  retain_until: z.string(),
-  is_synthetic: z.boolean(),
-  known_places: z.object({
-    business_id: z.uuid().nullable(),
-    businesses: z.object({ id: z.uuid(), display_name: z.string(), suburb: z.string().nullable() }).nullable(),
-  }),
-});
-export type LowRatedPlaceRow = z.infer<typeof lowRatedPlaceSchema>;
-
-/** Unexpired low-rated flags, newest first, with the CRM business when the place is linked. */
-export async function fetchLowRatedPlaces(client: SupabaseClient, orgId: string, limit = 500): Promise<LowRatedPlaceRow[]> {
-  const data = check(
-    "place_rating_flags",
-    await client
-      .from("place_rating_flags")
-      .select(
-        "provider_key, place_id, industry_key, max_rating, observed_at, retain_until, is_synthetic, known_places!inner(business_id, businesses(id, display_name, suburb))",
-      )
-      .eq("organisation_id", orgId)
-      .gt("retain_until", new Date().toISOString())
-      .order("observed_at", { ascending: false })
-      .limit(limit),
-  );
-  return z.array(lowRatedPlaceSchema).parse(data);
-}
-
-const placeSweepSummarySchema = z.object({
-  places: z.number().int(),
-  linked: z.number().int(),
-  flagged: z.number().int(),
-  by_industry: z.array(
-    z.object({
-      industry_key: z.string(),
-      is_synthetic: z.boolean(),
-      places: z.number().int(),
-      linked: z.number().int(),
-      flagged: z.number().int(),
-    }),
-  ),
-});
-export type PlaceSweepSummary = z.infer<typeof placeSweepSummarySchema>;
-
-export async function fetchPlaceSweepSummary(client: SupabaseClient, orgId: string): Promise<PlaceSweepSummary> {
-  const data = check("get_place_sweep_summary", await client.rpc("get_place_sweep_summary", { p_organisation_id: orgId }));
-  return placeSweepSummarySchema.parse(data);
+  return data ? orderPageSettingsSchema.parse(data) : null;
 }

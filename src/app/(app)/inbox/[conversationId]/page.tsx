@@ -3,7 +3,6 @@ import {
   Building2Icon,
   CrosshairIcon,
   HandIcon,
-  HandshakeIcon,
   ListOrderedIcon,
   MailIcon,
   MapPinIcon,
@@ -20,14 +19,12 @@ import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader } from "@/components/common/page-header";
 import { RatingPopover } from "@/components/reviews/rating-popover";
 import { StatusBadge, humanise, toneForStatus } from "@/components/common/status-badge";
-import { StartNegotiationButton } from "@/components/commercial/negotiation-actions";
 import { ConversationThread } from "@/components/inbox/conversation-thread";
 import { ComplianceBadge } from "@/components/opportunities/score-display";
 import { ConversationActions, ReplyForm } from "@/components/outreach/conversation-actions";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
   fetchConversation,
-  fetchNegotiationForConversation,
   fetchProfileNames,
   QueryError,
   type ConversationDetail,
@@ -58,14 +55,10 @@ export default async function ConversationPage(props: PageProps<"/inbox/[convers
   if (!d) notFound();
   const c = d.conversation;
   const client = await createClient();
-  const canNegotiations = can(org, "negotiations.read");
-  const [names, negotiation] = await Promise.all([
-    fetchProfileNames(
-      client,
-      [c.paused_by, ...d.timeline.map((t) => (t.direction === "outbound" ? t.created_by : null))].filter((x): x is string => Boolean(x)),
-    ),
-    canNegotiations ? fetchNegotiationForConversation(client, c.id) : Promise.resolve(null),
-  ]);
+  const names = await fetchProfileNames(
+    client,
+    [c.paused_by, ...d.timeline.map((t) => (t.direction === "outbound" ? t.created_by : null))].filter((x): x is string => Boolean(x)),
+  );
   const hasInbound = d.timeline.some((t) => t.direction === "inbound");
   const replyDisabled = !hasInbound
     ? "Staff replies answer a message from the contact; there is none yet."
@@ -231,30 +224,13 @@ export default async function ConversationPage(props: PageProps<"/inbox/[convers
                 </ul>
               )}
             </SectionCard>
-
-            {canNegotiations ? (
-              <SectionCard title="Negotiation" icon={HandshakeIcon}>
-                <div className="space-y-3 text-sm">
-                  {negotiation ? (
-                    <Link
-                      href={`/negotiations/${negotiation.id}`}
-                      className="flex items-center gap-2 font-medium text-brand-link hover:underline"
-                    >
-                      Open negotiation <StatusBadge tone={toneForStatus(negotiation.status)}>{humanise(negotiation.status)}</StatusBadge>
-                    </Link>
-                  ) : (
-                    <p className="text-foreground-light">None. One starts when the contact replies with commercial interest.</p>
-                  )}
-                  {(!negotiation || negotiation.status === "accepted" || negotiation.status === "declined") &&
-                  can(org, "negotiations.manage") &&
-                  hasInbound &&
-                  d.opportunity?.status === "qualified" ? (
-                    <StartNegotiationButton conversationId={c.id} />
-                  ) : null}
-                </div>
-              </SectionCard>
-            ) : null}
-            <p className="text-xs text-foreground-lighter">Review cases and invoices appear here as Phases 6 and 7 add them.</p>
+            <p className="text-xs text-foreground-lighter">
+              Orders, invoices, calls and notes are in the{" "}
+              <Link href={`/businesses/${c.business_id}`} className="text-brand-link hover:underline">
+                customer file
+              </Link>
+              .
+            </p>
           </>
         }
       />

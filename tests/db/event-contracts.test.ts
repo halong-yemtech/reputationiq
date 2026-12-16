@@ -5,13 +5,14 @@
  * metadata and consumer expectations from drifting apart.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { EVENT_CATALOG, EVENT_TYPES, isEventType } from "@/lib/events/catalog";
+import { EVENT_CATALOG, EVENT_TYPES, isEventType, RETIRED_EVENT_TYPES } from "@/lib/events/catalog";
 import { readFileSync } from "node:fs";
 import { convertOverpass } from "@/lib/imports/osm";
 import { DEFAULT_SCORING_CONFIG } from "@/lib/intelligence/scoring";
 import { runWorker } from "@/lib/jobs/worker";
 import {
   addMember,
+  asAnon,
   asService,
   asUser,
   createOrgWithOwner,
@@ -140,8 +141,7 @@ beforeAll(async () => {
   await as3("select public.verify_review_assessment($1, 'confirm', null, null)", [flagged.rows[0]!.id]);
   await as3("select public.qualify_opportunity($1, null)", [flagged.rows[0]!.opportunity_id]);
   await as3("select public.update_lead($1, '{\"next_action\":\"Call the owner\"}'::jsonb)", [flagged.rows[0]!.opportunity_id]);
-  // statistics.refresh_requested, estimates_refreshed; scoring.model_changed
-  await as3("select public.request_statistics_refresh($1)", [p3.orgId]);
+  // scoring.model_changed
   const model = await as3<{ id: string }>("select public.upsert_scoring_model($1, null, $2::jsonb) as id", [
     p3.orgId,
     JSON.stringify({ name: "Contract model", config: DEFAULT_SCORING_CONFIG }),
@@ -188,6 +188,38 @@ beforeAll(async () => {
   await as3("select public.set_test_inbox($1, 'owner3@example.com', false, 'Test inbox for the owner''s checks')", [p3.orgId]);
   const holiday = await one<string>("select public.add_public_holiday($1, '2027-03-08', 'VIC', 'Labour Day') as v", [p3.orgId]);
   await as3("select public.remove_public_holiday($1)", [holiday]);
+  // order.page_changed; order.received (anonymous, as the website); order.item_decided; order.status_changed (declined)
+  await as3("select public.set_order_page($1, true, 'https://www.example.com.au', 'Order page on for the contract scenario')", [p3.orgId]);
+  const orderContact = {
+    name: "Pat Owner",
+    email: "pat@lead.example",
+    phone: "0412 345 678",
+    billing: { name: "Lead Co Pty Ltd", line1: "1 Example Street", locality: "Perth", state: "WA", postcode: "6000" },
+    authority_confirmed: true,
+    terms_accepted: true,
+  };
+  const orderReview = (
+    await db.query<{ id: string }>(
+      `select c.id from public.review_cache c
+       where c.business_id = $1 and c.rating <= 3 and c.last_observation = 'returned' and c.retain_until > now()
+       order by c.published_at desc limit 1`,
+      [leadBusiness],
+    )
+  ).rows[0]!.id;
+  await asAnon(db, (tx) =>
+    tx.query("select public.submit_review_order($1, $2::uuid[], $3::jsonb, gen_random_uuid())", [
+      leadBusiness,
+      [orderReview],
+      JSON.stringify(orderContact),
+    ]),
+  );
+  const orderItem = (
+    await db.query<{ id: string; order_id: string }>("select id, order_id from public.review_order_items where review_id = $1", [orderReview])
+  ).rows[0]!;
+  // Declining every review declines the order.
+  await as3("select public.decide_order_item($1, 'decline', null, 'Not a policy breach')", [orderItem.id]);
+  const declined = await db.query<{ status: string }>("select status from public.review_orders where id = $1", [orderItem.order_id]);
+  expect(declined.rows[0]?.status).toBe("declined");
   // email.identity_changed, email.template_changed
   const identity = await one<string>(
     `select public.upsert_sending_identity($1, null, $2::jsonb) as v`,
@@ -259,16 +291,7 @@ beforeAll(async () => {
   });
   await drainJobs(db);
 
-  // Phase 5. The reply above ("How much would this cost?") was classified by the simulated model:
-  // ai.decision_recorded, negotiation.started, negotiation.reply_requested, then a draft quote reply.
-  const draft = await db.query<{ id: string; negotiation_id: string }>(
-    "select id, negotiation_id from public.ai_decisions where organisation_id = $1 and kind = 'reply' and status = 'draft' limit 1",
-    [p3.orgId],
-  );
-  expect(draft.rows[0], "the simulated model drafted a reply").toBeDefined();
-  // quote.generated, negotiation.changed
-  await as3("select public.approve_ai_decision($1, null)", [draft.rows[0]!.id]);
-  // pricing.version_changed, terms.version_changed, ai.settings_changed
+  // pricing.version_changed
   const pricing = await one<string>("select public.upsert_pricing_version($1, null, $2::jsonb) as v", [
     p3.orgId,
     JSON.stringify({
@@ -278,79 +301,6 @@ beforeAll(async () => {
     }),
   ]);
   await as3("select public.activate_pricing_version($1, 'Contract test pricing')", [pricing]);
-  const terms = await one<string>("select public.save_terms_version($1, null, 'Service terms', $2) as v", [
-    p3.orgId,
-    "Contract test terms: fees apply only to verified removals; no removal is guaranteed.",
-  ]);
-  await as3("select public.set_terms_version_status($1, 'approve', 'Legal review LR-001')", [terms]);
-  await as3("select public.set_ai_settings($1, $2::jsonb)", [
-    p3.orgId,
-    JSON.stringify({ autonomy_mode: "supervised", unattended_intents: ["answer_question"], reason: "Contract test autonomy change" }),
-  ]);
-  // agreement.sent, agreement.confirmed, authorisation.verified, client.created
-  const quote = await db.query<{ id: string }>(
-    "select id from public.quotations where negotiation_id = $1 and status = 'sent' limit 1",
-    [draft.rows[0]!.negotiation_id],
-  );
-  const agreement = await one<string>("select public.create_agreement($1, $2, '{}'::jsonb) as v", [quote.rows[0]!.id, contactId]);
-  const agreementToken = await one<string>("select public.send_agreement($1, 'https://crm.example') as v", [agreement]);
-  await asService(db, (tx) =>
-    tx.query("select public.accept_agreement($1, 'Pat Owner', true, true, '203.0.113.5', 'contract-test')", [agreementToken]),
-  );
-  const authority = await db.query<{ authority_status: string }>("select authority_status from public.agreements where id = $1", [agreement]);
-  if (authority.rows[0]!.authority_status === "pending") {
-    await as3("select public.verify_agreement_authority($1, 'verified', 'Phoned the listed business number')", [agreement]);
-  }
-  await drainJobs(db);
-
-  // Phase 6. case.created, case.status_changed: one case per agreed review, ready for evidence once authority is verified.
-  const opened = await db.query<{ id: string; status: string }>(
-    "select id, status from public.review_cases where agreement_id = $1 order by case_number limit 1",
-    [agreement],
-  );
-  expect(opened.rows[0]?.status, "a case opened and moved to evidence").toBe("awaiting_evidence");
-  const caseId = opened.rows[0]!.id;
-  // Maker-checker: a second person verifies evidence and approves the case.
-  const checker = await createUser(db, "checker3@example.com", "Case Checker");
-  await addMember(db, p3.orgId, checker, "operations");
-  const asChecker = <T,>(sql: string, params: unknown[]) => asUser(db, checker, (tx) => tx.query<T>(sql, params));
-  // case.evidence_changed (added, verified)
-  const evidence = await one<string>(
-    "select public.add_case_evidence($1, 'policy_reference', 'Google policy on conflicts of interest: reviews by former employees.', 'https://support.google.com/contributionpolicy') as v",
-    [caseId],
-  );
-  await asChecker("select public.review_case_evidence($1, 'verified', null)", [evidence]);
-  await as3("select public.save_case_justification($1, $2)", [
-    caseId,
-    "The reviewer is a former employee writing about their own dismissal, which Google's conflict of interest policy prohibits.",
-  ]);
-  await as3("select public.advance_review_case($1, 'submit_for_verification', null)", [caseId]);
-  // case.approved
-  await asChecker("select public.advance_review_case($1, 'approve', null)", [caseId]);
-  // case.submitted (report)
-  await as3("select public.confirm_case_submission($1, 'report', 'google_business_profile', 'GBP-1001', true)", [caseId]);
-  // review.status_checked: the review is still returned
-  await asChecker("select public.advance_review_case($1, 'request_check', null)", [caseId]);
-  await drainJobs(db);
-  const visible = await db.query<{ status: string }>("select status from public.review_cases where id = $1", [caseId]);
-  expect(visible.rows[0]?.status, "a returned review is still visible").toBe("still_visible");
-  // case.rejected, then an appeal
-  await asChecker("select public.record_case_decision($1, 'rejected', 'Google emailed the business: the report was declined.', 'Email of 11 Dec')", [caseId]);
-  await as3("select public.advance_review_case($1, 'appeal_eligible', 'Employment records show the reviewer was dismissed')", [caseId]);
-  await as3("select public.confirm_case_submission($1, 'appeal', 'google_support_form', null, true)", [caseId]);
-  // case.removal_verified (official decision): one chargeable outcome, client notified
-  await asChecker("select public.record_case_decision($1, 'removed', 'Google emailed the business: the review was removed on appeal.', null)", [caseId]);
-  // invoice.created: drafted at once, waiting for bank details
-  await drainJobs(db);
-  const draftInvoice = await db.query<{ id: string; status: string; total_cents: string }>(
-    "select id, status, total_cents from public.invoices where agreement_id = $1",
-    [agreement],
-  );
-  expect(draftInvoice.rows[0]?.status, "a draft invoice waits for bank details").toBe("draft");
-  // case.reappeared: the provider still returns the review
-  await db.query("update public.review_cases set last_check_at = now() - interval '2 hours' where id = $1", [caseId]);
-  await asChecker("select public.advance_review_case($1, 'request_check', null)", [caseId]);
-  await drainJobs(db);
 
   // Phase 7. banking.details_changed: proposed by the owner and approved by a second admin, both in MFA sessions.
   await db.query(
@@ -398,18 +348,46 @@ beforeAll(async () => {
     await as3("select public.set_email_template_version_status($1, 'submit', null)", [ver]);
     await as3("select public.set_email_template_version_status($1, 'approve', null)", [ver]);
   }
-  // invoice.status_changed (issued), then invoice.sent once the email goes
-  await as3("select public.update_invoice($1, 'issue', null)", [draftInvoice.rows[0]!.id]);
+  // A second order, worked through to payment. The review a person confirmed above is ordered again
+  // (declined reviews are free again): order.received; order.item_decided (approved) and
+  // order.status_changed (accepted); order.reported (by hand, part 1); order.review_outcome (removed).
+  const confirmed = await db.query<{ review_id: string; policy: string }>(
+    `select c.id as review_id, coalesce(a.verified_classification, a.classification) as policy
+     from public.review_cache c join public.review_assessments a on a.id = c.current_assessment_id
+     where a.id = $1`,
+    [flagged.rows[0]!.id],
+  );
+  await asAnon(db, (tx) =>
+    tx.query("select public.submit_review_order($1, $2::uuid[], $3::jsonb, gen_random_uuid())", [
+      leadBusiness,
+      [confirmed.rows[0]!.review_id],
+      JSON.stringify(orderContact),
+    ]),
+  );
+  const item = (
+    await db.query<{ id: string; order_id: string }>(
+      "select id, order_id from public.review_order_items where review_id = $1 and status = 'pending'",
+      [confirmed.rows[0]!.review_id],
+    )
+  ).rows[0]!;
+  await as3("select public.decide_order_item($1, 'approve', $2, null)", [item.id, confirmed.rows[0]!.policy]);
+  await as3("select public.record_google_report($1, $2::uuid[], 'business_profile', 'GBP-1001', null)", [item.order_id, [item.id]]);
+  await as3("select public.record_review_outcome($1, 'removed', 'google_decision', 'Google emailed the business: the review was removed.')", [
+    item.id,
+  ]);
+  // invoice.created, invoice.status_changed (issued at once: bank details are active), then invoice.sent once the email goes
+  const created = await one<{ invoice_id: string; issued: boolean }>("select public.create_order_invoice($1) as v", [item.order_id]);
+  expect(created.issued, "issued at once with active bank details").toBe(true);
   await drainJobs(db);
   const issued = await db.query<{ status: string; payment_reference: string; total_cents: string }>(
     "select status, payment_reference, total_cents from public.invoices where id = $1",
-    [draftInvoice.rows[0]!.id],
+    [created.invoice_id],
   );
   expect(issued.rows[0]?.status, "the invoice email was sent").toBe("sent");
   // invoice.reminder_sent (the schedule above makes a before-due reminder due now)
   await db.query("select private.billing_hourly()");
   await drainJobs(db);
-  // payment.statement_imported, payment.received, payment.reconciled; the invoice is paid and its case closes
+  // payment.statement_imported, payment.received, payment.reconciled; the invoice is paid and the order completes
   const today = new Date().toISOString().slice(0, 10);
   await as3("select public.import_bank_statement($1, 'statement.csv', null, $2::jsonb)", [
     p3.orgId,
@@ -419,15 +397,13 @@ beforeAll(async () => {
     ]),
   ]);
   await drainJobs(db);
-  const paid = await db.query<{ status: string }>("select status from public.invoices where id = $1", [draftInvoice.rows[0]!.id]);
+  const paid = await db.query<{ status: string }>("select status from public.invoices where id = $1", [created.invoice_id]);
   expect(paid.rows[0]?.status, "paid from a verified bank transaction").toBe("paid");
-  // transaction.closed: every case of the agreement is final and the invoice is paid
-  await as3(
-    `select public.advance_review_case(c.id, 'close', 'Not pursued in the contract test')
-     from public.review_cases c where c.agreement_id = $1 and c.status not in ('closed_successful', 'closed_unsuccessful', 'not_eligible')`,
-    [agreement],
-  );
-  await db.query("select private.close_agreement_if_complete($1)", [agreement]);
+  const completed = await db.query<{ status: string }>("select status from public.review_orders where id = $1", [item.order_id]);
+  expect(completed.rows[0]?.status, "the order completes once Google decided and the invoice is paid").toBe("completed");
+  // lead.call_logged, business.note_added
+  await as3("select public.log_lead_call($1, 'reached', 'Thanked them for the payment.', null)", [leadBusiness]);
+  await as3("select public.add_business_note($1, 'Happy customer; ask about new reviews in March.')", [leadBusiness]);
 
   await ingest({ type: "delivery", event_id: "c-spam", provider_message_id: sent.provider_message_id, status: "complained" });
   // contact.unsubscribed, conversation.changed
@@ -438,55 +414,9 @@ beforeAll(async () => {
   await as3("select public.update_conversation($1, 'take_over', null)", [conversation.rows[0]!.id]);
   await drainJobs(db);
 
-  // Phase 8. experiment.status_changed: a first-email experiment on the contract campaign, started then stopped.
-  const challengerTemplate = await one<string>(
-    "select public.upsert_email_template($1, null, '{\"category\":\"initial_outreach\",\"name\":\"Intro B\"}'::jsonb) as v",
-    [p3.orgId],
-  );
-  const challenger = await one<string>("select public.save_email_template_version($1, null, $2::jsonb) as v", [
-    challengerTemplate,
-    JSON.stringify({ subject: "A question for {{business_name}}", text_body: "Hi {{business_name}}.", variables: [] }),
-  ]);
-  await as3("select public.set_email_template_version_status($1, 'submit', null)", [challenger]);
-  await as3("select public.set_email_template_version_status($1, 'approve', null)", [challenger]);
-  const experiment = await one<string>("select public.create_experiment($1, $2::jsonb) as v", [
-    p3.orgId,
-    JSON.stringify({
-      name: "Subject line test", campaign_id: emailCampaign, hypothesis: "A question in the subject raises replies",
-      primary_metric: "reply", secondary_metrics: ["positive_reply"], baseline_rate: 0.05, minimum_detectable_effect: 0.03,
-      alpha: 0.05, power: 0.8, min_duration_days: 7,
-      arms: [
-        { key: "A", label: "Current", weight: 1, template_version_id: version },
-        { key: "B", label: "Question", weight: 1, template_version_id: challenger },
-      ],
-    }),
-  ]);
-  await as3("select public.update_experiment_status($1, 'start', null)", [experiment]);
-  await db.query("select private.analytics_hourly()");
-  await drainJobs(db);
-  await as3("select public.get_experiment_results($1)", [experiment]);
-  await as3("select public.update_experiment_status($1, 'stop', 'Contract test finished')", [experiment]);
-  // forecast.requested, forecast.completed
-  await as3("select public.request_forecast($1, 'Contract forecast', 500, 'baseline', 200, 42, 100000)", [p3.orgId]);
-  await drainJobs(db);
-  const forecast = await db.query<{ status: string; error: string | null }>(
-    "select status, error from public.forecast_runs where organisation_id = $1",
-    [p3.orgId],
-  );
-  expect(forecast.rows[0], "the forecast ran").toMatchObject({ status: "completed", error: null });
-  // The read models execute against real rows.
-  await as3("select public.get_funnel($1, null, null, 'none')", [p3.orgId]);
-  await as3("select public.get_funnel($1, current_date - 90, current_date, 'industry')", [p3.orgId]);
-  for (const metric of ["qualification", "delivery", "reply", "positive_reply", "agreement", "case_submission", "dispute_success", "payment", "end_to_end"]) {
-    await as3("select public.get_cohorts($1, $2, 6)", [p3.orgId, metric]);
-  }
-  for (const kind of ["email_to_reply", "reply_to_agreement", "agreement_to_submission", "submission_to_decision", "verified_to_invoice", "invoice_to_payment"]) {
-    await as3("select public.get_durations($1, $2)", [p3.orgId, kind]);
-  }
-  await as3("select public.get_executive_summary($1)", [p3.orgId]);
-  await as3("select public.get_profitability($1, 12)", [p3.orgId]);
-  await as3("select public.get_unit_economics($1, 90)", [p3.orgId]);
-  await as3("select public.get_forecast_inputs($1, 1000)", [p3.orgId]);
+  // The sales figures execute against real rows.
+  await as3("select public.get_sales_stats($1, current_date - 30, current_date, 'day')", [p3.orgId]);
+  await as3("select public.get_sales_stats($1, current_date - 365, current_date, 'month')", [p3.orgId]);
 
   // Perth data POC, in a fresh organisation with the mock provider:
   // business.import_started / business.import_finished
@@ -513,23 +443,6 @@ beforeAll(async () => {
     [poc.orgId],
   );
   await asPoc("select public.resolve_place_link($1, 'reject', 'Contract test: wrong listing')", [linked.rows[0]!.business_id]);
-
-  // market_map.run_started / market_map.run_finished
-  const mock = await db.query<{ id: string }>("select id from public.provider_configs where organisation_id = $1 and key = 'mock'", [
-    poc.orgId,
-  ]);
-  await asPoc("select public.start_market_map_run($1, $2, array['perth'], array['dental'], 1000000, false)", [
-    poc.orgId,
-    mock.rows[0]!.id,
-  ]);
-  await drainJobs(db);
-
-  // place_sweep.run_started / place_sweep.run_finished
-  const sweep = await asPoc<{ r: { run_id: string } }>(
-    "select public.start_place_sweep($1, $2, 'rated', 'perth', array['dental'], 3.5, 1000000) as r",
-    [poc.orgId, mock.rows[0]!.id],
-  );
-  await asPoc("select public.cancel_place_sweep($1, 'Contract test: stop early')", [sweep.rows[0]!.r.run_id]);
 });
 
 afterAll(async () => {
@@ -553,8 +466,8 @@ describe("event contracts", () => {
     }
   });
 
-  it("exercises every catalogued event type", async () => {
+  it("exercises every catalogued event type that is still emitted", async () => {
     const r = await db.query<{ event_type: string }>("select distinct event_type from public.domain_events order by 1");
-    expect(r.rows.map((x) => x.event_type)).toEqual([...EVENT_TYPES].sort());
+    expect(r.rows.map((x) => x.event_type)).toEqual(EVENT_TYPES.filter((t) => !RETIRED_EVENT_TYPES.includes(t)).sort());
   });
 });

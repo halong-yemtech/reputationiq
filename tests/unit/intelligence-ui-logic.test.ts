@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { NAVIGATION, sectionForPath, visibleNavigation } from "@/components/app-shell/navigation";
 import { datasetLabel } from "@/components/reviews/review-intelligence-card";
-import { decodeAssessmentCursor, decodeOpportunityCursor, encodeOpportunityCursor } from "@/lib/data/queries";
+import { decodeOpportunityCursor, encodeOpportunityCursor } from "@/lib/data/queries";
 import { DEFAULT_SCORING_CONFIG } from "@/lib/intelligence/scoring";
 import { audToCents, centsToAudInput, formatAudCents } from "@/lib/money";
 import {
@@ -109,11 +109,6 @@ describe("keyset cursors", () => {
     expect(decodeOpportunityCursor("12|nope")).toBeUndefined();
     expect(decodeOpportunityCursor(undefined)).toBeUndefined();
   });
-
-  it("reject assessment cursors without a valid time", () => {
-    expect(decodeAssessmentCursor(`2026-12-11T00:00:00Z|${ID}`)).toEqual({ assessed_at: "2026-12-11T00:00:00Z", id: ID });
-    expect(decodeAssessmentCursor(`yesterday|${ID}`)).toBeUndefined();
-  });
 });
 
 describe("review dataset labels", () => {
@@ -130,17 +125,15 @@ describe("review dataset labels", () => {
 describe("Phase 3 navigation", () => {
   it("links the review, opportunity, lead and probability pages behind their permissions", () => {
     const items = new Map(NAVIGATION.flatMap((g) => g.items).map((i) => [i.title, i]));
-    expect(items.get("Assessments")).toMatchObject({ href: "/reviews/assessments", permission: "reviews.read" });
-    expect(items.get("Analysis queue")).toMatchObject({ href: "/reviews/queue", permission: "reviews.read" });
-    expect(items.get("Opportunities")).toMatchObject({ href: "/opportunities", permission: "opportunities.read" });
-    expect(items.get("Leads")).toMatchObject({ href: "/leads", permission: "opportunities.read" });
-    expect(items.get("Probability models")).toMatchObject({ href: "/analytics/probabilities", permission: "analytics.read" });
+    expect(items.get("Leads")).toMatchObject({ href: "/opportunities", permission: "opportunities.read" });
+    expect(items.get("New reviews")).toMatchObject({ href: "/sales/new-reviews", permission: "reviews.read" });
+    expect(items.get("Analytics")).toMatchObject({ href: "/analytics", permission: "analytics.read" });
   });
 
   it("keeps nested pages in their section", () => {
     const groups = visibleNavigation(["reviews.read", "opportunities.read", "analytics.read"]);
-    expect(sectionForPath(groups, "/opportunities/scoring")?.key).toBe("opportunities");
-    expect(sectionForPath(groups, "/leads")?.key).toBe("outreach");
-    expect(sectionForPath(groups, "/analytics/probabilities")?.key).toBe("analytics");
+    expect(sectionForPath(groups, "/opportunities/0f5e1d1e-0000-4000-8000-000000000000")?.key).toBe("sales");
+    expect(sectionForPath(groups, "/sales/new-reviews")?.key).toBe("sales");
+    expect(sectionForPath(groups, "/analytics")?.key).toBe("analytics");
   });
 });

@@ -66,7 +66,7 @@ The database layer is fully testable without Docker: `pnpm test:db` applies ever
 | [docs/DATABASE_SCHEMA.md](docs/DATABASE_SCHEMA.md) | Tables, RLS, RPCs |
 | [docs/PROVIDER_INTERFACE.md](docs/PROVIDER_INTERFACE.md) | Business data providers: interface, configuration, guarded call path, SSRF guard, mock (Phase 2) |
 | [docs/EMAIL_ENGINE.md](docs/EMAIL_ENGINE.md) | Outbound/inbound email design (Phase 4) |
-| [docs/NEGOTIATION_ENGINE.md](docs/NEGOTIATION_ENGINE.md) | AI negotiation and pricing guardrails (Phase 5) |
+| [docs/ORDER_FLOW.md](docs/ORDER_FLOW.md) | The order flow from offer email to payment, its rules and the staff pages |
 | [docs/STATISTICAL_MODELS.md](docs/STATISTICAL_MODELS.md) | Every formula, denominator, interval and limitation; what Phase 3 implements (§15) |
 | [docs/FINANCIAL_LOGIC.md](docs/FINANCIAL_LOGIC.md) | Money, GST, invoicing, reconciliation, cost ledger |
 | [docs/SECURITY.md](docs/SECURITY.md) | Threat model and controls |

@@ -2,6 +2,8 @@
 
 How money is represented, priced, billed, collected, reconciled and budgeted (specification §14, §19–22, §27, §32).
 
+> **2026-12-16:** quotes, agreements, review cases and their outcomes were removed. An invoice is now made per order, one line per review Google removed, at the order's flat price (`ORDER_FLOW.md`). Sections below that describe quotes, agreements, case outcomes, receivables, expenses or profitability are kept as reference only.
+
 **Status.**
 
 | Part | Status |
@@ -55,7 +57,7 @@ effective floor                           max(minimum_unit_price_cents, p_min_ma
 
 `P(success | case)` and costs come from `STATISTICAL_MODELS.md` §6 (posterior mean by default; an administrator can choose the conservative lower credible bound). While evidence is thin, the configured `minimum_unit_price_cents` governs, and the margin check is advisory and shown to staff.
 
-Pricing computation itself is in `NEGOTIATION_ENGINE.md` §8.
+Pricing is one flat price per removed review from the active pricing version (see `ORDER_FLOW.md`); the quote engine was removed on 2026-12-16.
 
 ## 3. Success-fee billing
 
