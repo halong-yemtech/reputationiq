@@ -20,6 +20,10 @@ export interface OutboundEmail {
   text: string;
   html: string | null;
   headers: Record<string, string>;
+  /** Open and click tracking, from the sending identity's settings; off when absent. */
+  tracking?: { opens: boolean; clicks: boolean };
+  /** Outreach phase 1: a test message addressed to the organisation's own test inbox. */
+  isTest?: boolean;
 }
 
 export interface EmailProvider {

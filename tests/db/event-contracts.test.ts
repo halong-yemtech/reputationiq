@@ -184,6 +184,10 @@ beforeAll(async () => {
   ]);
   await as3("select public.set_website_lookup_policy($1, false, 'Website lookups confirmed off for now')", [p3.orgId]);
   await as3("select public.request_email_lookup($1)", [leadBusiness]);
+  // compliance.test_inbox_changed; email.holidays_changed (added, removed)
+  await as3("select public.set_test_inbox($1, 'owner3@example.com', false, 'Test inbox for the owner''s checks')", [p3.orgId]);
+  const holiday = await one<string>("select public.add_public_holiday($1, '2027-03-08', 'VIC', 'Labour Day') as v", [p3.orgId]);
+  await as3("select public.remove_public_holiday($1)", [holiday]);
   // email.identity_changed, email.template_changed
   const identity = await one<string>(
     `select public.upsert_sending_identity($1, null, $2::jsonb) as v`,
@@ -214,6 +218,7 @@ beforeAll(async () => {
     JSON.stringify({
       name: "Contract campaign", sending_identity_id: identity, send_window_start: 0, send_window_end: 24,
       send_days: [1, 2, 3, 4, 5, 6, 7], steps: [{ template_version_id: version, delay_days: 0 }],
+      test_mode: false, skip_public_holidays: false,
     }),
   ]);
   for (const action of ["submit", "approve", "activate"]) {

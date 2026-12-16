@@ -55,6 +55,8 @@ const sendContextSchema: z.ZodType<SendContext> = z.object({
     staff_body: z.string().nullable(),
     conversation_subject: z.string().nullable(),
     is_synthetic: z.boolean(),
+    is_test: z.boolean().default(false),
+    intended_to_address: z.string().nullable().default(null),
   }),
   identity: z.object({
     id: z.uuid(),
@@ -65,6 +67,8 @@ const sendContextSchema: z.ZodType<SendContext> = z.object({
     company_name: z.string(),
     company_abn: z.string().nullable(),
     postal_address: z.string(),
+    track_opens: z.boolean().default(false),
+    track_clicks: z.boolean().default(false),
   }),
   reply_token: z.string().nullable(),
   template: z
@@ -94,9 +98,11 @@ const recordSchema = z.object({ duplicate: z.boolean(), status: z.string() }).lo
 /**
  * email.send: one outbound email. The database runs the pre-send gate
  * (email_send_begin); this handler renders, adds the compliance footer and
- * headers, hands the message to the provider (simulated; no live adapter
- * exists) and records it. A missing required variable or an unavailable
- * unsubscribe link blocks the message and raises an exception.
+ * headers, hands the message to the provider and records it. The provider is
+ * the simulated one unless the gate answers "live" (a live organisation, or
+ * outreach phase 1's test message to the owner's test inbox) and the
+ * deployment allows live side effects too. A missing required variable or an
+ * unavailable unsubscribe link blocks the message and raises an exception.
  */
 export function createEmailSendHandler(deps: EmailSendDeps = defaultEmailSendDeps) {
   return defineHandler({
@@ -155,6 +161,8 @@ export function createEmailSendHandler(deps: EmailSendDeps = defaultEmailSendDep
           text: composed.text,
           html: composed.html,
           headers: composed.headers,
+          tracking: { opens: send.identity.track_opens === true, clicks: send.identity.track_clicks === true },
+          isTest: send.message.is_test === true,
         });
         providerMessageId = sent.providerMessageId;
       } catch (error) {
@@ -181,7 +189,7 @@ export function createEmailSendHandler(deps: EmailSendDeps = defaultEmailSendDep
         },
         recordSchema,
       );
-      return { result: { outcome: "sent", ...recorded } };
+      return { result: { outcome: "sent", ...recorded, ...(send.message.is_test ? { test_inbox: true } : {}) } };
     },
   });
 }

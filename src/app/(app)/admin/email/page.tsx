@@ -1,10 +1,13 @@
 import {
   AtSignIcon,
   BadgeCheckIcon,
+  CalendarOffIcon,
   ClockIcon,
   GaugeIcon,
+  InboxIcon,
   LinkIcon,
   MailIcon,
+  MousePointerClickIcon,
   SettingsIcon,
   TriangleAlertIcon,
   WebhookIcon,
@@ -17,10 +20,20 @@ import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader } from "@/components/common/page-header";
 import { StatCard, StatCardGrid } from "@/components/common/stat-card";
 import { StatusBadge, humanise, toneForStatus } from "@/components/common/status-badge";
-import { IdentityDialog, IdentityStatusActions } from "@/components/outreach/admin-forms";
+import {
+  AddPublicHolidayForm,
+  IdentityDialog,
+  IdentityStatusActions,
+  IdentityTrackingForm,
+  RemovePublicHolidayButton,
+  TestInboxForm,
+} from "@/components/outreach/admin-forms";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { fetchSendingIdentities } from "@/lib/data/queries";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { fetchOutreachPolicy, fetchPublicHolidays, fetchSendingIdentities } from "@/lib/data/queries";
+import { formatDateValue } from "@/lib/format-value";
 import { formatAudMicros } from "@/lib/money";
+import { deploymentLiveFlag } from "@/lib/safety/live-mode";
 import { createClient } from "@/lib/supabase/server";
 import { can, requireOrganisation } from "@/server/auth/session";
 
@@ -32,7 +45,17 @@ export default async function EmailSettingsPage() {
   const session = await requireOrganisation();
   const org = session.active;
   if (!can(org, "email.settings")) return <AccessDenied permission="email.settings" />;
-  const identities = await fetchSendingIdentities(await createClient(), org.organisation_id);
+  const client = await createClient();
+  const canReadPolicy = can(org, "contacts.read");
+  const canManageCampaigns = can(org, "campaigns.manage");
+  const today = new Date().toISOString().slice(0, 10);
+  const [identities, policy, holidays] = await Promise.all([
+    fetchSendingIdentities(client, org.organisation_id),
+    canReadPolicy ? fetchOutreachPolicy(client, org.organisation_id) : Promise.resolve(null),
+    can(org, "campaigns.read") ? fetchPublicHolidays(client, org.organisation_id, today) : Promise.resolve([]),
+  ]);
+  const isOwner = can(org, "compliance.manage") && org.role_rank >= 100;
+  const deploymentLive = deploymentLiveFlag();
   const unsubscribeReady = Boolean(process.env.UNSUBSCRIBE_TOKEN_SECRET && process.env.APP_BASE_URL);
   const webhookReady = Boolean(process.env.EMAIL_WEBHOOK_SECRET);
 
@@ -146,7 +169,7 @@ export default async function EmailSettingsPage() {
     <>
       <PageHeader
         title="Email Settings"
-        description="Approved sending identities. Only the simulated provider exists: no real email can be sent until you select a provider, its terms are reviewed and live sending is explicitly approved."
+        description="Sending identities, the test inbox, tracking and the public holidays sending skips. Outreach is in phase 1: campaigns are test campaigns and email only the test inbox."
         actions={<IdentityDialog organisationId={org.organisation_id} />}
       >
         <StatCardGrid>
@@ -181,6 +204,105 @@ export default async function EmailSettingsPage() {
         </Alert>
       ) : null}
 
+
+      <SectionCard
+        title="Test inbox"
+        icon={InboxIcon}
+        description="Outreach phase 1: test campaigns send here, never to a business. Owner only."
+      >
+        {policy ? (
+          <div className="space-y-3">
+            <div className="flex flex-wrap gap-2">
+              <StatusBadge tone={policy.test_inbox_address ? "ok" : "warning"}>
+                {policy.test_inbox_address ? "Test inbox set" : "No test inbox: test email is held"}
+              </StatusBadge>
+              <StatusBadge tone={policy.test_inbox_live ? (deploymentLive ? "ok" : "warning") : "neutral"}>
+                {policy.test_inbox_live
+                  ? deploymentLive
+                    ? "Real email to the test inbox"
+                    : "Real email on, but LIVE_SIDE_EFFECTS_ENABLED is off: simulated"
+                  : "Simulated test email"}
+              </StatusBadge>
+            </div>
+            <TestInboxForm
+              organisationId={org.organisation_id}
+              address={policy.test_inbox_address}
+              live={policy.test_inbox_live}
+              isOwner={isOwner}
+            />
+          </div>
+        ) : (
+          <p className="text-sm text-foreground-light">Seeing the test inbox needs the contacts.read permission.</p>
+        )}
+      </SectionCard>
+
+      <SectionCard
+        title="Open and click tracking"
+        icon={MousePointerClickIcon}
+        description="Per sending identity, off by default. Recommended: on for the identity used with the test inbox, off for prospects until the owner decides."
+      >
+        {identities.filter((i) => i.status !== "retired").length === 0 ? (
+          <p className="text-sm text-foreground-light">No sending identities yet.</p>
+        ) : (
+          <div className="divide-y divide-border">
+            {identities
+              .filter((i) => i.status !== "retired")
+              .map((i) => (
+                <div key={i.id} className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
+                  <div className="min-w-0">
+                    <div className="font-medium text-foreground">{i.label}</div>
+                    <div className="font-mono text-xs break-all text-foreground-lighter">{i.from_address}</div>
+                  </div>
+                  <IdentityTrackingForm identity={i} canEdit />
+                </div>
+              ))}
+          </div>
+        )}
+      </SectionCard>
+
+      <SectionCard
+        title="Public holidays"
+        icon={CalendarOffIcon}
+        description="Campaigns that skip public holidays send nothing on these days in the recipient's state, and do not count them as business days for follow-ups."
+      >
+        <div className="space-y-4">
+          {holidays.length === 0 ? (
+            <p className="text-sm text-foreground-light">No upcoming holidays are listed.</p>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Date</TableHead>
+                  <TableHead>State</TableHead>
+                  <TableHead>Holiday</TableHead>
+                  <TableHead>Source</TableHead>
+                  <TableHead className="w-px">
+                    <span className="sr-only">Actions</span>
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {holidays.map((h) => (
+                  <TableRow key={h.id}>
+                    <TableCell className="tabular-nums">{formatDateValue(h.holiday_date)}</TableCell>
+                    <TableCell>{h.state ?? "Every state"}</TableCell>
+                    <TableCell>{h.name}</TableCell>
+                    <TableCell className="text-foreground-lighter">{h.organisation_id ? "Added by staff" : "Built in"}</TableCell>
+                    <TableCell className="text-right">
+                      {h.organisation_id && canManageCampaigns ? <RemovePublicHolidayButton holidayId={h.id} /> : null}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+          {canManageCampaigns ? <AddPublicHolidayForm organisationId={org.organisation_id} /> : null}
+          <p className="text-xs text-foreground-lighter">
+            Built in: national days and Western Australia&apos;s own days to December 2027. Add other states&apos; days, and later years,
+            here.
+          </p>
+        </div>
+      </SectionCard>
 
       <SectionCard title="Delivery configuration" icon={SettingsIcon} description="Server settings that commercial email depends on.">
         <DetailGrid columns={2}>
