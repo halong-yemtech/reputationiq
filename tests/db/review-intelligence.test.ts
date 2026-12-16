@@ -99,7 +99,7 @@ describe("review retrieval and assessment", () => {
     for (const row of reviews.rows) {
       expect(row.is_synthetic).toBe(true);
       expect(row.days).toBeGreaterThanOrEqual(29); // the licence's 30-day retention
-      expect(row).toMatchObject({ assessor_key: "rules", assessor_version: "1.0.0", input_sha256: row.content_sha256 });
+      expect(row).toMatchObject({ assessor_key: "rules", assessor_version: "1.1.0", input_sha256: row.content_sha256 });
       // The assessor reproduces the scenario each synthetic text was written for.
       expect(row.classification, row.review_text ?? "rating only").toBe(SCENARIO_BY_TEXT.get(row.review_text));
       expect(row.potential_violation).toBe(row.eligibility === "potentially_eligible");

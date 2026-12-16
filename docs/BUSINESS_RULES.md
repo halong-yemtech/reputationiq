@@ -100,7 +100,7 @@ Applied to every listing in `private.ingest_business` (called by `discovery_reco
 - **Retention:** `run_maintenance` deletes expired reviews with their assessments and observations, then recomputes the business's indicators.
 
 ### 2.11 Assessment and human verification
-- **The assessor** (`rules` 1.0.0, deterministic) classifies each review into one of the 14 classifications. Its output is validated with Zod, then again in SQL. It records:
+- **The assessor** (`rules` 1.1.0, deterministic) classifies each review into one of the 14 classifications. Its output is validated with Zod, then again in SQL. It records:
   - eligibility, sentiment, complaint category, confidence, required verification;
   - evidence spans (code-point offsets, no copied text);
   - reasons;
@@ -110,6 +110,7 @@ Applied to every listing in `private.ingest_business` (called by `discovery_reco
   - policy classes are `potentially_eligible`;
   - legal issues are `needs_review`.
   - **A low rating is never grounds for a report.**
+- **Positive reviews are never cases** (owner decision, 2026-12-16). The business is our client and does not dispute its own 4 or 5 star reviews. The assessor (from 1.1.0) classifies them `no_identifiable_violation`, keeping what its rules matched as secondary classifications and reasons. In SQL, only reviews rated 1 to 3 stars count as flagged, confirmed or needs-review, appear in the verification queue, make a business eligible or count as confirmed cases; earlier assessments of positive reviews stay as recorded but no longer count.
 - **Review text is data.** Instructions in it are ignored, and it is rendered as text, never markup.
 - **Assessor output is immutable.** Only verification fields change. A person (`reviews.verify`: owner, admin, operations) either:
   - **confirms** the classification; or
@@ -132,7 +133,8 @@ Applied to every listing in `private.ingest_business` (called by `discovery_reco
 - **Disqualification:**
   - needs a reason code (`not_a_fit`, `no_legitimate_cases`, `compliance`, `duplicate`, `business_closed`, `other`) and an explanation of 10–1000 characters;
   - **reopening** returns the opportunity to `assessed`, with an explanation, only while the business is active;
-  - a merged business's opportunity is disqualified as `duplicate` automatically.
+  - a merged business's opportunity is disqualified as `duplicate` automatically;
+  - an open opportunity whose only flagged reviews are rated 4 or 5 stars is disqualified as `no_legitimate_cases` automatically (no person, audited `opportunity.auto_disqualified`), and reopened to `assessed` automatically (`opportunity.auto_reopened`) if a review rated 1 to 3 stars later becomes a potential case. A person's disqualification is never reopened automatically.
 
 ### 2.13 Leads
 - **A lead is a qualified opportunity.** Its owner (an active member) and next action and due date can change only while it is qualified, through `update_lead`, with audit and `opportunity.lead_updated`.

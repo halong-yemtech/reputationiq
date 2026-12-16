@@ -196,7 +196,7 @@ export default async function OpportunityPage(props: PageProps<"/opportunities/[
           </AlertTitle>
           <AlertDescription>
             {o.disqualification_reason}
-            {o.disqualified_by ? ` (${names.get(o.disqualified_by) ?? "a member"})` : ""}{" "}
+            {o.disqualified_by ? ` (${names.get(o.disqualified_by) ?? "a member"})` : " (automatically)"}{" "}
             {o.disqualified_at ? <DateTime value={o.disqualified_at} /> : null}
           </AlertDescription>
         </Alert>
