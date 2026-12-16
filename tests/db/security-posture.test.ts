@@ -1,6 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { asAnon, createOrgWithOwner, createTestDatabase, expectSqlState, type Db } from "./harness";
 
+/**
+ * The only public functions the anonymous role may execute: the website's
+ * order page reads a business's 1 to 3 star reviews and takes an order
+ * (owner decision of 2026-12-16). Each validates everything itself.
+ */
+const ANON_RPC_ALLOWLIST = ["get_order_page", "submit_review_order"].sort();
+
 /** Every public function an authenticated user may execute. Adding one is a reviewed decision. */
 const AUTHENTICATED_RPC_ALLOWLIST = [
   "activate_scoring_model",
@@ -132,6 +139,10 @@ const AUTHENTICATED_RPC_ALLOWLIST = [
   "set_identity_tracking",
   "add_public_holiday",
   "remove_public_holiday",
+  // Website orders (owner decision of 2026-12-16)
+  "set_order_page",
+  "decide_order_item",
+  "close_review_order",
   "add_member_by_email",
   "add_opportunity_note",
   "control_discovery_run",
@@ -276,7 +287,7 @@ describe("database security posture", () => {
     expect(r.rows.map((x) => x.relname)).toEqual([]);
   });
 
-  it("grants anon nothing in the public schema", async () => {
+  it("grants anon no table and only the order page RPCs in the public schema", async () => {
     const tables = await db.query<{ table_name: string }>(`
       select table_name from information_schema.role_table_grants
       where grantee = 'anon' and table_schema = 'public'`);
@@ -284,8 +295,9 @@ describe("database security posture", () => {
 
     const fns = await db.query<{ proname: string }>(`
       select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-      where n.nspname = 'public' and has_function_privilege('anon', p.oid, 'execute')`);
-    expect(fns.rows).toEqual([]);
+      where n.nspname = 'public' and has_function_privilege('anon', p.oid, 'execute')
+      order by 1`);
+    expect(fns.rows.map((x) => x.proname)).toEqual(ANON_RPC_ALLOWLIST);
   });
 
   it("exposes only the reviewed RPC allowlist to authenticated users", async () => {

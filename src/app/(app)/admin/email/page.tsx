@@ -9,6 +9,7 @@ import {
   MailIcon,
   MousePointerClickIcon,
   SettingsIcon,
+  ShoppingCartIcon,
   TriangleAlertIcon,
   WebhookIcon,
 } from "lucide-react";
@@ -28,9 +29,10 @@ import {
   RemovePublicHolidayButton,
   TestInboxForm,
 } from "@/components/outreach/admin-forms";
+import { OrderPageForm } from "@/components/orders/order-actions";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { fetchOutreachPolicy, fetchPublicHolidays, fetchSendingIdentities } from "@/lib/data/queries";
+import { fetchOrderPageSettings, fetchOutreachPolicy, fetchPublicHolidays, fetchSendingIdentities } from "@/lib/data/queries";
 import { formatDateValue } from "@/lib/format-value";
 import { formatAudMicros } from "@/lib/money";
 import { deploymentLiveFlag } from "@/lib/safety/live-mode";
@@ -49,10 +51,12 @@ export default async function EmailSettingsPage() {
   const canReadPolicy = can(org, "contacts.read");
   const canManageCampaigns = can(org, "campaigns.manage");
   const today = new Date().toISOString().slice(0, 10);
-  const [identities, policy, holidays] = await Promise.all([
+  const canReadOrders = can(org, "orders.read");
+  const [identities, policy, holidays, orderPage] = await Promise.all([
     fetchSendingIdentities(client, org.organisation_id),
     canReadPolicy ? fetchOutreachPolicy(client, org.organisation_id) : Promise.resolve(null),
     can(org, "campaigns.read") ? fetchPublicHolidays(client, org.organisation_id, today) : Promise.resolve([]),
+    canReadOrders ? fetchOrderPageSettings(client, org.organisation_id) : Promise.resolve(null),
   ]);
   const isOwner = can(org, "compliance.manage") && org.role_rank >= 100;
   const deploymentLive = deploymentLiveFlag();
@@ -233,6 +237,31 @@ export default async function EmailSettingsPage() {
           </div>
         ) : (
           <p className="text-sm text-foreground-light">Seeing the test inbox needs the contacts.read permission.</p>
+        )}
+      </SectionCard>
+
+      <SectionCard
+        title="Order page"
+        icon={ShoppingCartIcon}
+        description="The website page a business orders removals on, linked from email with {{order_url}}. Owner only."
+      >
+        {canReadOrders ? (
+          <div className="space-y-3">
+            <div className="flex flex-wrap gap-2">
+              <StatusBadge tone={orderPage?.enabled ? "ok" : "neutral"}>
+                {orderPage?.enabled ? "Taking orders" : "Off: takes no orders"}
+              </StatusBadge>
+              {orderPage?.base_url ? <StatusBadge tone="neutral">{orderPage.base_url}</StatusBadge> : null}
+            </div>
+            <OrderPageForm
+              organisationId={org.organisation_id}
+              enabled={orderPage?.enabled ?? false}
+              baseUrl={orderPage?.base_url ?? null}
+              isOwner={can(org, "orders.manage") && org.role_rank >= 100}
+            />
+          </div>
+        ) : (
+          <p className="text-sm text-foreground-light">Seeing the order page needs the orders.read permission.</p>
         )}
       </SectionCard>
 

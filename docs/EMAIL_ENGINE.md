@@ -35,7 +35,7 @@ Version states: `draft → in_review → approved → retired`; `in_review → d
 
 ### 2.2 Variables
 
-Supported variables (§9): `business_name`, `contact_name`, `business_location`, `business_category`, `verified_review_reference`, `review_assessment`, `eligible_review_count`, `quoted_price`, `agreed_price`, `successful_review_count`, `invoice_number`, `invoice_amount`, `payment_due_date`, `bank_name`, `account_name`, `bsb`, `account_number`, `payment_reference`, `company_name`, `sender_name`, `unsubscribe_url`.
+Supported variables (§9): `business_name`, `contact_name`, `business_location`, `business_category`, `verified_review_reference`, `review_assessment`, `eligible_review_count`, `quoted_price`, `agreed_price`, `successful_review_count`, `invoice_number`, `invoice_amount`, `payment_due_date`, `bank_name`, `account_name`, `bsb`, `account_number`, `payment_reference`, `company_name`, `sender_name`, `unsubscribe_url`, and `order_url` (the website order page for the business, `<site>/order/<business id>`; empty while the owner has the order page off, so a template that requires it is not sent).
 
 Each variable has one **authoritative source**, resolved on the server at render time:
 

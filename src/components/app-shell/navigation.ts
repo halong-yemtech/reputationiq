@@ -49,6 +49,7 @@ import {
   SendIcon,
   SettingsIcon,
   ShieldCheckIcon,
+  ShoppingCartIcon,
   SigmaIcon,
   SplitIcon,
   SquareKanbanIcon,
@@ -182,7 +183,8 @@ export const NAVIGATION: NavGroup[] = [
     area: "revenue",
     items: [
       { title: "Overview", href: "/pipeline", icon: SquareKanbanIcon, permission: "negotiations.read", essential: true },
-      { title: "Deal tracker", href: "/pipeline/journey", icon: RouteIcon, permission: "negotiations.read", essential: true },
+      { title: "Orders", href: "/orders", icon: ShoppingCartIcon, permission: "orders.read", essential: true },
+      { title: "Deal tracker", href: "/pipeline/journey", icon: RouteIcon, permission: "negotiations.read" },
       { title: "Negotiations", href: "/negotiations", icon: HandshakeIcon, permission: "negotiations.read", essential: true },
       { title: "Quotations", href: "/quotations", icon: BadgeDollarSignIcon, permission: "pricing.read" },
       { title: "Agreements", href: "/agreements", icon: FileSignatureIcon, permission: "agreements.read", essential: true },

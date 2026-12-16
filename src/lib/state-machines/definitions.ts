@@ -232,6 +232,16 @@ export const pricingVersionMachine = define({
   transitions: [["draft", "active"], ["draft", "retired"], ["active", "retired"]],
 });
 
+export const reviewOrderMachine = define({
+  key: "review_order",
+  initial: ["received"],
+  terminal: ["accepted", "declined", "cancelled"],
+  transitions: [
+    ["received", "in_review"], ["received", "accepted"], ["received", "declined"], ["received", "cancelled"],
+    ["in_review", "accepted"], ["in_review", "declined"], ["in_review", "cancelled"],
+  ],
+});
+
 export const termsVersionMachine = define({
   key: "terms_version",
   initial: ["draft"],
@@ -421,6 +431,7 @@ export const STATE_MACHINES = [
   emailMessageMachine,
   pricingVersionMachine,
   termsVersionMachine,
+  reviewOrderMachine,
   negotiationMachine,
   quotationMachine,
   agreementMachine,

@@ -4339,3 +4339,207 @@ export async function fetchPlaceSweepSummary(client: SupabaseClient, orgId: stri
   const data = check("get_place_sweep_summary", await client.rpc("get_place_sweep_summary", { p_organisation_id: orgId }));
   return placeSweepSummarySchema.parse(data);
 }
+
+/* -------------------------------------------------------------------------- */
+/* Website orders (owner decision of 2026-12-16)                               */
+/* -------------------------------------------------------------------------- */
+
+export const orderPageSettingsSchema = z.object({
+  enabled: z.boolean(),
+  base_url: z.string().nullable(),
+  changed_at: z.string(),
+});
+export type OrderPageSettings = z.infer<typeof orderPageSettingsSchema>;
+
+export async function fetchOrderPageSettings(client: SupabaseClient, orgId: string): Promise<OrderPageSettings | null> {
+  const data = check(
+    "order_page_settings",
+    await client.from("order_page_settings").select("enabled, base_url, changed_at").eq("organisation_id", orgId).maybeSingle(),
+  );
+  return data ? orderPageSettingsSchema.parse(data) : null;
+}
+
+export const ORDER_STATUSES = ["received", "in_review", "accepted", "declined", "cancelled"] as const;
+export type OrderStatus = (typeof ORDER_STATUSES)[number];
+
+export const REVIEW_ORDER_COLUMNS =
+  "id, order_number, business_id, status, contact_name, contact_email, contact_phone, contact_role, message, contact_id, " +
+  "unit_price_cents, gst_rate_bps, item_count, is_test, is_synthetic, decision_reason, decided_by, decided_at, " +
+  "client_ip, client_user_agent, created_at, updated_at";
+export const reviewOrderRowSchema = z.object({
+  id: z.uuid(),
+  order_number: z.number().int(),
+  business_id: z.uuid(),
+  status: z.enum(ORDER_STATUSES),
+  contact_name: z.string(),
+  contact_email: z.string(),
+  contact_phone: z.string().nullable(),
+  contact_role: z.string().nullable(),
+  message: z.string().nullable(),
+  contact_id: z.uuid().nullable(),
+  unit_price_cents: z.number().int(),
+  gst_rate_bps: z.number().int(),
+  item_count: z.number().int(),
+  is_test: z.boolean(),
+  is_synthetic: z.boolean(),
+  decision_reason: z.string().nullable(),
+  decided_by: z.uuid().nullable(),
+  decided_at: z.string().nullable(),
+  client_ip: z.string().nullable(),
+  client_user_agent: z.string().nullable(),
+  created_at: z.string(),
+  updated_at: z.string(),
+});
+export type ReviewOrderRow = z.infer<typeof reviewOrderRowSchema>;
+
+const ORDER_DECISIONS = ["pending", "accepted", "declined"] as const;
+const orderItemDecisionsSchema = z.object({
+  items: z.array(z.object({ decision: z.enum(ORDER_DECISIONS), flagged: z.boolean() })),
+});
+
+export async function fetchReviewOrders(client: SupabaseClient, orgId: string, status?: OrderStatus) {
+  let q = client
+    .from("review_orders")
+    .select(`${REVIEW_ORDER_COLUMNS}, ${BUSINESS_EMBED}, items:review_order_items(decision, flagged)`)
+    .eq("organisation_id", orgId)
+    .order("created_at", { ascending: false })
+    .limit(200);
+  if (status) q = q.eq("status", status);
+  return z
+    .array(reviewOrderRowSchema.extend(businessEmbedSchema.shape).extend(orderItemDecisionsSchema.shape))
+    .parse(check("review_orders", await q))
+    .map(({ items, ...row }) => ({
+      ...withBusinessName(row),
+      accepted_count: items.filter((i) => i.decision === "accepted").length,
+      declined_count: items.filter((i) => i.decision === "declined").length,
+      pending_count: items.filter((i) => i.decision === "pending").length,
+      flagged_count: items.filter((i) => i.flagged).length,
+    }));
+}
+export type ReviewOrderListRow = Awaited<ReturnType<typeof fetchReviewOrders>>[number];
+
+export const reviewOrderItemSchema = z.object({
+  id: z.uuid(),
+  review_id: z.uuid().nullable(),
+  provider_review_id: z.string(),
+  rating: z.number().int(),
+  published_at: z.string(),
+  author_label: z.string().nullable(),
+  assessment_id: z.uuid().nullable(),
+  flagged: z.boolean(),
+  decision: z.enum(ORDER_DECISIONS),
+  decision_reason: z.string().nullable(),
+  decided_by: z.uuid().nullable(),
+  decided_at: z.string().nullable(),
+  review: z.object({ review_text: z.string().nullable(), current_assessment_id: z.uuid().nullable() }).nullable(),
+});
+
+export const orderAssessmentSchema = z.object({
+  id: z.uuid(),
+  classification: z.string(),
+  eligibility: z.string(),
+  verification_status: z.enum(["unverified", "confirmed", "corrected"]),
+  verified_classification: z.string().nullable(),
+  verified_eligibility: z.string().nullable(),
+  reasons: z.array(z.string()),
+  evidence: z.array(z.object({ rule: z.string(), label: z.string(), start: z.number().int(), end: z.number().int() })),
+});
+
+export interface ReviewOrderDetail {
+  order: ReviewOrderRow;
+  business: { id: string; display_name: string; suburb: string | null; state: string | null; is_synthetic: boolean };
+  items: (z.infer<typeof reviewOrderItemSchema> & {
+    assessment: z.infer<typeof orderAssessmentSchema> | null;
+    /** A person verified the review as a potential policy breach: it may be accepted. */
+    acceptable: boolean;
+  })[];
+  opportunity: { id: string; status: string } | null;
+  negotiation: { id: string; status: string } | null;
+  conversation: { id: string } | null;
+}
+
+export async function fetchReviewOrder(client: SupabaseClient, orderId: string): Promise<ReviewOrderDetail | null> {
+  const id = z.uuid().parse(orderId);
+  const row = check(
+    "review_orders",
+    await client
+      .from("review_orders")
+      .select(`${REVIEW_ORDER_COLUMNS}, business:businesses(id, display_name, suburb, state, is_synthetic)`)
+      .eq("id", id)
+      .maybeSingle(),
+  );
+  if (!row) return null;
+  const parsed = reviewOrderRowSchema
+    .extend({
+      business: z.object({
+        id: z.uuid(),
+        display_name: z.string(),
+        suburb: z.string().nullable(),
+        state: z.string().nullable(),
+        is_synthetic: z.boolean(),
+      }),
+    })
+    .parse(row);
+  const { business, ...order } = parsed;
+  const items = z.array(reviewOrderItemSchema).parse(
+    check(
+      "review_order_items",
+      await client
+        .from("review_order_items")
+        .select(
+          "id, review_id, provider_review_id, rating, published_at, author_label, assessment_id, flagged, decision, decision_reason, " +
+            "decided_by, decided_at, review:review_cache(review_text, current_assessment_id)",
+        )
+        .eq("order_id", id)
+        .order("published_at", { ascending: false }),
+    ),
+  );
+  const assessmentIds = [...new Set(items.map((i) => i.review?.current_assessment_id).filter((x): x is string => Boolean(x)))];
+  const [assessments, opportunity, negotiation, conversation] = await Promise.all([
+    assessmentIds.length
+      ? client
+          .from("review_assessments")
+          .select("id, classification, eligibility, verification_status, verified_classification, verified_eligibility, reasons, evidence")
+          .in("id", assessmentIds)
+          .then((r) => z.array(orderAssessmentSchema).parse(check("review_assessments", r)))
+      : Promise.resolve([]),
+    client
+      .from("opportunities")
+      .select("id, status")
+      .eq("business_id", business.id)
+      .maybeSingle()
+      .then((r) => z.object({ id: z.uuid(), status: z.string() }).nullable().parse(check("opportunities", r))),
+    client
+      .from("negotiations")
+      .select("id, status")
+      .eq("business_id", business.id)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .then((r) => z.array(z.object({ id: z.uuid(), status: z.string() })).parse(check("negotiations", r))[0] ?? null),
+    client
+      .from("conversations")
+      .select("id")
+      .eq("business_id", business.id)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .then((r) => z.array(z.object({ id: z.uuid() })).parse(check("conversations", r))[0] ?? null),
+  ]);
+  const byId = new Map(assessments.map((a) => [a.id, a]));
+  return {
+    order,
+    business,
+    items: items.map((i) => {
+      const assessment = (i.review?.current_assessment_id && byId.get(i.review.current_assessment_id)) || null;
+      return {
+        ...i,
+        assessment,
+        acceptable: Boolean(
+          i.review_id && assessment && assessment.verification_status !== "unverified" && assessment.verified_eligibility === "potentially_eligible",
+        ),
+      };
+    }),
+    opportunity,
+    negotiation,
+    conversation,
+  };
+}

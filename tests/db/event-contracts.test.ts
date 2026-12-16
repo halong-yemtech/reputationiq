@@ -12,6 +12,7 @@ import { DEFAULT_SCORING_CONFIG } from "@/lib/intelligence/scoring";
 import { runWorker } from "@/lib/jobs/worker";
 import {
   addMember,
+  asAnon,
   asService,
   asUser,
   createOrgWithOwner,
@@ -188,6 +189,28 @@ beforeAll(async () => {
   await as3("select public.set_test_inbox($1, 'owner3@example.com', false, 'Test inbox for the owner''s checks')", [p3.orgId]);
   const holiday = await one<string>("select public.add_public_holiday($1, '2027-03-08', 'VIC', 'Labour Day') as v", [p3.orgId]);
   await as3("select public.remove_public_holiday($1)", [holiday]);
+  // order.page_changed; order.received (anonymous, as the website); order.item_decided; order.status_changed
+  await as3("select public.set_order_page($1, true, 'https://www.example.com.au', 'Order page on for the contract scenario')", [p3.orgId]);
+  const orderReview = (
+    await db.query<{ id: string }>(
+      `select c.id from public.review_cache c
+       where c.business_id = $1 and c.rating <= 3 and c.last_observation = 'returned' and c.retain_until > now()
+       order by c.published_at desc limit 1`,
+      [leadBusiness],
+    )
+  ).rows[0]!.id;
+  await asAnon(db, (tx) =>
+    tx.query("select public.submit_review_order($1, $2::uuid[], $3::jsonb, gen_random_uuid())", [
+      leadBusiness,
+      [orderReview],
+      JSON.stringify({ name: "Pat Owner", email: "pat@lead.example", authority_confirmed: true }),
+    ]),
+  );
+  const orderItem = (
+    await db.query<{ id: string; order_id: string }>("select id, order_id from public.review_order_items where review_id = $1", [orderReview])
+  ).rows[0]!;
+  await as3("select public.decide_order_item($1, 'declined', 'Not a policy breach')", [orderItem.id]);
+  await as3("select public.close_review_order($1, 'decline', 'Only genuine complaints were selected')", [orderItem.order_id]);
   // email.identity_changed, email.template_changed
   const identity = await one<string>(
     `select public.upsert_sending_identity($1, null, $2::jsonb) as v`,
