@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { simulateOutcome, simulationSettingsSchema } from "@/lib/email/simulation";
+import { outcomeKey, simulateOutcome, simulationSettingsSchema } from "@/lib/email/simulation";
 import { normaliseWebhookEvent, type EmailWebhookEvent } from "@/lib/email/webhook";
 import { PermanentError } from "../errors";
 import { defineHandler } from "../types";
@@ -57,7 +57,7 @@ export const emailSimulateEventsHandler = defineHandler({
     if (c.action === "skip") return { result: { skipped: c.reason } };
 
     const settings = simulationSettingsSchema.parse(c.settings ?? {});
-    const outcome = simulateOutcome(c.message_id, c.kind, settings);
+    const outcome = simulateOutcome(outcomeKey(c.message_id, c.to_address, settings), c.kind, settings);
     const ingest = async (e: EmailWebhookEvent) => {
       const args = { p_provider: "simulated", p_event: normaliseWebhookEvent(e), p_is_synthetic: true };
       const first = await ctx.rpc.call("ingest_email_event", args, ingestSchema);
