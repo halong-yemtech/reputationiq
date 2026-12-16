@@ -1,19 +1,43 @@
 "use client";
 
-import { SaveIcon } from "lucide-react";
+import { FileTextIcon, FileUpIcon, SaveIcon, Undo2Icon, XIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { DeliverabilityReportView } from "@/components/outreach/deliverability-report";
+import { TemplateEmailPreview, type EmailPreviewSettings, type PreviewIdentityOption } from "@/components/outreach/email-preview";
 import { assessTemplate } from "@/lib/email/deliverability";
-import { parseTemplate, renderTemplate, templateVariables } from "@/lib/email/template";
-import { SAMPLE_TEMPLATE, SAMPLE_VARIABLES, TEMPLATE_VARIABLES, TEMPLATE_VARIABLE_NAMES, type TemplateVariable } from "@/lib/email/variables";
+import { htmlToPlainText, prepareUploadedHtml, templateTags } from "@/lib/email/html-import";
+import { parseTemplate, templateVariables } from "@/lib/email/template";
+import { SAMPLE_TEMPLATE, TEMPLATE_VARIABLES, TEMPLATE_VARIABLE_NAMES, type TemplateVariable } from "@/lib/email/variables";
 import { saveTemplateVersion } from "@/server/actions/email";
+
+/** Larger files are refused before reading; the stored HTML limit is 200,000 characters. */
+const MAX_UPLOAD_BYTES = 1_000_000;
+
+interface HtmlUpload {
+  fileName: string;
+  bytes: number;
+  removed: string[];
+  extracted: boolean;
+  /** Template tags in the file that the import did not keep. */
+  lostTags: string[];
+  rewrittenWithTags: boolean;
+  textCreated: boolean;
+  subjectSet: boolean;
+  /** What the upload replaced, for Undo. */
+  previous: { subject: string; textBody: string; htmlBody: string };
+}
+
+function formatBytes(n: number): string {
+  return n < 1024 ? `${n} bytes` : `${(n / 1024).toLocaleString("en-AU", { maximumFractionDigits: 1 })} KB`;
+}
 
 export interface TemplateDraft {
   versionId?: string;
@@ -24,8 +48,26 @@ export interface TemplateDraft {
   lockedClaims: string[];
 }
 
-/** Edits a draft version. Preview uses labelled sample values; nothing here sends email. */
-export function TemplateEditor({ templateId, initial, category }: { templateId: string; initial: TemplateDraft; category?: string }) {
+/** What the live preview needs besides the draft (see TemplateEmailPreview). */
+export interface TemplateEditorPreview {
+  isCommercial: boolean;
+  identities: PreviewIdentityOption[];
+  settings: EmailPreviewSettings;
+  canUseBusinessData: boolean;
+}
+
+/** Edits a draft version, with a live preview of the email as sent. Nothing here sends email. */
+export function TemplateEditor({
+  templateId,
+  initial,
+  category,
+  preview,
+}: {
+  templateId: string;
+  initial: TemplateDraft;
+  category?: string;
+  preview: TemplateEditorPreview;
+}) {
   const router = useRouter();
   const [subject, setSubject] = useState(initial.subject);
   const [textBody, setTextBody] = useState(initial.textBody);
@@ -34,25 +76,98 @@ export function TemplateEditor({ templateId, initial, category }: { templateId: 
   const [claims, setClaims] = useState(initial.lockedClaims.join("\n"));
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [upload, setUpload] = useState<HtmlUpload | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
 
   const analysis = useMemo(() => {
     try {
       const nodes = [...parseTemplate(subject), ...parseTemplate(textBody), ...(htmlBody ? parseTemplate(htmlBody) : [])];
       const vars = templateVariables(nodes);
-      const preview = renderTemplate(
-        { subject, text_body: textBody, html_body: htmlBody || null, variables: [] },
-        SAMPLE_VARIABLES,
-      );
-      return { ok: true as const, used: [...vars.all].sort(), unconditional: vars.unconditional, preview };
+      return { ok: true as const, used: [...vars.all].sort(), unconditional: vars.unconditional };
     } catch (e) {
       return { ok: false as const, error: e instanceof Error ? e.message : "Template error." };
     }
   }, [subject, textBody, htmlBody]);
 
+  const previewContent = useMemo(
+    () => ({
+      subject,
+      text_body: textBody,
+      html_body: htmlBody || null,
+      variables: required.filter((n) => analysis.ok && analysis.used.includes(n as TemplateVariable)).map((name) => ({ name, required: true })),
+    }),
+    [subject, textBody, htmlBody, required, analysis],
+  );
+
   const deliverability = useMemo(
     () => assessTemplate({ subject, text_body: textBody, html_body: htmlBody || null, category }),
     [subject, textBody, htmlBody, category],
   );
+
+  /** Reads an .html file into the HTML body. Nothing is saved until Save draft. */
+  const importHtml = async (file: File | undefined) => {
+    if (fileInput.current) fileInput.current.value = "";
+    if (!file) return;
+    setUploadError(null);
+    if (!/\.html?$/i.test(file.name) && file.type !== "text/html") {
+      setUploadError(`${file.name} is not an HTML file. Choose a .html or .htm file.`);
+      return;
+    }
+    if (file.size > MAX_UPLOAD_BYTES) {
+      setUploadError(`${file.name} is ${formatBytes(file.size)}; files over ${formatBytes(MAX_UPLOAD_BYTES)} are not read.`);
+      return;
+    }
+    let raw: string;
+    try {
+      raw = await file.text();
+    } catch {
+      setUploadError(`${file.name} could not be read.`);
+      return;
+    }
+    const r = prepareUploadedHtml(raw);
+    if (!r.ok) {
+      setUploadError(`${file.name}: ${r.error}`);
+      return;
+    }
+    const kept = new Set(templateTags(r.html));
+    const lostTags = [...new Set(templateTags(raw))].filter((t) => !kept.has(t));
+    const textCreated = !textBody.trim();
+    const subjectSet = !subject.trim() && Boolean(r.title);
+    setUpload({
+      fileName: file.name,
+      bytes: file.size,
+      removed: r.removed.map((x) => `${x.count} ${x.label}`),
+      extracted: r.extracted,
+      lostTags,
+      rewrittenWithTags: r.rewritten && kept.size > 0,
+      textCreated,
+      subjectSet,
+      previous: { subject, textBody, htmlBody },
+    });
+    setHtmlBody(r.html);
+    if (textCreated) setTextBody(htmlToPlainText(r.html));
+    if (subjectSet && r.title) setSubject(r.title.slice(0, 300));
+  };
+
+  const undoUpload = () => {
+    if (!upload) return;
+    setSubject(upload.previous.subject);
+    setTextBody(upload.previous.textBody);
+    setHtmlBody(upload.previous.htmlBody);
+    setUpload(null);
+  };
+
+  const textFromHtml = () => {
+    const previous = textBody;
+    setTextBody(htmlToPlainText(htmlBody));
+    if (previous.trim()) {
+      toast.success("Plain-text body replaced with text from the HTML.", {
+        action: { label: "Undo", onClick: () => setTextBody(previous) },
+      });
+    }
+  };
 
   const insert = (name: TemplateVariable) => setTextBody((t) => `${t}{{${name}}}`);
 
@@ -109,11 +224,88 @@ export function TemplateEditor({ templateId, initial, category }: { templateId: 
             </Button>
           ))}
         </div>
-        <Field>
-          <FieldLabel htmlFor="t-html">HTML body (optional)</FieldLabel>
-          <Textarea id="t-html" rows={8} className="font-mono text-xs" value={htmlBody} onChange={(e) => setHtmlBody(e.target.value)} />
-          <FieldDescription>No scripts, frames, forms or event handlers. Values are HTML-escaped when sent, and the logo is added at the top. Left empty, non-commercial messages such as invoices are sent with the logo above an HTML copy of the text.</FieldDescription>
+        <Field data-invalid={Boolean(uploadError)}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <FieldLabel htmlFor="t-html">HTML body (optional)</FieldLabel>
+            <div className="flex flex-wrap gap-2">
+              {htmlBody.trim() ? (
+                <Button type="button" variant="outline" size="sm" onClick={textFromHtml}>
+                  <FileTextIcon /> {textBody.trim() ? "Replace plain text from HTML" : "Create plain text from HTML"}
+                </Button>
+              ) : null}
+              <Button type="button" variant="outline" size="sm" onClick={() => fileInput.current?.click()}>
+                <FileUpIcon /> Upload HTML file
+              </Button>
+              <input
+                ref={fileInput}
+                type="file"
+                accept=".html,.htm,text/html"
+                className="sr-only"
+                tabIndex={-1}
+                aria-label="HTML file"
+                onChange={(e) => void importHtml(e.target.files?.[0])}
+              />
+            </div>
+          </div>
+          <Textarea
+            id="t-html"
+            rows={8}
+            className={`font-mono text-xs ${dragging ? "ring-2 ring-ring" : ""}`}
+            value={htmlBody}
+            placeholder="Paste HTML, upload a file, or drop an .html file here."
+            onChange={(e) => setHtmlBody(e.target.value)}
+            onDragOver={(e) => {
+              if (!e.dataTransfer.types.includes("Files")) return;
+              e.preventDefault();
+              setDragging(true);
+            }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={(e) => {
+              setDragging(false);
+              const file = e.dataTransfer.files?.[0];
+              if (!file) return;
+              e.preventDefault();
+              void importHtml(file);
+            }}
+          />
+          <FieldDescription>
+            No scripts, frames, forms or event handlers: an uploaded file has them removed, and from a whole web page only the email
+            part is kept. Values are HTML-escaped when sent, and the logo is added at the top. Left empty, non-commercial messages such
+            as invoices are sent with the logo above an HTML copy of the text.
+          </FieldDescription>
+          <FieldError>{uploadError}</FieldError>
         </Field>
+        {upload ? (
+          <Alert>
+            <FileUpIcon />
+            <AlertTitle>
+              Imported {upload.fileName} ({formatBytes(upload.bytes)})
+            </AlertTitle>
+            <AlertDescription>
+              <ul className="list-disc space-y-0.5 pl-4">
+                {upload.removed.length > 0 ? <li>Removed {upload.removed.join(", ")}.</li> : <li>Nothing needed removing.</li>}
+                {upload.extracted ? <li>The file was a whole page; only the email part was kept. Check nothing is missing.</li> : null}
+                {upload.lostTags.length > 0 ? (
+                  <li className="text-warning">
+                    Tags in the file that are not in the imported HTML: <span className="font-mono text-xs">{upload.lostTags.join(" ")}</span>
+                  </li>
+                ) : null}
+                {upload.rewrittenWithTags ? <li>The HTML was rewritten while cleaning it; check the {"{{tags}}"} are where you expect.</li> : null}
+                {upload.textCreated ? <li>The plain-text body was created from the HTML. Read it before saving: many inboxes show it.</li> : null}
+                {upload.subjectSet ? <li>The subject was taken from the file&apos;s title.</li> : null}
+                <li>Nothing is saved until you press Save draft.</li>
+              </ul>
+              <div className="mt-2 flex gap-2">
+                <Button type="button" variant="outline" size="sm" onClick={undoUpload}>
+                  <Undo2Icon /> Undo upload
+                </Button>
+                <Button type="button" variant="ghost" size="sm" onClick={() => setUpload(null)}>
+                  <XIcon /> Dismiss
+                </Button>
+              </div>
+            </AlertDescription>
+          </Alert>
+        ) : null}
         {analysis.ok && analysis.used.length > 0 ? (
           <fieldset className="space-y-2">
             <legend className="text-sm font-medium">Required variables</legend>
@@ -149,17 +341,19 @@ export function TemplateEditor({ templateId, initial, category }: { templateId: 
           <SaveIcon /> {pending ? "Saving…" : "Save draft"}
         </Button>
       </div>
-      <div className="space-y-2">
-        <h3 className="text-sm font-medium">Preview with sample values</h3>
-        {analysis.ok && analysis.preview.ok ? (
-          <div className="space-y-2 rounded-md border bg-surface-100 p-4 text-sm">
-            <div className="font-medium">{analysis.preview.subject}</div>
-            <pre className="whitespace-pre-wrap font-sans">{analysis.preview.text}</pre>
-          </div>
+      <div className="min-w-0 space-y-2">
+        <h3 className="text-sm font-medium">Preview</h3>
+        {analysis.ok ? (
+          <TemplateEmailPreview
+            content={previewContent}
+            isCommercial={preview.isCommercial}
+            identities={preview.identities}
+            settings={preview.settings}
+            canUseBusinessData={preview.canUseBusinessData}
+          />
         ) : (
-          <p className="text-sm text-destructive">{analysis.ok && !analysis.preview.ok ? analysis.preview.error : null}</p>
+          <p className="text-sm text-destructive">{analysis.error}</p>
         )}
-        <p className="text-xs text-foreground-lighter">Labelled preview. Real values come from the business record and sending identity at send time.</p>
         <h3 className="pt-2 text-sm font-medium">Deliverability check</h3>
         <DeliverabilityReportView report={deliverability} />
       </div>
