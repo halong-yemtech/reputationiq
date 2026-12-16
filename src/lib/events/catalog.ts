@@ -548,6 +548,16 @@ export const EVENT_CATALOG = {
       status: z.enum(["pending_verification", "approved", "suspended", "retired"]),
     }),
   },
+  "email.holidays_changed": {
+    version: 1,
+    entityType: "organisation",
+    description: "Staff added or removed a public holiday that sending windows skip.",
+    metadata: z.strictObject({
+      change: z.enum(["added", "removed"]),
+      holiday_date: z.string(),
+      state: z.string().nullable(),
+    }),
+  },
   "email.template_changed": {
     version: 1,
     entityType: "email_template_version",
@@ -662,6 +672,12 @@ export const EVENT_CATALOG = {
     entityType: "organisation",
     description: "An owner turned website email lookups on or off.",
     metadata: z.strictObject({ enabled: z.boolean() }),
+  },
+  "compliance.test_inbox_changed": {
+    version: 1,
+    entityType: "organisation",
+    description: "An owner set the test inbox or turned real email to it on or off.",
+    metadata: z.strictObject({ live: z.boolean(), address_set: z.boolean() }),
   },
   "pricing.version_changed": {
     version: 1,

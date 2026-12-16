@@ -18,6 +18,10 @@ export interface SendContext {
     staff_body: string | null;
     conversation_subject: string | null;
     is_synthetic: boolean;
+    /** Outreach phase 1: delivered to the organisation's test inbox (to_address), not the prospect. */
+    is_test?: boolean;
+    /** The prospect's address a test message stands in for. */
+    intended_to_address?: string | null;
   };
   identity: {
     id: string;
@@ -28,6 +32,8 @@ export interface SendContext {
     company_name: string;
     company_abn: string | null;
     postal_address: string;
+    track_opens?: boolean;
+    track_clicks?: boolean;
   };
   reply_token: string | null;
   template: {
@@ -198,6 +204,8 @@ export function composeEmail(ctx: SendContext, links: UnsubscribeLinks | null, l
     text = `${text.trimEnd()}\n${footerText(ctx, unsubscribeUrl)}`;
     if (html) html = /<\/body>/i.test(html) ? html.replace(/<\/body>/i, `${footerHtml(ctx, unsubscribeUrl)}</body>`) : `${html}${footerHtml(ctx, unsubscribeUrl)}`;
   }
+  // Test-inbox mail is labelled, so it is never mistaken for a prospect's thread.
+  if (ctx.message.is_test && !subject.includes("[Test]")) subject = `[Test] ${subject}`;
   if (ctx.message.is_synthetic) subject = subject.startsWith("[Synthetic]") ? subject : `[Synthetic] ${subject}`;
 
   const headers: Record<string, string> = { "Message-ID": messageIdHeader };

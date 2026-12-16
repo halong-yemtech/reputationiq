@@ -68,6 +68,8 @@ export default async function DeliveryPage() {
       bounced_n: r.bounced_hard,
       soft_n: r.bounced_soft,
       complained_n: r.complained,
+      opened: r.track_opens ? fraction(r.opened, r.sent) : null,
+      clicked: r.track_clicks ? fraction(r.clicked, r.sent) : null,
     },
     export: { status: humanise(r.status) },
     cells: {
@@ -90,6 +92,16 @@ export default async function DeliveryPage() {
       bounced_n: <span className="tabular-nums">{n(r.bounced_hard)}</span>,
       soft_n: <span className="tabular-nums">{n(r.bounced_soft)}</span>,
       complained_n: <span className="tabular-nums">{n(r.complained)}</span>,
+      opened: r.track_opens ? (
+        <span className="text-xs tabular-nums">{rate(r.opened, r.sent)}</span>
+      ) : (
+        <span className="text-xs text-foreground-lighter">Not tracked</span>
+      ),
+      clicked: r.track_clicks ? (
+        <span className="text-xs tabular-nums">{rate(r.clicked, r.sent)}</span>
+      ) : (
+        <span className="text-xs text-foreground-lighter">Not tracked</span>
+      ),
     },
   }));
 
@@ -110,6 +122,8 @@ export default async function DeliveryPage() {
       blocked: r.blocked,
       spent: r.spent_micros,
       budget: r.budget_micros,
+      opened: r.opened,
+      clicked: r.clicked,
     },
     export: { status: humanise(r.status) },
     cells: {
@@ -118,8 +132,9 @@ export default async function DeliveryPage() {
           <Link href={`/email/campaigns/${r.campaign_id}`} className="font-medium text-foreground hover:text-brand-link hover:underline">
             {r.name}
           </Link>
-          <div className="mt-1">
+          <div className="mt-1 flex flex-wrap gap-1">
             <StatusBadge tone={toneForStatus(r.status)}>{humanise(r.status)}</StatusBadge>
+            {r.test_mode ? <StatusBadge tone="info">Test inbox only</StatusBadge> : null}
           </div>
         </div>
       ),
@@ -135,6 +150,8 @@ export default async function DeliveryPage() {
       delivered: <span className="text-xs tabular-nums">{rate(r.delivered, r.sent)}</span>,
       replied: <span className="text-xs tabular-nums">{rate(r.replied, r.enrolled)}</span>,
       unsubscribed: <span className="tabular-nums">{n(r.unsubscribed)}</span>,
+      opened: <span className="tabular-nums">{n(r.opened)}</span>,
+      clicked: <span className="tabular-nums">{n(r.clicked)}</span>,
       blocked: <span className={r.blocked > 0 ? "text-warning tabular-nums" : "tabular-nums"}>{n(r.blocked)}</span>,
       spent: (
         <span className="text-xs tabular-nums">
@@ -227,6 +244,8 @@ export default async function DeliveryPage() {
             { key: "bounced_n", header: "Hard bounces (emails)", align: "right", format: "count", summary: "sum", hidden: true },
             { key: "soft_n", header: "Soft bounces (emails)", align: "right", format: "count", summary: "sum", hidden: true },
             { key: "complained_n", header: "Complaints (emails)", align: "right", format: "count", summary: "sum", hidden: true },
+            { key: "opened", header: "Opened", format: "percent", hideBelow: "lg" },
+            { key: "clicked", header: "Clicked", format: "percent", hideBelow: "lg" },
           ]}
           facets={
             identityStatuses.length > 1
@@ -264,6 +283,8 @@ export default async function DeliveryPage() {
             { key: "delivered", header: "Delivered", format: "percent" },
             { key: "replied", header: "Replied", format: "percent" },
             { key: "unsubscribed", header: "Unsubscribed", align: "right", format: "count", summary: "sum" },
+            { key: "opened", header: "Opened (emails)", align: "right", format: "count", summary: "sum", hidden: true },
+            { key: "clicked", header: "Clicked (emails)", align: "right", format: "count", summary: "sum", hidden: true },
             { key: "blocked", header: "Blocked", align: "right", format: "count", summary: "sum" },
             { key: "spent", header: "Spent", align: "right", format: "aud_micros", summary: "sum" },
             { key: "budget", header: "Budget", align: "right", format: "aud_micros", summary: "sum", hidden: true },

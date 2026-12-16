@@ -23,9 +23,23 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import type { SendingIdentityRow } from "@/lib/data/queries";
 import { microsToAudInput } from "@/lib/money";
-import { addSuppressionSchema, sendingIdentitySchema, type SendingIdentityValues } from "@/lib/validation/schemas";
+import { AU_STATES } from "@/lib/discovery/reference";
+import {
+  addSuppressionSchema,
+  publicHolidaySchema,
+  sendingIdentitySchema,
+  type PublicHolidayValues,
+  type SendingIdentityValues,
+} from "@/lib/validation/schemas";
 import { addSuppression, removeSuppression, setOutreachPolicy, setWebsiteLookupPolicy } from "@/server/actions/contacts";
-import { saveSendingIdentity, setSendingIdentityStatus } from "@/server/actions/email";
+import {
+  addPublicHoliday,
+  removePublicHoliday,
+  saveSendingIdentity,
+  setIdentityTracking,
+  setSendingIdentityStatus,
+  setTestInbox,
+} from "@/server/actions/email";
 
 export function IdentityDialog({ organisationId, identity }: { organisationId: string; identity?: SendingIdentityRow }) {
   const [open, setOpen] = useState(false);
@@ -398,5 +412,202 @@ export function RemoveSuppressionButton({ suppressionId, needsConsent }: { suppr
         })
       }
     />
+  );
+}
+
+/**
+ * Outreach phase 1 (owner decision of 2026-12-16): test campaigns deliver only
+ * to this inbox. Real email reaches it only with the switch on, a real sending
+ * identity and LIVE_SIDE_EFFECTS_ENABLED on the server; otherwise it is simulated.
+ */
+export function TestInboxForm({
+  organisationId,
+  address,
+  live,
+  isOwner,
+}: {
+  organisationId: string;
+  address: string | null;
+  live: boolean;
+  isOwner: boolean;
+}) {
+  const [nextAddress, setNextAddress] = useState(address ?? "");
+  const [nextLive, setNextLive] = useState(live);
+  const normalised = nextAddress.trim().toLowerCase();
+  const changed = normalised !== (address ?? "") || nextLive !== live;
+  const invalid = nextLive && normalised === "";
+  return (
+    <div className="space-y-3">
+      <Field className="max-w-md">
+        <FieldLabel htmlFor="ti-address">Test inbox</FieldLabel>
+        <Input
+          id="ti-address"
+          type="email"
+          autoComplete="email"
+          placeholder="you@yourdomain.com"
+          value={nextAddress}
+          onChange={(e) => setNextAddress(e.target.value)}
+          disabled={!isOwner}
+        />
+        <FieldDescription>
+          Every campaign email, follow-up and reply in a test conversation goes here instead of to the business. The business&apos;s address
+          stays on the message as the intended recipient.
+        </FieldDescription>
+      </Field>
+      <Field orientation="horizontal">
+        <Switch id="ti-live" checked={nextLive} onCheckedChange={setNextLive} disabled={!isOwner} />
+        <FieldLabel htmlFor="ti-live">Send real email to the test inbox</FieldLabel>
+      </Field>
+      <FieldDescription>
+        Off: test email is simulated. On: it is sent through the sending identity&apos;s provider, to this address only, once the server has
+        LIVE_SIDE_EFFECTS_ENABLED set. Bounces, complaints, unsubscribes and replies on test email never suppress or unsubscribe a real
+        business.
+      </FieldDescription>
+      {invalid ? <p className="text-xs text-destructive">Set the test inbox before sending real test email.</p> : null}
+      {isOwner ? (
+        <ReasonDialog
+          trigger={
+            <Button disabled={!changed || invalid}>
+              <SaveIcon /> Save
+            </Button>
+          }
+          title={nextLive ? "Send real test email" : "Save the test inbox"}
+          description={
+            nextLive
+              ? `Test campaigns will send real email to ${normalised}. Nothing is sent to any business.`
+              : "Test email stays simulated."
+          }
+          confirmLabel="Save"
+          required
+          minLength={10}
+          maxLength={1000}
+          onConfirm={(reason) =>
+            setTestInbox({ organisationId, address: normalised, live: nextLive, reason }).then((r) => {
+              if (r.ok) toast.success(nextLive ? "Test email goes to the test inbox for real." : "Test inbox saved.");
+              return r;
+            })
+          }
+        />
+      ) : (
+        <p className="text-xs text-foreground-lighter">Only an owner can change this.</p>
+      )}
+    </div>
+  );
+}
+
+/** Open and click tracking for one identity: on for the test inbox, off for prospects until the owner decides. */
+export function IdentityTrackingForm({ identity, canEdit }: { identity: SendingIdentityRow; canEdit: boolean }) {
+  const [opens, setOpens] = useState(identity.track_opens);
+  const [clicks, setClicks] = useState(identity.track_clicks);
+  const changed = opens !== identity.track_opens || clicks !== identity.track_clicks;
+  const editable = canEdit && identity.status !== "retired";
+  return (
+    <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+      <Field orientation="horizontal" className="w-auto">
+        <Switch id={`tr-o-${identity.id}`} checked={opens} onCheckedChange={setOpens} disabled={!editable} />
+        <FieldLabel htmlFor={`tr-o-${identity.id}`}>Opens</FieldLabel>
+      </Field>
+      <Field orientation="horizontal" className="w-auto">
+        <Switch id={`tr-c-${identity.id}`} checked={clicks} onCheckedChange={setClicks} disabled={!editable} />
+        <FieldLabel htmlFor={`tr-c-${identity.id}`}>Clicks</FieldLabel>
+      </Field>
+      {editable ? (
+        <ReasonDialog
+          trigger={
+            <Button size="sm" variant="outline" disabled={!changed}>
+              <SaveIcon /> Save
+            </Button>
+          }
+          title={`Tracking for ${identity.label}`}
+          description="Applies to email sent from now on. Opens are counted from a pixel that many mail apps load automatically, so treat them as a rough signal. Clicks rewrite links through the provider."
+          confirmLabel="Save"
+          required
+          minLength={10}
+          onConfirm={(reason) =>
+            setIdentityTracking({ identityId: identity.id, trackOpens: opens, trackClicks: clicks, reason: reason ?? "" }).then((r) => {
+              if (r.ok) toast.success("Tracking saved.");
+              return r;
+            })
+          }
+        />
+      ) : null}
+    </div>
+  );
+}
+
+export function AddPublicHolidayForm({ organisationId }: { organisationId: string }) {
+  const form = useForm<PublicHolidayValues>({
+    resolver: zodResolver(publicHolidaySchema),
+    defaultValues: { organisationId, date: "", state: "", name: "" },
+  });
+  const e = form.formState.errors;
+  const submit = form.handleSubmit(async (v) => {
+    const r = await addPublicHoliday(v);
+    if (r.ok) {
+      toast.success("Holiday added. Sending skips it.");
+      form.reset({ organisationId, date: "", state: v.state, name: "" });
+    } else {
+      for (const [k, m] of Object.entries(r.fieldErrors ?? {})) form.setError(k as keyof PublicHolidayValues, { message: m[0] });
+      if (!r.fieldErrors) form.setError("date", { message: r.error });
+    }
+  });
+  return (
+    <form onSubmit={submit} className="flex flex-wrap items-end gap-2">
+      <Field data-invalid={Boolean(e.date)} className="w-40">
+        <FieldLabel htmlFor="ph-date">Date</FieldLabel>
+        <Input id="ph-date" type="date" {...form.register("date")} />
+        <FieldError errors={[e.date]} />
+      </Field>
+      <Field className="w-40">
+        <FieldLabel htmlFor="ph-state">State</FieldLabel>
+        <Controller
+          control={form.control}
+          name="state"
+          render={({ field }) => (
+            <Select value={field.value || "all"} onValueChange={(v) => field.onChange(v === "all" ? "" : v)}>
+              <SelectTrigger id="ph-state" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Every state</SelectItem>
+                {AU_STATES.map((s) => (
+                  <SelectItem key={s.code} value={s.code}>
+                    {s.code}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+        />
+      </Field>
+      <Field data-invalid={Boolean(e.name)} className="w-56">
+        <FieldLabel htmlFor="ph-name">Name</FieldLabel>
+        <Input id="ph-name" placeholder="Labour Day" {...form.register("name")} />
+        <FieldError errors={[e.name]} />
+      </Field>
+      <Button type="submit" variant="outline" disabled={form.formState.isSubmitting}>
+        <PlusIcon /> Add holiday
+      </Button>
+    </form>
+  );
+}
+
+export function RemovePublicHolidayButton({ holidayId }: { holidayId: string }) {
+  const [pending, start] = useTransition();
+  return (
+    <Button
+      size="sm"
+      variant="ghost"
+      disabled={pending}
+      onClick={() =>
+        start(async () => {
+          const r = await removePublicHoliday({ holidayId });
+          if (r.ok) toast.success("Holiday removed.");
+          else toast.error(r.error);
+        })
+      }
+    >
+      <Trash2Icon /> Remove
+    </Button>
   );
 }

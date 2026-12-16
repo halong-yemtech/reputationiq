@@ -152,6 +152,7 @@ export default async function EmailQueuePage(props: PageProps<"/email/queue">) {
                       <span className="font-medium text-foreground">
                         {m.subject ?? (m.kind === "campaign" ? `Step ${m.step_number}` : humanise(m.kind))}
                       </span>
+                      {m.is_test ? <StatusBadge tone="info">Test</StatusBadge> : null}
                     </div>
                     <div className="text-xs text-foreground-lighter">
                       {m.campaign_name ? (
@@ -172,7 +173,15 @@ export default async function EmailQueuePage(props: PageProps<"/email/queue">) {
                     ) : (
                       <span className="text-sm">{m.business_name ?? ""}</span>
                     )}
-                    <div className="truncate text-foreground-lighter" title={m.to_address}>{m.to_address}</div>
+                    <div className="truncate text-foreground-lighter" title={m.to_address}>
+                      {m.is_test ? "Intended: " : ""}
+                      {m.to_address}
+                    </div>
+                    {m.is_test ? (
+                      <div className="truncate text-foreground-lighter" title={m.test_inbox_address ?? undefined}>
+                        {m.test_inbox_address ? `Delivered to the test inbox, ${m.test_inbox_address}` : "Goes to the test inbox"}
+                      </div>
+                    ) : null}
                   </TableCell>
                   <TableCell className="max-w-64 whitespace-normal">
                     <StatusBadge tone={toneForStatus(m.status === "bounced" || m.status === "complained" ? "failed" : m.status)}>
@@ -187,6 +196,13 @@ export default async function EmailQueuePage(props: PageProps<"/email/queue">) {
                     ) : null}
                     {m.waiting_reason ? <div className="mt-1 text-xs text-foreground-light">{m.waiting_reason}</div> : null}
                     {m.cancelled_reason ? <div className="mt-1 text-xs text-foreground-lighter">{m.cancelled_reason}</div> : null}
+                    {m.open_count > 0 || m.click_count > 0 ? (
+                      <div className="mt-1 text-xs text-foreground-light">
+                        {m.open_count > 0 ? `Opened ${m.open_count}×` : ""}
+                        {m.open_count > 0 && m.click_count > 0 ? " · " : ""}
+                        {m.click_count > 0 ? `Clicked ${m.click_count}×` : ""}
+                      </div>
+                    ) : null}
                   </TableCell>
                   <TableCell className="hidden text-xs md:table-cell">
                     <span className="inline-flex items-center gap-1.5">
