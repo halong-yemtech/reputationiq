@@ -11,11 +11,15 @@ import {
   emailTemplateSchema,
   fieldErrors,
   identityStatusSchema,
+  identityTrackingSchema,
   messageActionSchema,
+  publicHolidaySchema,
+  removePublicHolidaySchema,
   sendingIdentitySchema,
   templateActionSchema,
   templateVersionSchema,
   testEmailSchema,
+  testInboxSchema,
 } from "@/lib/validation/schemas";
 import { callAsUser } from "./rpc";
 
@@ -133,4 +137,53 @@ export async function resolveEmailMessage(input: unknown): Promise<ActionResult<
   if (!parsed.success) return fail("Check the highlighted fields.", fieldErrors(parsed.error));
   const v = parsed.data;
   return done(await callAsUser("resolve_email_message", { p_message_id: v.messageId, p_action: v.action, p_reason: v.reason }));
+}
+
+/** Outreach phase 1: the owner's test inbox, and whether test email really reaches it. */
+export async function setTestInbox(input: unknown): Promise<ActionResult<unknown>> {
+  const parsed = testInboxSchema.safeParse(input);
+  if (!parsed.success) return fail("Check the highlighted fields.", fieldErrors(parsed.error));
+  const v = parsed.data;
+  return done(
+    await callAsUser("set_test_inbox", {
+      p_organisation_id: v.organisationId,
+      p_address: v.address || null,
+      p_live: v.live,
+      p_reason: v.reason,
+    }),
+  );
+}
+
+export async function setIdentityTracking(input: unknown): Promise<ActionResult<unknown>> {
+  const parsed = identityTrackingSchema.safeParse(input);
+  if (!parsed.success) return fail("Check the highlighted fields.", fieldErrors(parsed.error));
+  const v = parsed.data;
+  return done(
+    await callAsUser("set_identity_tracking", {
+      p_identity_id: v.identityId,
+      p_track_opens: v.trackOpens,
+      p_track_clicks: v.trackClicks,
+      p_reason: v.reason,
+    }),
+  );
+}
+
+export async function addPublicHoliday(input: unknown): Promise<ActionResult<string>> {
+  const parsed = publicHolidaySchema.safeParse(input);
+  if (!parsed.success) return fail("Check the highlighted fields.", fieldErrors(parsed.error));
+  const v = parsed.data;
+  return done(
+    await callAsUser<string>("add_public_holiday", {
+      p_organisation_id: v.organisationId,
+      p_date: v.date,
+      p_state: v.state || null,
+      p_name: v.name,
+    }),
+  );
+}
+
+export async function removePublicHoliday(input: unknown): Promise<ActionResult<unknown>> {
+  const parsed = removePublicHolidaySchema.safeParse(input);
+  if (!parsed.success) return fail("The request was not valid.");
+  return done(await callAsUser("remove_public_holiday", { p_holiday_id: parsed.data.holidayId }));
 }

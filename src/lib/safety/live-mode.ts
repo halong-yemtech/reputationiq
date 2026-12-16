@@ -6,6 +6,12 @@
  *   2. the deployment flag LIVE_SIDE_EFFECTS_ENABLED is true.
  * Anything else, including unknown or missing values, resolves to simulation.
  * Kill switches and compliance checks still apply on top of this gate.
+ *
+ * One narrow exception (owner decision of 2026-12-16, outreach phase 1): the
+ * email gate, email_send_begin, answers "live" for a test message addressed to
+ * the organisation's own test inbox when the owner turned that on, even while
+ * the organisation is in simulation. The deployment flag is still required, and
+ * nothing else changes: every other side effect follows the rule above.
  */
 export type ExecutionMode = "simulation" | "live";
 

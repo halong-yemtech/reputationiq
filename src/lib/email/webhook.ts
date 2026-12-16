@@ -42,9 +42,12 @@ export const deliveryEventSchema = z.strictObject({
   type: z.literal("delivery"),
   event_id: z.string().min(1).max(300),
   provider_message_id: z.string().min(1).max(300),
-  status: z.enum(["delivered", "bounced", "complained"]),
+  /** opened and clicked come only from identities with tracking on; they are counts, never a status. */
+  status: z.enum(["delivered", "bounced", "complained", "opened", "clicked"]),
   bounce_type: z.enum(["hard", "soft"]).optional(),
   occurred_at: z.iso.datetime({ offset: true }).optional(),
+  /** The link clicked, for clicked events. */
+  url: z.string().max(2000).optional(),
 });
 
 export const inboundEventSchema = z.strictObject({

@@ -128,6 +128,8 @@ export async function runSimulation(input: ScenarioInput = {}, options: { db?: D
           soft_bounce_rate: s.soft_bounce_rate,
           complaint_rate: s.complaint_rate,
           reply_rate: s.reply_rate,
+          // Message ids are random: without the seed, which prospects reply, and how, would change every run.
+          seed: s.seed,
         }),
       ],
     );
@@ -320,7 +322,8 @@ export async function runSimulation(input: ScenarioInput = {}, options: { db?: D
     await drain(db);
     const opportunities = await rows<{ id: string }>(
       `select o.id from public.opportunities o join public.businesses b on b.id = o.business_id
-       where o.organisation_id = $1 and o.status in ('identified', 'assessed') order by b.display_name limit $2`,
+       where o.organisation_id = $1 and o.status in ('identified', 'assessed') and o.compliance_status = 'eligible'
+       order by b.display_name limit $2`,
       [orgId, s.max_qualified],
     );
     let noted = 0;
@@ -372,6 +375,9 @@ export async function runSimulation(input: ScenarioInput = {}, options: { db?: D
         name: "Simulation outreach", sending_identity_id: (await rows<{ id: string }>("select id from public.sending_identities where organisation_id = $1", [orgId]))[0]!.id,
         send_window_start: 0, send_window_end: 24, send_days: [1, 2, 3, 4, 5, 6, 7],
         daily_send_limit: 5000, max_recipients: 100000, budget_micros: 1_000_000_000,
+        // The simulated prospects stand in for real ones: not a test campaign, and
+        // sending on any day so the run never waits for a public holiday to pass.
+        test_mode: false, skip_public_holidays: false,
         steps: [{ template_version_id: outreachVersion, delay_days: 0 }],
       }),
     ]);

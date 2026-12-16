@@ -131,6 +131,7 @@ export default async function CampaignPage(props: PageProps<"/email/campaigns/[c
           meta={
             <>
               <StatusBadge tone={toneForStatus(c.status)}>{humanise(c.status)}</StatusBadge>
+              {c.test_mode ? <StatusBadge tone="info">Test: emails go to the test inbox only</StatusBadge> : null}
               {c.approved_at ? (
                 <span className="text-xs text-foreground-lighter">
                   Approved <DateTime value={c.approved_at} />
@@ -207,6 +208,7 @@ export default async function CampaignPage(props: PageProps<"/email/campaigns/[c
                     windowStart: c.send_window_start,
                     windowEnd: c.send_window_end,
                     sendDays: c.send_days,
+                    skipPublicHolidays: c.skip_public_holidays,
                     steps: steps.map((s) => ({ templateVersionId: s.template_version_id, delayDays: s.delay_days })),
                   }}
                 />
@@ -268,7 +270,7 @@ export default async function CampaignPage(props: PageProps<"/email/campaigns/[c
                     ),
                     meta: (
                       <>
-                        {s.step_number === 1 ? "First email" : `${s.delay_days} days later`}
+                        {s.step_number === 1 ? "First email" : `${s.delay_days} business day${s.delay_days === 1 ? "" : "s"} later`}
                         {s.version.status !== "approved" ? ` · ${s.version.status}` : ""}
                       </>
                     ),
@@ -289,7 +291,9 @@ export default async function CampaignPage(props: PageProps<"/email/campaigns/[c
                 </DetailItem>
                 <DetailItem label="Sending window" icon={ClockIcon}>
                   {hour(c.send_window_start)}–{hour(c.send_window_end)}
-                  <span className="block text-xs text-foreground-lighter">Recipient&apos;s time</span>
+                  <span className="block text-xs text-foreground-lighter">
+                    Recipient&apos;s time{c.skip_public_holidays ? ", public holidays skipped" : ", public holidays included"}
+                  </span>
                 </DetailItem>
                 <DetailItem label="Days" icon={CalendarDaysIcon} className="sm:col-span-2">
                   <span className="flex flex-wrap gap-1">

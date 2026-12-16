@@ -127,6 +127,11 @@ const AUTHENTICATED_RPC_ALLOWLIST = [
   "get_deliverability",
   "request_identity_dns_check",
   "set_identity_deliverability",
+  // Outreach phase 1: test inbox, tracking, public holidays (owner decision of 2026-12-16)
+  "set_test_inbox",
+  "set_identity_tracking",
+  "add_public_holiday",
+  "remove_public_holiday",
   "add_member_by_email",
   "add_opportunity_note",
   "control_discovery_run",

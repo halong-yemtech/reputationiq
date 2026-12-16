@@ -708,6 +708,33 @@ export const identityStatusSchema = z.object({
   reason: optionalNote,
 });
 
+/** Outreach phase 1 (owner decision of 2026-12-16): where test campaigns deliver, and whether for real. */
+export const testInboxSchema = z
+  .object({
+    organisationId: z.uuid(),
+    address: z.union([z.literal(""), z.email("Enter a valid address.")]).transform((v) => v.trim().toLowerCase()),
+    live: z.boolean(),
+    reason: decision,
+  })
+  .refine((v) => !v.live || v.address !== "", { path: ["address"], message: "Set the test inbox before sending real test email." });
+export type TestInboxValues = z.input<typeof testInboxSchema>;
+
+export const identityTrackingSchema = z.object({
+  identityId: z.uuid(),
+  trackOpens: z.boolean(),
+  trackClicks: z.boolean(),
+  reason: z.string().trim().min(10, "Give a reason of at least 10 characters.").max(500, "Keep it under 500 characters."),
+});
+
+export const publicHolidaySchema = z.object({
+  organisationId: z.uuid(),
+  date: z.iso.date("Choose a date."),
+  state: z.union([z.literal(""), z.enum(STATE_CODES)]).default(""),
+  name: z.string().trim().min(2, "At least 2 characters.").max(80, "Keep it under 80 characters."),
+});
+export type PublicHolidayValues = z.input<typeof publicHolidaySchema>;
+export const removePublicHolidaySchema = z.object({ holidayId: z.uuid() });
+
 export const identityDnsCheckSchema = z.object({ identityId: z.uuid() });
 const dnsName = z
   .string()
@@ -772,6 +799,7 @@ export const emailCampaignFormSchema = z
     windowStart: audSchema.min(0).max(23),
     windowEnd: audSchema.min(1).max(24),
     sendDays: z.array(z.coerce.number().int().min(1).max(7)).min(1, "Choose at least one day."),
+    skipPublicHolidays: z.boolean().default(true),
     steps: z
       .array(z.object({ templateVersionId: z.uuid("Choose a template version."), delayDays: audSchema.min(0).max(60) }))
       .min(1, "Add at least one step.")
@@ -781,7 +809,7 @@ export const emailCampaignFormSchema = z
     if (v.windowEnd <= v.windowStart) ctx.addIssue({ code: "custom", path: ["windowEnd"], message: "The window must end after it starts." });
     if (v.minScore && !/^\d{1,3}$/.test(v.minScore)) ctx.addIssue({ code: "custom", path: ["minScore"], message: "0–100." });
     v.steps.forEach((s, i) => {
-      if (i > 0 && s.delayDays < 1) ctx.addIssue({ code: "custom", path: ["steps", i, "delayDays"], message: "Follow-ups wait 1–60 days." });
+      if (i > 0 && s.delayDays < 1) ctx.addIssue({ code: "custom", path: ["steps", i, "delayDays"], message: "Follow-ups wait 1–60 business days." });
     });
   });
 export type EmailCampaignFormValues = z.input<typeof emailCampaignFormSchema>;
@@ -798,6 +826,10 @@ export function emailCampaignPayload(v: z.output<typeof emailCampaignFormSchema>
     send_window_start: v.windowStart,
     send_window_end: v.windowEnd,
     send_days: v.sendDays,
+    skip_public_holidays: v.skipPublicHolidays,
+    // Outreach phase 1: every campaign saved from the app is a test campaign.
+    // Its email goes only to the organisation's test inbox.
+    test_mode: true,
     steps: v.steps.map((s, i) => ({ template_version_id: s.templateVersionId, delay_days: i === 0 ? 0 : s.delayDays })),
   };
 }
