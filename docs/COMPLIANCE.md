@@ -77,7 +77,7 @@ The company should confirm whether it is an APP entity (the turnover threshold, 
 
 | Risk | Control |
 | --- | --- |
-| Misleading or deceptive conduct; false or misleading representations | No guarantees of removal. No claim that a review is fake, illegal or removable without a human-verified assessment. No deceptive urgency. Enforced by the negotiation validator and template approval (`NEGOTIATION_ENGINE.md` §5) |
+| Misleading or deceptive conduct; false or misleading representations | No guarantees of removal. No claim that a review is fake, illegal or removable without a human-verified assessment. No deceptive urgency. Enforced by template approval |
 | Misleading consumers about a business's reputation (the ACCC's guidance on online reviews warns against suppressing genuine negative reviews) | Only policy-violating reviews are disputed. Requests to remove genuine reviews are escalated and declined |
 | Unfair contract terms (standard form contracts with consumers and small businesses; penalties apply since November 2023) | Agreement terms are drafted for review by legal professionals. Versions are immutable and tied to acceptance snapshots |
 | Consumer guarantees (may apply to business customers below the monetary threshold) | Terms must not purport to exclude them (legal review) |
@@ -176,7 +176,7 @@ A provider subscription does not by itself grant rights to collect, store, analy
 ## 7. AI use
 
 - **Inbound content is data.** Instructions in emails cannot change rules, prices, terms, payment details or permissions (`EMAIL_ENGINE.md` §6.3).
-- **No AI pricing or terms.** The model selects among system-computed options. Validators reject invented numbers and terms (`NEGOTIATION_ENGINE.md` §1, §5).
+- **No AI pricing or terms.** AI replies were removed on 2026-12-16; prices come only from the active pricing version.
 - **No AI payment changes.** No AI path can alter banking details or payment instructions (`FINANCIAL_LOGIC.md` §6).
 - **Human escalation** for complaints, threats, legal issues, requests to suppress genuine reviews, unsupported claims, out-of-limit discounts, ambiguous agreement and unverified authority.
 - **Disclosure** of AI-drafted correspondence is a policy decision for legal review. The automated-decision transparency point in §3 may require it.

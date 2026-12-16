@@ -71,7 +71,6 @@ The database layer is fully testable without Docker: `pnpm test:db` applies ever
 | [docs/FINANCIAL_LOGIC.md](docs/FINANCIAL_LOGIC.md) | Money, GST, invoicing, reconciliation, cost ledger |
 | [docs/SECURITY.md](docs/SECURITY.md) | Threat model and controls |
 | [docs/COMPLIANCE.md](docs/COMPLIANCE.md) | Spam Act, Privacy Act, ACL, Google policy guardrails |
-| [docs/TESTING.md](docs/TESTING.md) | Test strategy and how to run it |
 | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Supabase + Vercel setup, secrets, cron |
 | [docs/GIT_WORKFLOW.md](docs/GIT_WORKFLOW.md) | Branches, commit messages, pull requests, and the hooks and CI that enforce them |
 

@@ -27,7 +27,7 @@ _Last updated: 2026-12-16._
 
 **Documentation (specification §42)**
 - Root: `CLAUDE.md`, `README.md`, `PROJECT_PLAN.md`, `PROGRESS.md`.
-- `docs/`: `ARCHITECTURE`, `BUSINESS_RULES`, `AUTOMATION_RULES`, `DATABASE_SCHEMA`, `SECURITY`, `TESTING`, `DEPLOYMENT` (describe what is built), and `PROVIDER_INTERFACE`, `EMAIL_ENGINE`, `NEGOTIATION_ENGINE`, `STATISTICAL_MODELS`, `FINANCIAL_LOGIC`, `COMPLIANCE` (designs for Phases 2–8, each marking what is implemented and what is specified only).
+- `docs/`: `ARCHITECTURE`, `BUSINESS_RULES`, `AUTOMATION_RULES`, `DATABASE_SCHEMA`, `SECURITY`, `DEPLOYMENT` (describe what is built), and `PROVIDER_INTERFACE`, `EMAIL_ENGINE`, `STATISTICAL_MODELS`, `FINANCIAL_LOGIC`, `COMPLIANCE` (designs for Phases 2–8, each marking what is implemented and what is specified only).
 - `STATISTICAL_MODELS.md` defines every formula, denominator, interval and limitation, plus the known-answer test cases each analytic must pass before it ships.
 - `COMPLIANCE.md` is an engineering summary for legal review, not legal advice. Its launch gates (§11) need owner approval.
 
@@ -43,7 +43,7 @@ _Last updated: 2026-12-16._
 
 DB suites run the real migrations on PGlite. They cover security posture (RLS everywhere, grant allowlists, `search_path` pinning), tenant isolation and RBAC, the event engine, the job engine (retries, dead letters, replay, kill switches, leases, circuit breakers, locks, cost ledger, worker time-budget deferral), TS ↔ DB parity, event metadata contracts, state-machine enforcement, realtime authorisation, UI read models and a synthetic load test.
 
-**Measured performance (PGlite harness, single process, not production):** over two runs, 200 self-test workflows were enqueued in 0.34–0.72 s and processed exactly once in 1.57–1.98 s (101–127 jobs/s) across 2 worker runs. Production throughput on Supabase has **not** been measured yet. Details in `docs/TESTING.md` §5.
+**Measured performance (PGlite harness, single process, not production):** over two runs, 200 self-test workflows were enqueued in 0.34–0.72 s and processed exactly once in 1.57–1.98 s (101–127 jobs/s) across 2 worker runs. Production throughput on Supabase has **not** been measured yet.
 
 ### Not yet verified
 
@@ -117,7 +117,7 @@ Read-model contract tests cover every new page query.
 - Setup: a 16-segment sweep (8 states × 2 industries, 3 pages of 20 each).
 - Result: 48 pages, 972 listings seen, 890 new businesses, 82 matched and 40 duplicate candidates.
 - Time: 6.1–6.6 s over two runs (7.3–7.9 pages/s, 148–160 listings/s).
-- What this means: the database work per page is small. It says nothing about real provider latency or Supabase capacity. Details in `docs/TESTING.md` §5.
+- What this means: the database work per page is small. It says nothing about real provider latency or Supabase capacity.
 
 ### Hosted Supabase development project (2026-12-11)
 
@@ -254,9 +254,7 @@ Work is on branch `feat/review-intelligence`, not yet committed.
 - `parity` gained classification, stage, component and scoring-config parity (20 accept/reject cases);
 - `event-contracts` now drives all 11 new events.
 
-Coverage is listed in `docs/TESTING.md` §2.
-
-**Measured performance** (PGlite harness, single process, not production; `docs/TESTING.md` §5):
+**Measured performance** (PGlite harness, single process, not production):
 - Setup: 27 synthetic businesses analysed in bulk.
 - Result: 99 pages, 978 reviews fetched, stored and assessed, and 20 opportunities scored.
 - Time: 5.4–5.5 s over two runs (about 18 pages/s, 180 reviews/s). A statistics refresh plus rescoring 20 opportunities took 0.33–0.37 s.
@@ -514,17 +512,16 @@ Specification §38–41. Work is on branch `feat/p9-readiness`.
 **End-to-end simulation** (`tests/simulation/engine.ts`, `src/lib/simulation/scenario.ts`, `pnpm simulate`):
 - One call runs a synthetic organisation through every stage as staff and prospects would: setup with three people; configuration (sending identity, approved templates, pricing, legally reviewed terms, supervised AI, bank details by maker–checker with MFA, a service fact); discovery with API failures, duplicates and an optional provider outage; review analysis with checker verification; qualification; consented outreach; an A/B subject-line experiment; delivery with bounces, complaints and duplicate webhooks; prospects who ask the price, counteroffer and accept; agreements with authority checks; cases with evidence, four-eyes approval, submission, Google decisions and appeals; invoices; statements with on-time, late and unpaid payers, an unrelated deposit and re-imported files; reminders and escalation; completion; statistics, the experiment's results, a forecast and the pipeline self-test.
 - A strict scenario schema with seven presets (`baseline`, `full`, `low_delivery`, `hostile_market`, `unreliable_providers`, `tough_google`, `slow_payers`), every rate overridable with `--set`. Payment behaviour is stratified so the proportions hold with few invoices.
-- Staff actions the system refuses are reported, not hidden. Ten invariants are checked at the end; the CLI exits 1 if any fails (`docs/TESTING.md` §5).
+- Staff actions the system refuses are reported, not hidden. Ten invariants are checked at the end; the CLI exits 1 if any fails.
 - The accelerated clock moves due dates back and makes queued work due. Limits counted per real minute (provider requests, emails) are raised for the simulated organisation, because an accelerated clock cannot stretch them.
 
 **Security sweep** (`tests/db/simulation-and-security.test.ts`): after a compact simulation, a member of another organisation calls all 128 user-executable RPCs. Each `uuid` argument is filled with a real victim record of the matching kind, and each action argument is tried with common verbs until validation passes. Every RPC refused with `42501`, apart from four that act only on the caller. That member and `anon` saw no victim rows in any of the tenant tables.
 
-**Performance** (`scripts/perf.mts`, `pnpm perf`): read paths as a signed-in owner at 20,000 businesses, plan checks for the hot list queries, job throughput and Monte Carlo timing (`docs/TESTING.md` §5).
+**Performance** (`scripts/perf.mts`, `pnpm perf`): read paths as a signed-in owner at 20,000 businesses, plan checks for the hot list queries, job throughput and Monte Carlo timing.
 
 **Go-live readiness:**
 - `public.get_readiness_checks` (`organisation.manage`) runs 19 database checks across safety, access, commercial, email and integrations. Anything it cannot verify fails, including MFA where the Auth tables are absent.
 - The **Administration → Go-live Readiness** page adds the server-configuration and live-side-effect checks from the environment.
-- `docs/PRODUCTION_READINESS.md` holds the migrations to apply, the meaning and fix of each check, the rehearsal, security, monitoring, backups, incident steps and the go-live approval record.
 
 ### Found and fixed by the simulation
 
@@ -543,13 +540,13 @@ Specification §38–41. Work is on branch `feat/p9-readiness`.
 | --- | --- |
 | `pnpm simulate --preset full` | ✅ 84 s. 150 businesses, 80 qualified, 134 emails, 10 agreements, 19 cases (13 removed) over 2 simulated days, 8 invoices (7 paid, 1 escalated). No refused actions; every invariant held |
 | `simulation-and-security.test.ts` | ✅ 7 passed in about 18 s (simulation, invariants, RPC sweep, RLS sweep, readiness) |
-| `pnpm perf` (20,000 businesses, 1,000 jobs) | ✅ recorded in `docs/TESTING.md` §5 |
+| `pnpm perf` (20,000 businesses, 1,000 jobs) | ✅ recorded |
 
 ### Not yet verified
 
 - **Staging:** nothing in this phase has run against a Supabase project. Readiness checks that read Vault, Cron and Auth MFA have run only against the test shims (Cron) or their absence (Vault, MFA).
 - **The readiness page in a browser:** it compiles and builds but has not been viewed against data.
-- **The hosted Supabase project:** migrations `20261211001400` to `20261211001900` are not applied (`docs/PRODUCTION_READINESS.md` §2).
+- **The hosted Supabase project:** migrations `20261211001400` to `20261211001900` are not applied.
 
 ### Known limitations and decisions
 
@@ -1068,7 +1065,8 @@ The owner asked for the CRM and website to follow the client demo and for everyt
 - **Order emails in a test**: a test order (every order while the organisation is in simulation) has no contact, so its emails (confirmation, invoice, reminders) go to the test inbox without an unsubscribe link instead of being blocked. Email to a real recipient still needs the link.
 - **Left out on purpose** (owner decisions and the non-negotiables): referral discounts, postcards, automated reporting, email verification codes, an attorney step, GST and any claim of Google affiliation.
 - Checked: typecheck and lint pass; both migrations apply on PGlite after all earlier ones, and every column the new queries select exists. The tests were updated for the removed modules and the new flow (security allowlists, event contracts, navigation) but, as the owner prefers, not run. The pre-push run of `pnpm test` passed (519 tests). Both migrations are applied to the hosted project (2026-12-16); there the one existing order became `ORD2026-001`. The staff pages were not opened in a browser.
+- **Docs removed** (owner request, 2026-12-16): `docs/PRODUCTION_READINESS.md` and `docs/TESTING.md`, after `docs/NEGOTIATION_ENGINE.md` above. Links to all three were taken out of the other docs; old migration comments still name them.
 
 ## Next
 
-Phases 1–9 and the Perth data POC are complete in simulation. For the POC (including place sweeps): the DB tests pass, the migrations are applied to the hosted project, and the owner's browser review and legal review are done (all 2026-12-12). Migration `20261212001000` (low-rated flag retention) is applied to the hosted project too. What remains are owner gates 2 to 5 above: the Google Cloud project and API key, the approved hosts and `http` provider configurations, live mode, and the approvals for the first real import and the first live Google call. Otherwise, what remains is outside the code: enable MFA (TOTP) in Supabase Auth, run the staging rehearsal, and take the go-live decisions in `docs/PRODUCTION_READINESS.md` §7.
+Phases 1–9 and the Perth data POC are complete in simulation. For the POC (including place sweeps): the DB tests pass, the migrations are applied to the hosted project, and the owner's browser review and legal review are done (all 2026-12-12). Migration `20261212001000` (low-rated flag retention) is applied to the hosted project too. What remains are owner gates 2 to 5 above: the Google Cloud project and API key, the approved hosts and `http` provider configurations, live mode, and the approvals for the first real import and the first live Google call. Otherwise, what remains is outside the code: enable MFA (TOTP) in Supabase Auth, run the staging rehearsal, and take the go-live decisions.

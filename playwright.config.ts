@@ -5,7 +5,7 @@ import { defineConfig, devices } from "@playwright/test";
  * closed local port on purpose: these tests cover everything reachable
  * without a database (routing, auth redirects, the login form, machine
  * endpoints, security headers). Authenticated flows need `supabase start`
- * (Docker); see docs/TESTING.md.
+ * (Docker).
  */
 const PORT = 3100;
 export const E2E_WORKER_SECRET = "e2e-worker-secret-0123456789abcdefghijkl";
