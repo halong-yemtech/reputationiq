@@ -887,6 +887,103 @@ The owner asked for a less crowded sidebar with only the essential menus, and fo
 - **Email:** HTML parts get the logo at the top, a static PNG at `public/brand/email-logo.png` on a white tile for dark mode. Non-commercial messages from text-only templates (payment requests, reminders) now get an HTML copy of their text so the logo shows; commercial messages from text-only templates and staff replies are unchanged. The image URL comes from `APP_BASE_URL` and carries no recipient token (`EMAIL_ENGINE.md` §2.3).
 - Checked: typecheck and lint pass; a sample invoice PDF, a text-only invoice email and an HTML commercial email were rendered and inspected. Tests were not run.
 
+## Install without a lockfile (2026-12-15, branch `ci/install-without-lockfile`)
+
+- At the owner's request, `pnpm-lock.yaml` is no longer tracked (it is in `.gitignore`, with `/temp_data`).
+- CI installs with `pnpm install --no-frozen-lockfile` and keys the pnpm store cache on `package.json`. `vercel.json` sets Vercel's install and build commands, overriding the dashboard, through `npx --yes pnpm@12.29.0`: without a lockfile Vercel detects npm, and its fallback `pnpm` is a legacy version that fails on Node 22 (`ERR_INVALID_THIS`), as the first preview deployment of this branch showed. The version must match `packageManager` (`DEPLOYMENT.md` §4.2).
+- The trade-off is recorded in `SECURITY.md`: installs are not reproducible and pick up new releases within the `package.json` ranges.
+- Checked by the pull request's CI run and Vercel preview deployment; `npx --yes pnpm@12.29.0` was tried locally (corepack 0.24 cannot run pnpm 12, so corepack is not used). Nothing was installed in the project, so the running dev server was not touched.
+
+## Google Maps scrape import (2026-12-15, branch `feat/gmaps-scrape-import`)
+
+The owner decided to store Google Maps listings and reviews scraped with scrape.ly, so the proof of concept runs on real Perth businesses (option C, after the conflicts with Google's terms, the 2026-12-12 no-scraping decision and reviewer privacy were set out). They also chose 3,650-day retention and full reviewer names. See `DATA_IMPORTS.md` §9 and `COMPLIANCE.md` §3 and §6.
+
+- Migration `20261215000100_gmaps_scrape_import`:
+  - Provider type `file`: a source that is never called. Its capabilities stay disabled, and triggers keep it read-only except its status.
+  - Dataset `gmaps_scrape` with its licence text "None (scraped)".
+  - Review counters on `business_imports`.
+  - `private.gmaps_scrape_source` creates the `gmaps_scrape` source on first use and audits it.
+  - Two RPCs:
+    - `import_scraped_listings` ingests listings through the discovery matcher, keeping rating, review count and place ID.
+    - `import_scraped_reviews` stores reviews in `review_cache` under one retrieval per business.
+  - `finish_business_import` now also completes those retrievals: complete or sample, by the listing's review count. When an import stops, it cancels them.
+- Data Sources: an *Import the Google Maps scrape* card (`businesses.manage` and `providers.manage`).
+  - It reads both exports in the browser and needs an acknowledgement before it imports.
+  - The imports table gains a Reviews column and a "Not licensed" badge.
+- Provider screens show the `file` type. A file source has a read-only summary instead of the form, and only *Retire* as a status action. Discovery campaigns cannot pick it.
+- Checked: typecheck and lint pass. Tests were not run before merging. The migration was applied to the hosted project on 2026-12-15, after PR #33.
+
+## Scraped businesses without reviews removed (2026-12-15, branch `chore/remove-scraped-listings-without-reviews`)
+
+- The free-credit scrape returned reviews for only 100 of the 1,130 businesses imported. At the owner's request, `scripts/data/remove-scraped-listings-without-reviews.sql` removes the other 1,030 (731 whose reviews were not collected and 299 with no Google reviews) and keeps the 100 with reviews.
+- It is not a migration: the owner runs it once, by hand, in the Supabase SQL editor, so it can never run on its own against later imports. It removes only real `gmaps_scrape` businesses with no cached review, no CRM work and no merge history, and writes one audit entry listing the removed place IDs. Preview and check queries are at the top of the file.
+- `DATA_IMPORTS.md` §9 describes it, and now gives the import's batch sizes as 50 listings and 100 reviews.
+- Checked: run on PGlite after importing both real exports (1,030 removed, 100 kept with all 2,143 reviews; a second run changes nothing), and its selection counted read-only on the hosted project (1,030 of 1,130).
+
+## Google Maps scrape import fixes (2026-12-15, branch `fix/gmaps-scrape-import`)
+
+- The first real import failed at its first batch with "Something went wrong". The ID checks used regular expressions such as `^[A-Za-z0-9_-]{10,300}$`, but PostgreSQL allows a repetition count of at most 255. Every call to `import_scraped_listings` and `import_scraped_reviews` therefore raised `2201B`.
+- Migration `20261215000200_gmaps_scrape_import_fixes` replaces both functions, checking lengths separately. Nothing else changes, and `20261215000100` is left as applied.
+- The import now sends 50 listings or 100 reviews per request, not 250. Each listing runs the full matcher, and signed-in requests on the hosted database stop after 8 seconds (`statement_timeout` of `authenticated`).
+- Checked by running both real exports through the RPCs on PGlite (a scratch script, not a committed test).
+
+## Email deliverability guardrails (2026-12-15, branch `feat/email-deliverability`)
+
+- New page **Email → Deliverability**: per sending identity, the 7-day bounce and complaint rates against the suspension limits, today's volume against the warm-up cap, pacing, the latest DNS check, and a guide to the MailerSend DNS records (SPF, two DKIM CNAMEs, return path, DMARC, reply MX).
+- Real identities warm up from 20 emails a day to their daily limit over 42 days, send at least 90 seconds apart (with jitter) and at most 20 an hour to one receiving domain. A real identity over its 7-day limits (hard bounces 5%, complaints 0.3%, or three complaints) is suspended automatically and its campaigns pause; warnings at half.
+- *Check DNS* runs `email.check_dns`, which sets the SPF, DKIM and DMARC flags that approval needs. *Settings* per identity: warm-up, gap, domain limit and the DNS records to expect.
+- Template pages and the editor show a deliverability score with the reasons (subject, length, links, images, promotional wording, personalisation).
+- Migration `20261216000200_email_deliverability` (applied to the hosted project 2026-12-15); handler `email.check_dns`; RPCs `get_deliverability`, `request_identity_dns_check`, `set_identity_deliverability`, `email_dns_begin`, `email_dns_record`; events `email.dns_check_requested`, `email.dns_checked`.
+- Checked: typecheck and lint pass; the event-contract, parity and security tests pass with the new events, handler and RPCs; DNS evaluation and template scoring were run offline against sample records and copy (a scratch script). No real DNS was queried.
+- Fix (branch `fix/deliverability-link-count`): the score counted a link twice when it appeared in both the text and the HTML part (the HTML match kept the `href="` prefix), so a first email with one link was marked "More than one link". Links are now counted by target, ignoring case, entities, trailing punctuation and a trailing slash. Checked with a scratch script: the saved review-audit template now scores 100.
+
+## Simulation badges removed (2026-12-15, branch `feat/remove-simulation-badges`)
+
+- At the owner's request, the badges that said "Simulation", "Simulation mode" or "Simulated" are gone: the top bar, the Control Centre, Go-live Readiness, Integration Settings and the synthetic opportunity cards on the Pipeline.
+- Live mode is unchanged: the top-bar "Live" badge, the full-width live bar and the "Live mode" badges still show, so a live deployment is never silent. Simulation, the default, now shows no badge.
+- Kept, because they are not badges or label test records rather than the mode: the "Simulation mode" notice on Integration Settings, the "Test data" and "Synthetic" record badges, and the "Simulated" provider kind.
+- Nothing in the database changes: simulation is still enforced there.
+- Checked: typecheck and lint pass. Tests were not run.
+
+## MailerSend adapter (2026-12-15, branch `feat/mailersend-adapter`)
+
+- The owner chose MailerSend for outreach email. Sending identities can now use provider *MailerSend* (Admin → Email); the unconnected Resend option is gone from the form.
+- The adapter (`src/server/email`, request and webhook logic in `src/lib/email/mailersend.ts`) sends only while the organisation and the deployment are both live; in simulation every message still goes to the simulated provider. Open and click tracking are off. A send with an unknown outcome is blocked for a person, never retried, because MailerSend has no idempotency key.
+- Webhooks at `/api/webhooks/email/mailersend`: delivery, bounces, complaints, unsubscribes and inbound replies, verified with MailerSend's HMAC signature. New settings `MAILERSEND_API_TOKEN`, `MAILERSEND_WEBHOOK_SECRET`, `MAILERSEND_INBOUND_SECRET` (`.env.example`).
+- Migration `20261216000100_mailersend_provider` (applied to the hosted project 2026-12-15); RPC `ingest_provider_unsubscribe` (service role).
+- Checked: typecheck and lint pass; request building, error handling, signatures and webhook parsing were run offline against sample payloads (a scratch script, not a committed test). Nothing was sent and no MailerSend account was used.
+
+## Theme toggle hydration warning (2026-12-15, branch `fix/theme-toggle-hydration`)
+
+- With the light theme saved, every page logged a hydration error: the top bar's theme button said "Switch to light theme" on the server (the theme is unknown there) and "Switch to dark theme" in the browser.
+- The button now says "Toggle theme" until the page has hydrated (`useSyncExternalStore` with a server snapshot), then the theme-specific label. The icon was already switched by CSS.
+- Checked: typecheck and lint pass. Tests were not run.
+
+## Website email lookups (2026-12-15, branch `feat/website-email-lookup`)
+
+- The owner needs an email address for every prospect, and the scraped listings carry none. Staff can now have the system read a business's own website for the addresses it publishes: *Find email on website* in a business's Contacts, or *Find missing emails* on the business list (up to 100 businesses with a website, no email and no lookup in 30 days).
+- Owner decisions: an owner-only switch (Admin → Compliance → Website lookups), off by default and audited, that allows reading business websites and nothing else; no legal-review reference required. Recorded in `COMPLIANCE.md` §2, which no longer says address-harvesting tools are never used.
+- What is read: robots.txt (obeyed for the `ReputationIQ` token), the home page and up to three contact or about pages on the business's own domain, through the guarded fetcher (`safeFetchPage` in `src/server/http/safe-fetch.ts`). Social, directory and site-builder domains, redirects to other domains, and addresses a site hides (scripts, Cloudflare protection, "[at]") are not read or decoded. Only addresses on the business's own domain or a common personal mail service are kept.
+- Found addresses are contacts with source `website` and the page they were on. They carry no consent and stay ineligible until consent is recorded. A page saying "no unsolicited email" marks them, and eligibility then refuses inferred consent from publication.
+- Test businesses get a simulated `.example` address and no request is made.
+- Migration `20261215000300_website_email_lookup` (applied to the hosted project 2026-12-15; it had been run by hand, so only its history row was recorded); handler `website.find_emails`; RPCs `set_website_lookup_policy`, `request_email_lookup`, `request_email_lookups`, `email_lookup_begin`, `email_lookup_record`.
+- Checked: typecheck and lint pass; the migrations load on PGlite, and the extractor was run against sample pages (a scratch script, not a committed test). Tests were not run, and no real website was read.
+
+## Deal tracker (2026-12-15, branch `feat/deal-journey`)
+
+- New page **Pipeline → Deal tracker**: every business in outreach with its progress through eight stages (emailed, replied, negotiating, agreed, case submitted, removal verified, invoiced, paid), a funnel with step-to-step conversion, what needs action next (overdue invoice, removal to invoice, escalation, reply waiting, unsigned agreement, no case submitted) and the money invoiced and received. Filters by stage, next action and outcome; CSV export and analysis come with the table.
+- A *Deal journey* card on each business shows the same stages as a timeline with dates and links to the conversation, negotiation, agreement and invoice.
+- "Removal verified" uses the existing case outcomes: the disputed review verified as removed, never a review that is merely missing.
+- Quotations is no longer one of the Pipeline section's essential sidebar links (the section allows four); it stays in the full menu.
+- Migration `20261216000300_deal_journey` (applied to the hosted project 2026-12-15); RPCs `get_deal_journeys`, `get_deal_journey`; stage logic in `src/lib/journey/stages.ts`.
+- Checked: typecheck and lint pass; the RPCs returned the complete journey (emailed to paid) for the business in the full event-contract scenario (a temporary check, not committed).
+
+## Templates with {{else}} can be saved (2026-12-15, branch `fix/template-else-validation`)
+
+- Saving a template version that used `{{#if x}}…{{else}}…{{/if}}` failed with "Unknown variable {{else}}", including the editor's starter text: the database check treated the bare `{{else}}` as a variable name. The application parser always accepted it.
+- Migration `20261216000400_template_else_validation` replaces `private.validate_template_content`: a bare `{{else}}` is skipped; `{{#if else}}` and unknown names are still refused. Nothing else changes.
+- Checked on PGlite with a temporary script: the starter text, a template with `{{else}}` and `{{ else }}` save; `{{#if else}}`, `{{first_name}}` and `{{elsewhere}}` are refused.
+
 ## Next
 
 Phases 1–9 and the Perth data POC are complete in simulation. For the POC (including place sweeps): the DB tests pass, the migrations are applied to the hosted project, and the owner's browser review and legal review are done (all 2026-12-12). Migration `20261212001000` (low-rated flag retention) is applied to the hosted project too. What remains are owner gates 2 to 5 above: the Google Cloud project and API key, the approved hosts and `http` provider configurations, live mode, and the approvals for the first real import and the first live Google call. Otherwise, what remains is outside the code: enable MFA (TOTP) in Supabase Auth, run the staging rehearsal, and take the go-live decisions in `docs/PRODUCTION_READINESS.md` §7.

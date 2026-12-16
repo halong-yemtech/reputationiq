@@ -68,6 +68,9 @@ Never run it against production.
 | `WORKER_SECRET` | Server only | Yes | ≥ 32 characters. The same value is stored in Vault as `riq_worker_secret` |
 | `WORKER_BUDGET_MS` | Server only | No | 5,000–50,000 (default 45,000). Must stay below the route's `maxDuration` (60 s) |
 | `LIVE_SIDE_EFFECTS_ENABLED` | Server only | No | Only the exact string `true` enables live mode, and only for organisations whose `execution_mode` is also `live`. Default `false` |
+| `MAILERSEND_API_TOKEN` | Server only | No | MailerSend API token with the email send permission. Read only when an organisation and the deployment are live |
+| `MAILERSEND_WEBHOOK_SECRET` | Server only | No | Signing secret of the MailerSend activity webhook (`/api/webhooks/email/mailersend`) |
+| `MAILERSEND_INBOUND_SECRET` | Server only | No | Signing secret of the MailerSend inbound route that forwards replies to the same URL |
 | `APP_URL` | `scripts/dev-worker.mts` | Local only | Base URL the local worker loop calls |
 
 `GET /api/health` returns `{status, configured, time}`. It says whether server configuration is complete without revealing which values are set.
@@ -94,7 +97,7 @@ Never run it against production.
 
 ### 4.2 Vercel project
 
-1. Import the repository. Framework: Next.js. Build command `pnpm build`, install command `pnpm install --frozen-lockfile`.
+1. Import the repository. Framework: Next.js. `vercel.json` sets the install and build commands, overriding the dashboard: `pnpm install --no-frozen-lockfile` and `pnpm run build`, both run as `npx --yes pnpm@<version>`. No lockfile is tracked (`SECURITY.md`), and without one Vercel treats the project as npm and its own `pnpm` is a legacy version that fails on Node 22 (`ERR_INVALID_THIS`). Keep that version equal to `packageManager` in `package.json`, which CI uses.
 2. The function region is **`syd1`**, next to the database: `vercel.json` sets it, so a missed dashboard setting cannot leave functions in Vercel's default US region, where every query would cross the Pacific. Check it under Settings → Functions.
 3. Set the environment variables from §3 for Production (and separately for Preview, pointing at the staging project). Mark server-only values as sensitive.
 4. Deploy. Confirm `GET /api/health` reports `configured: true`.

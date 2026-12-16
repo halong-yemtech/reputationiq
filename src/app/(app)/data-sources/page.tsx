@@ -1,4 +1,4 @@
-import { CircleHelpIcon, DatabaseIcon, FileUpIcon, LinkIcon, LoaderCircleIcon, MapPinOffIcon } from "lucide-react";
+import { CircleHelpIcon, DatabaseIcon, FileUpIcon, LinkIcon, LoaderCircleIcon, MapPinOffIcon, TriangleAlertIcon } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { AccessDenied } from "@/components/common/access-denied";
@@ -11,6 +11,7 @@ import { StatCard, StatCardGrid } from "@/components/common/stat-card";
 import { StatusBadge, humanise, toneForStatus } from "@/components/common/status-badge";
 import { ImportPanel } from "@/components/data-sources/import-panel";
 import { ConfirmPlaceButton, PlaceLinkDialog } from "@/components/data-sources/place-link-controls";
+import { ScrapeImportPanel } from "@/components/data-sources/scrape-import-panel";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { fetchBusinessImports, fetchPlaceLinkCounts, fetchPlaceLinksByStatus } from "@/lib/data/queries";
@@ -28,6 +29,8 @@ export default async function DataSourcesPage() {
   const org = session.active;
   if (!can(org, "businesses.read")) return <AccessDenied permission="businesses.read" />;
   const canManage = can(org, "businesses.manage");
+  // The Google Maps scrape also records a data source, so it needs providers.manage too.
+  const canImportScrape = canManage && can(org, "providers.manage");
   const simulation = org.execution_mode === "simulation";
 
   const supabase = await createClient();
@@ -41,6 +44,7 @@ export default async function DataSourcesPage() {
   const created = imports.reduce((s, i) => s + i.businesses_created, 0);
   const enriched = imports.reduce((s, i) => s + i.businesses_enriched, 0);
   const tracked = Object.values(counts).reduce((s, v) => s + v, 0);
+  const scraped = imports.some((i) => i.dataset === "gmaps_scrape");
 
   const importRows: DataRow[] = imports.map((i) => ({
     id: i.id,
@@ -54,6 +58,7 @@ export default async function DataSourcesPage() {
       created: i.businesses_created,
       matched: i.businesses_matched + i.businesses_enriched,
       review: i.candidates_created,
+      reviews: i.reviews_stored,
       skipped: i.items_unmatched + i.items_ambiguous + i.items_invalid,
     },
     export: { status: humanise(i.status) },
@@ -65,6 +70,7 @@ export default async function DataSourcesPage() {
             <span className="font-medium text-foreground">{DATASETS[i.dataset].label}</span>
             <span className="text-foreground-lighter">· {i.region_label}</span>
             {i.is_synthetic ? <Badge variant="outline">Test data</Badge> : null}
+            {i.dataset === "gmaps_scrape" ? <Badge variant="outline">Not licensed</Badge> : null}
           </div>
           {i.file_name ? <p className="truncate text-xs text-foreground-lighter">{i.file_name}</p> : null}
         </div>
@@ -84,6 +90,14 @@ export default async function DataSourcesPage() {
         </span>
       ),
       review: <span className="tabular-nums">{n(i.candidates_created)}</span>,
+      reviews: (
+        <span
+          className="tabular-nums"
+          title={i.reviews_received > 0 ? `${n(i.reviews_received)} received · ${n(i.reviews_skipped)} skipped` : undefined}
+        >
+          {i.dataset === "gmaps_scrape" ? n(i.reviews_stored) : "—"}
+        </span>
+      ),
       skipped: (
         <span className="tabular-nums" title={`${n(i.items_unmatched)} unmatched · ${n(i.items_ambiguous)} ambiguous · ${n(i.items_invalid)} invalid`}>
           {n(i.items_unmatched + i.items_ambiguous + i.items_invalid)}
@@ -101,7 +115,7 @@ export default async function DataSourcesPage() {
       />
       <PageHeader
         title="Data Sources"
-        description="Build the business list from open data, then link each business to its Google listing by place ID. Google content itself is never stored: reviews are shown live, on request."
+        description="Build the business list from open data, then link each business to its Google listing by place ID. Content from Google's API is never stored: reviews are shown live, on request. The one exception is the Google Maps scrape the owner chose to store."
         actions={canManage ? <PlaceLinkDialog organisationId={org.organisation_id} simulation={simulation} /> : null}
       >
         <StatCardGrid>
@@ -149,6 +163,23 @@ export default async function DataSourcesPage() {
           </CardHeader>
           <CardContent>
             <ImportPanel organisationId={org.organisation_id} simulation={simulation} />
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {canImportScrape ? (
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <TriangleAlertIcon className="size-4 text-warning" aria-hidden /> Import the Google Maps scrape
+            </CardTitle>
+            <CardDescription>
+              Listings and reviews scraped from Google Maps with scrape.ly, stored by the owner&apos;s decision of 2026-12-15 so the
+              proof of concept runs on real Perth businesses. See docs/DATA_IMPORTS.md §9.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <ScrapeImportPanel organisationId={org.organisation_id} canStoreReviews={can(org, "reviews.analyse")} />
           </CardContent>
         </Card>
       ) : null}
@@ -207,6 +238,7 @@ export default async function DataSourcesPage() {
             { key: "created", header: "New", align: "right", sortable: true, format: "count", summary: "sum" },
             { key: "matched", header: "Matched", align: "right", sortable: true, format: "count", summary: "sum", hideBelow: "md" },
             { key: "review", header: "To review", align: "right", sortable: true, format: "count", summary: "sum", hideBelow: "lg" },
+            { key: "reviews", header: "Reviews", align: "right", sortable: true, format: "count", summary: "sum", hideBelow: "lg" },
             { key: "skipped", header: "Skipped", align: "right", sortable: true, format: "count", summary: "sum", hideBelow: "lg" },
           ]}
           facets={[
@@ -223,6 +255,7 @@ export default async function DataSourcesPage() {
         />
         <p className="text-xs text-foreground-lighter">
           {DATASETS.osm.attribution} {DATASETS.abr.attribution}
+          {scraped ? ` ${DATASETS.gmaps_scrape.attribution}` : null}
         </p>
       </section>
     </>

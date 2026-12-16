@@ -1,31 +1,27 @@
 "use client";
 
-import { FlaskConicalIcon, RadioIcon } from "lucide-react";
+import { RadioIcon } from "lucide-react";
 import { badgeVariants } from "@/components/ui/badge";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { ExecutionDecision } from "@/lib/safety/live-mode";
 import { cn } from "@/lib/utils";
 
-const SIMULATION_DETAIL =
-  "No email is sent, no provider is called and nothing is submitted to third parties.";
 const LIVE_DETAIL = "Automations may contact real businesses, call paid providers and send email.";
 
 /**
- * Always-visible statement of whether real-world side effects are possible.
- * The full explanation is in the tooltip and, for screen readers, in the label.
+ * Top-bar statement that real-world side effects are possible. Simulation is
+ * the default and shows nothing; live mode shows a badge whose full
+ * explanation is in the tooltip and, for screen readers, in the label.
  */
 export function ExecutionModeIndicator({ decision }: { decision: ExecutionDecision }) {
-  const live = decision.mode === "live";
-  const detail = `${live ? LIVE_DETAIL : SIMULATION_DETAIL} ${decision.reason}`;
+  if (decision.mode !== "live") return null;
+  const detail = `${LIVE_DETAIL} ${decision.reason}`;
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <button
-          type="button"
-          className={cn(badgeVariants({ variant: live ? "destructive" : "warning" }), "cursor-default")}
-        >
-          {live ? <RadioIcon aria-hidden /> : <FlaskConicalIcon aria-hidden />}
-          {live ? "Live" : "Simulation"}
+        <button type="button" className={cn(badgeVariants({ variant: "destructive" }), "cursor-default")}>
+          <RadioIcon aria-hidden />
+          Live
           <span className="sr-only">
             {" "}
             mode. {detail}

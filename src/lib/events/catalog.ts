@@ -179,14 +179,14 @@ export const EVENT_CATALOG = {
     version: 1,
     entityType: "business_import",
     description: "Staff started importing businesses from an open dataset file.",
-    metadata: z.strictObject({ dataset: z.enum(["osm", "abr"]), region_label: z.string() }),
+    metadata: z.strictObject({ dataset: z.enum(["osm", "abr", "gmaps_scrape"]), region_label: z.string() }),
   },
   "business.import_finished": {
     version: 1,
     entityType: "business_import",
     description: "An open-data import completed, failed or was cancelled.",
     metadata: z.strictObject({
-      dataset: z.enum(["osm", "abr"]),
+      dataset: z.enum(["osm", "abr", "gmaps_scrape"]),
       status: z.enum(["completed", "failed", "cancelled"]),
       items_received: z.number().int().nonnegative(),
       businesses_created: z.number().int().nonnegative(),
@@ -453,7 +453,7 @@ export const EVENT_CATALOG = {
     metadata: z.strictObject({
       business_id: uuid,
       kind: z.enum(["email", "phone"]),
-      source: z.enum(["provider", "staff_entry", "customer_supplied", "inbound_email"]),
+      source: z.enum(["provider", "staff_entry", "customer_supplied", "inbound_email", "website"]),
     }),
   },
   "contact.changed": {
@@ -480,10 +480,10 @@ export const EVENT_CATALOG = {
   "contact.unsubscribed": {
     version: 1,
     entityType: "business_contact",
-    description: "A recipient unsubscribed (link, one-click or reply).",
+    description: "A recipient unsubscribed (link, one-click, reply or the email provider).",
     metadata: z.strictObject({
       business_id: uuid,
-      channel: z.enum(["link", "one_click", "reply"]),
+      channel: z.enum(["link", "one_click", "reply", "provider"]),
       message_id: uuid.nullable(),
     }),
   },
@@ -493,6 +493,24 @@ export const EVENT_CATALOG = {
     description: "Staff asked to fetch a business's published contacts from a provider.",
     metadata: z.strictObject({ provider_key: z.string() }),
   },
+  "business.email_lookup_requested": {
+    version: 1,
+    entityType: "business",
+    description: "Staff asked to look for email addresses on a business's own website.",
+    metadata: z.strictObject({ domain: z.string().min(1).max(253) }),
+  },
+  "business.email_lookup_finished": {
+    version: 1,
+    entityType: "business",
+    description: "A website email lookup finished (found, none found, blocked or unreachable).",
+    metadata: z.strictObject({
+      outcome: z.enum(["found", "none_found", "robots_blocked", "unreachable", "redirected_elsewhere", "not_own_site"]),
+      pages: z.number().int().min(0).max(20),
+      found: z.number().int().nonnegative(),
+      added: z.number().int().nonnegative(),
+      simulated: z.boolean(),
+    }),
+  },
   "business.contacts_fetched": {
     version: 1,
     entityType: "business",
@@ -501,6 +519,24 @@ export const EVENT_CATALOG = {
       provider_key: z.string(),
       outcome: z.enum(["fetched", "fresh", "not_found", "not_stored"]),
       added: z.number().int().nonnegative(),
+    }),
+  },
+  "email.dns_check_requested": {
+    version: 1,
+    entityType: "sending_identity",
+    description: "Staff asked for a sending identity's DNS records to be checked.",
+    metadata: z.strictObject({ domain: z.string().min(1).max(253) }),
+  },
+  "email.dns_checked": {
+    version: 1,
+    entityType: "sending_identity",
+    description: "A sending identity's SPF, DKIM, DMARC, MX and return-path records were checked.",
+    metadata: z.strictObject({
+      spf: z.boolean(),
+      dkim: z.boolean(),
+      dmarc: z.boolean(),
+      mx: z.boolean(),
+      return_path: z.boolean(),
     }),
   },
   "email.identity_changed": {
@@ -620,6 +656,12 @@ export const EVENT_CATALOG = {
     entityType: "organisation",
     description: "The outreach consent policy changed.",
     metadata: z.strictObject({ allow_conspicuous_publication: z.boolean() }),
+  },
+  "compliance.website_lookups_changed": {
+    version: 1,
+    entityType: "organisation",
+    description: "An owner turned website email lookups on or off.",
+    metadata: z.strictObject({ enabled: z.boolean() }),
   },
   "pricing.version_changed": {
     version: 1,

@@ -2,11 +2,11 @@
 
 Templates, outbound sending, inbound processing and the unified inbox (specification §9–12).
 
-**Status.** Implemented in Phase 4 against a simulated provider (see "Implementation notes" at the end). No real email can be sent: no live adapter exists.
+**Status.** Implemented in Phase 4 against a simulated provider (see "Implementation notes" at the end). The owner chose MailerSend as the live provider (2026-12-15); its adapter is installed but sends nothing until an organisation goes live (§5.1). Every email still goes to the simulated provider.
 
 **Previously:** Phase 4 design. Nothing in this document sends email yet. Phase 1 provides the safety rails it will run on: the `outbound_email`, `ai_replies` and `all_automation` kill switches (paused by default; missing rows count as paused), simulation execution mode, the event engine (idempotent events, outbox, retries, dead letters, circuit breakers), the cost ledger (`outbound_email` category) and the audit log.
 
-**No live email** is sent until the owner selects a provider (Resend or another configurable provider), supplies credentials, approves the templates and explicitly approves going live.
+**No live email** is sent until the owner supplies MailerSend credentials, verifies the sending domain, approves the identity and templates and explicitly approves going live.
 
 ## 1. Rules
 
@@ -138,6 +138,17 @@ Follow-ups for a business are cancelled (`queued|ready → cancelled`) as soon a
 
 `sending_identities`: from-name, address, domain, provider, SPF/DKIM/DMARC verification status, warm-up limits, and `status` (`pending_verification → approved → suspended`). Only `approved` identities send. An identity that is suspended for deliverability problems stops sending and raises an exception. Traffic is **not** moved to another domain or identity to get around the problem.
 
+### 4.8 Deliverability (2026-12-15)
+
+What keeps outreach out of spam folders, and stops a problem before it damages the domain. Migration `20261216000200_email_deliverability.sql`; page **Email → Deliverability**.
+
+- **Authentication.** `email.check_dns` reads the sending domain's SPF (one record, including `spf_include`, not `+all`), DKIM (a public key at every record name entered from MailerSend's domain page), DMARC (on the domain or its organisational parent; `p=none` is a warning, `quarantine` or `reject` pass), the reply domain's MX (`inbound_mx_host`, so replies reach the CRM) and the return-path CNAME (`<return_path_host>.<domain>` → `mailersend.net`, so SPF aligns). The results set `spf_verified`, `dkim_verified`, `dmarc_verified` (which approval needs), `mx_verified` and `return_path_verified`. An approved real identity whose records stop passing raises an error exception; it is not suspended for a DNS flicker. Lookups go through `src/server/dns` (registered in the worker); simulated identities pass without a lookup.
+- **Warm-up.** A real identity's daily cap starts at 20 and rises (40, 75, 125, 200, 350) to its own daily limit after 42 days, counted from its first send (`private.warmup_cap_for_day`, mirrored in `src/lib/email/warmup.ts`). Turning it off needs a reason.
+- **Pacing.** At least `min_gap_seconds` (default 90) between two emails from one identity, plus up to 30 seconds of jitter, so the day's mail goes out evenly inside the recipient's sending window; at most `per_domain_hourly_limit` (default 20) an hour to one receiving domain. The identity row is locked while the gate runs, so concurrent workers cannot both pass. Over a limit, the job is deferred (no attempt used).
+- **Reputation guard.** After every hard bounce or complaint on a real identity, the 7-day rates are checked: three complaints, or (with at least `email.reputation_min_sample` emails, default 50) complaints at `email.complaint_suspend_bp` (default 0.3%) or hard bounces at `email.bounce_suspend_bp` (default 5%), suspend the identity at once, pause its campaigns, raise a critical exception and publish `email.identity_changed`. Half a limit raises a warning. Traffic is never moved to another identity.
+- **Content.** Every template version shows a deliverability score (`src/lib/email/deliverability.ts`): subject length, capitals, exclamation marks and promotional words; a "Re:" on a first email (misleading under the Spam Act); body length; link count, shorteners and IP links; images with little text; HTML size (Gmail clips at about 100 KB); personalisation. Advisory: approval stays a person's decision.
+- Warm-up, pacing and the domain limit apply to real identities only, so simulation runs stay fast; the guard likewise ignores simulated mail.
+
 ## 5. Email provider adapter
 
 ```ts
@@ -150,7 +161,17 @@ interface EmailProvider {
 }
 ```
 
-Implementations: `SimulatedEmailProvider` (default, §7). The real provider is added after selection. Calls are gated like provider calls (kill switch, execution mode, circuit breaker `email:<provider>`, cost).
+Implementations: `SimulatedEmailProvider` (default, §7) and MailerSend (§5.1). Calls are gated like provider calls (kill switch, execution mode, circuit breaker `email:<provider>`, cost).
+
+### 5.1 MailerSend (owner decision, 2026-12-15)
+
+As built, the adapter is `send` only; webhooks are verified and parsed by the route.
+
+- **When it is used.** `email.send` resolves the provider for each message (`resolveEmailProvider`). An identity with provider `mailersend` sends through MailerSend only when the organisation's execution mode is `live` **and** the deployment sets `LIVE_SIDE_EFFECTS_ENABLED=true`; otherwise the simulated provider stands in. The `outbound_email` kill switch, approval of the identity (SPF, DKIM and DMARC verified) and every pre-send check still apply. The adapter is registered by `src/server/email` (server-only), which the worker route imports.
+- **Request.** `POST https://api.mailersend.com/v1/email` with the API token (`MAILERSEND_API_TOKEN`) as a bearer token. `buildMailerSendRequest` (`src/lib/email/mailersend.ts`) maps the composed message: from, to, `reply_to` (our `reply+<token>@` alias), subject, text and HTML parts, `list_unsubscribe` (RFC 8058) plus a custom `List-Unsubscribe-Post` header, and `settings` with open, click and content tracking **off**. MailerSend sets its own Message-ID, so replies are matched by the reply alias first (§6.1). The `list_unsubscribe` field and custom headers need a MailerSend Professional plan; on a lower plan MailerSend refuses the email and it is blocked with that reason, never sent without the header.
+- **Answers.** 202 with `x-message-id` is sent. 202 without an id means MailerSend suppressed the recipient: blocked. 429 and 5xx are retried with backoff. 401, 403 and 422 are blocked with MailerSend's message (recipient addresses masked). MailerSend has no idempotency key, so a send whose outcome is unknown (a timeout or a connection dropped after the request left) is **blocked, not retried**, with a note to check MailerSend's activity log; only connection set-up failures, which cannot have sent anything, are retried.
+- **Webhooks.** `POST /api/webhooks/email/mailersend`. The `Signature` header is HMAC-SHA256 of the raw body (hex): activity webhooks are signed with `MAILERSEND_WEBHOOK_SECRET`, inbound routes with `MAILERSEND_INBOUND_SECRET`, and each kind must carry its own secret's signature. The body's `created_at` must be within MailerSend's 3-day retry window. `activity.delivered`, `activity.hard_bounced`, `activity.soft_bounced` and `activity.spam_complaint` go through `ingest_email_event`; `activity.unsubscribed` goes through `ingest_provider_unsubscribe` (same effect as our own link); other activity (sent, opened, clicked, deferred) is acknowledged and ignored. `inbound.message` becomes an inbound event (sender, recipients, subject, text, HTML converted to text, threading headers when present, attachment metadata). MailerSend's `webhook.test` ping, signed with the documented test secret, is acknowledged.
+- **Not verified against a live account.** The adapter follows MailerSend's published API (read 2026-12-15). Before going live, send a test email to a staff address and confirm the headers, the webhook signature and an inbound reply end to end.
 
 ## 6. Inbound processing
 

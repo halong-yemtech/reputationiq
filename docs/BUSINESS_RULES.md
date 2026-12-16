@@ -153,11 +153,19 @@ Applied to every listing in `private.ingest_business` (called by `discovery_reco
 ## 2c. Implemented processes (Phase 4: outreach)
 
 Details in `EMAIL_ENGINE.md` §11 and `COMPLIANCE.md` §2.
-- **Contacts** are entered by staff (with their source) or fetched from a provider under licence. A published address is never consent.
+- **Contacts** are entered by staff (with their source), fetched from a provider under licence, or found on the business's own website by a website email lookup (owner-enabled; `COMPLIANCE.md` §2). A published address is never consent; an address from a site that says it wants no unsolicited email can never rely on inferred consent from publication.
 - **Eligibility** for commercial email is decided by the database immediately before every send: express consent with evidence, or verified inferred consent; never with a suppression, a harvested address, or a provider contact whose licence excludes outreach.
 - **Templates** are owner-supplied, versioned and approved; approved versions never change.
 - **Campaigns** need an administrator's approval before the first activation and after any material change. One active sequence per business. Any real reply, unsubscribe, hard bounce, complaint, decline, loss of eligibility or of the opportunity's qualification stops the sequence; automatic replies pause it.
 - **Inbox:** a person can take over a conversation, which holds automated mail until someone with `inbox.resume_automation` resumes it with a reason. Staff replies answer a message from the contact and take over automatically.
+
+### 2.14a Deal journey
+
+**Pipeline → Deal tracker** (`get_deal_journeys`) and the *Deal journey* card on a business follow one business from outreach to payment: **emailed** (first campaign email sent) → **replied** (first matched reply that is not an automatic reply) → **negotiating** → **agreed** (agreement accepted) → **case submitted** → **removal verified** → **invoiced** → **paid** (every issued invoice paid). Read-only: the stages are derived from the records, never set by hand.
+
+- *Removal verified* is a case outcome (not void): the disputed review was verified as removed by Google's decision or the agreed verification. A review that is merely missing is never counted.
+- *Next* shows what waits on us, in this order: an overdue invoice, a verified removal not yet invoiced, an escalated negotiation, a reply needing attention, an agreement unsigned for five days, an agreement with no case submitted after seven days, an expired quote.
+- *Outcome* is in progress, paid, closed (declined, or every case unsuccessful) or stopped (bounced or suppressed before any reply).
 
 ## 2d. Implemented processes (Perth data POC)
 

@@ -9,6 +9,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { DeliverabilityReportView } from "@/components/outreach/deliverability-report";
+import { assessTemplate } from "@/lib/email/deliverability";
 import { parseTemplate, renderTemplate, templateVariables } from "@/lib/email/template";
 import { SAMPLE_TEMPLATE, SAMPLE_VARIABLES, TEMPLATE_VARIABLES, TEMPLATE_VARIABLE_NAMES, type TemplateVariable } from "@/lib/email/variables";
 import { saveTemplateVersion } from "@/server/actions/email";
@@ -23,7 +25,7 @@ export interface TemplateDraft {
 }
 
 /** Edits a draft version. Preview uses labelled sample values; nothing here sends email. */
-export function TemplateEditor({ templateId, initial }: { templateId: string; initial: TemplateDraft }) {
+export function TemplateEditor({ templateId, initial, category }: { templateId: string; initial: TemplateDraft; category?: string }) {
   const router = useRouter();
   const [subject, setSubject] = useState(initial.subject);
   const [textBody, setTextBody] = useState(initial.textBody);
@@ -46,6 +48,11 @@ export function TemplateEditor({ templateId, initial }: { templateId: string; in
       return { ok: false as const, error: e instanceof Error ? e.message : "Template error." };
     }
   }, [subject, textBody, htmlBody]);
+
+  const deliverability = useMemo(
+    () => assessTemplate({ subject, text_body: textBody, html_body: htmlBody || null, category }),
+    [subject, textBody, htmlBody, category],
+  );
 
   const insert = (name: TemplateVariable) => setTextBody((t) => `${t}{{${name}}}`);
 
@@ -153,6 +160,8 @@ export function TemplateEditor({ templateId, initial }: { templateId: string; in
           <p className="text-sm text-destructive">{analysis.ok && !analysis.preview.ok ? analysis.preview.error : null}</p>
         )}
         <p className="text-xs text-foreground-lighter">Labelled preview. Real values come from the business record and sending identity at send time.</p>
+        <h3 className="pt-2 text-sm font-medium">Deliverability check</h3>
+        <DeliverabilityReportView report={deliverability} />
       </div>
     </div>
   );

@@ -10,11 +10,12 @@ How to build the business list for a region from open data, link it to Google, a
 | ABN and ACN | ABN Bulk Extract (CC BY 3.0 AU), matched to businesses already on record | Yes, with attribution |
 | Which Google listing a business is | Google Places Text Search (IDs only) and an address check | The place ID only |
 | Google rating and reviews | Google Place Details, fetched when a person asks | Never |
+| Google listings and reviews from one Perth scrape (owner decision, 2026-12-15) | scrape.ly export of Google Maps, imported from files (§9) | Yes, for 3,650 days, with no licence |
 | How many businesses, by rating band | Google Places Aggregate API counts | Counts only, per licence |
 | Every Google place of an industry in an area (place sweep) | Google Places Text Search (IDs only), box by box | The place ID only |
 | Which places are rated at or below a threshold (low-rated finder) | Google Places Aggregate API: a count, then the place list when 100 or fewer match | The place ID, plus a dated "matched the threshold" flag, only while the licence allows |
 
-There is no scraping, and no vendor that resells Google reviews. Imports never create contacts: OpenStreetMap emails are not imported, and a public phone number or website is not consent (`COMPLIANCE.md` §2).
+Apart from the one Google Maps scrape the owner chose to store (§9), there is no scraping, and no vendor that resells Google reviews. Imports never create contacts: OpenStreetMap emails are not imported, and a public phone number or website is not consent (`COMPLIANCE.md` §2).
 
 ## 2. Order of work
 
@@ -180,3 +181,36 @@ These are separate, explicit owner decisions (`COMPLIANCE.md` §11):
 - **Low-rated flags** may be kept indefinitely. Since migration `20261212001000`, a flag is kept for the full retention period of the `find_rated_places` licence (at most 3,650 days, like every licence). Market counts keep the 30-day limit.
 - **OpenStreetMap (ODbL) and ABR (CC BY 3.0 AU)** data may be used internally in the CRM, with attribution.
 - **The privacy notice** for business contact data from these sources is cleared.
+
+## 9. The Google Maps scrape (owner decision, 2026-12-15)
+
+**What it is.** The owner collected Google Maps listings and reviews for Perth with scrape.ly (free credits) and decided to store them, so the proof of concept runs on real businesses instead of mock data. The first files held 1,136 listings (search "business Perth, Australia") and 2,143 reviews of 100 of them.
+
+**What this departs from.** Google's terms do not permit scraping Google Maps or storing its content, and the 2026-12-12 plan stored nothing from Google but place IDs. The owner chose to store this data anyway, knowing that. The data has no licence. The licence "None (scraped)" and that statement are recorded with every import, on the source configuration and in the audit log. It is real data, never marked synthetic.
+
+**What is kept.**
+- Listings: name, address, phone, website, Google categories, location, rating, review count and place ID. Opening hours, images, owner updates and review distributions are dropped.
+- Reviews: rating, text, date and the reviewer's name as Google showed it (the owner chose the full name). Reviewer IDs, profile links, photos, owner replies and review images are dropped.
+- Everything is kept for 3,650 days (the owner's choice and the system maximum), then removed by the normal retention jobs.
+- Permitted uses: discovery, display and analysis. Not outreach, and not ML training.
+
+**How it is stored.**
+- A provider configuration of kind `file`, key `gmaps_scrape`, named "Google Maps scrape (scrape.ly)", is created on the first import and approved at once. A file source is never called: all its capabilities are disabled, a trigger refuses enabling any or changing them, and the adapter runtime does not accept the kind. It cannot be edited, and the only way to stop it is to retire it (approval needs an enabled capability, so it cannot be approved again).
+- Listings go through the same ingest and matching as discovery (`import_scraped_listings`), so a scraped business that is already on record (from OpenStreetMap, say) is matched, not duplicated.
+- Reviews go to the review cache under one review retrieval per business (`import_scraped_reviews`). When the import finishes, each retrieval is completed:
+  - **complete** if the file held at least as many reviews as the listing reported;
+  - a **sample** otherwise.
+
+  The rules assessor then assesses the reviews as after any retrieval. A business that already has a retrieval running is skipped.
+- It needs `businesses.manage` and `providers.manage`; reviews also need `reviews.analyse`.
+
+**How to import.**
+1. Apply the migration to the database (`supabase db push`).
+2. Data Sources → *Import the Google Maps scrape*.
+3. Choose the listings export, then the reviews export.
+4. Tick the acknowledgement and press *Import*. Listings are sent first, in batches of 50, then reviews, in batches of 100, so each request stays under the hosted database's 8-second limit. A batch sent twice is applied once.
+5. After the import, delete the export files from the machine; the CRM holds what it needs.
+
+**Businesses without reviews removed (2026-12-15).** The free credits covered reviews for only 100 of the 1,130 businesses imported. At the owner's request, the other 1,030 are removed by `scripts/data/remove-scraped-listings-without-reviews.sql`, which the owner runs once by hand in the Supabase SQL editor: 731 whose Google reviews were not collected and 299 with no Google reviews. It is not a migration, so it never runs on its own against later imports. It removes only real businesses from this source that have no cached review and no CRM work (opportunity, client, contact, conversation, email, quotation, agreement, invoice, case and so on) and no merge history; anything else is kept. Their identifiers, snapshots and website checks go with them. One audit entry (`business.removed_without_reviews`) lists the removed place IDs. Importing the same listings export again would add them back, so import only listings whose reviews are in the reviews export.
+
+**Reversing it.** Retire the source to stop further imports. Removing the stored data needs a deletion of its `review_cache` rows, `external_business_snapshots` rows and the businesses it created; there is no button for this yet.

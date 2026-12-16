@@ -177,6 +177,13 @@ beforeAll(async () => {
   await as3("select public.set_outreach_policy($1, false, null, 'Policy confirmed off for now')", [p3.orgId]);
   // business.contacts_requested, business.contacts_fetched
   await as3("select public.request_contact_fetch($1)", [leadBusiness]);
+  // compliance.website_lookups_changed; business.email_lookup_requested, business.email_lookup_finished
+  // (a synthetic business is looked up in simulation even while lookups are off)
+  await db.query("update public.businesses set website_domain = coalesce(website_domain, 'lead.example') where id = $1", [
+    leadBusiness,
+  ]);
+  await as3("select public.set_website_lookup_policy($1, false, 'Website lookups confirmed off for now')", [p3.orgId]);
+  await as3("select public.request_email_lookup($1)", [leadBusiness]);
   // email.identity_changed, email.template_changed
   const identity = await one<string>(
     `select public.upsert_sending_identity($1, null, $2::jsonb) as v`,
@@ -189,6 +196,8 @@ beforeAll(async () => {
     ],
   );
   await as3("select public.set_sending_identity_status($1, 'approved', null)", [identity]);
+  // email.dns_check_requested, email.dns_checked (simulated identity: no lookup)
+  await as3("select public.request_identity_dns_check($1)", [identity]);
   const template = await one<string>(
     "select public.upsert_email_template($1, null, '{\"category\":\"initial_outreach\",\"name\":\"Intro\"}'::jsonb) as v",
     [p3.orgId],

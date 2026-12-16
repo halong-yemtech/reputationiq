@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { AU_STATES } from "@/lib/discovery/reference";
 import { parseAbrNdjson } from "@/lib/imports/abr";
-import { DATASETS, IMPORT_BATCH_SIZE, type DatasetKey } from "@/lib/imports/datasets";
+import { DATASETS, IMPORT_BATCH_SIZE, OPEN_DATASET_KEYS, type OpenDatasetKey } from "@/lib/imports/datasets";
 import { convertOverpass } from "@/lib/imports/osm";
 import { finishBusinessImport, importBusinessBatch, startBusinessImport, type ImportBatchResult } from "@/server/actions/data-sources";
 
@@ -20,7 +20,7 @@ const PERTH = { latitude: -31.9523, longitude: 115.8613, radiusKm: 50 };
 const MAX_FILE_BYTES = 200 * 1024 * 1024;
 
 interface Prepared {
-  dataset: DatasetKey;
+  dataset: OpenDatasetKey;
   fileName: string;
   items: Record<string, unknown>[];
   read: number;
@@ -54,7 +54,7 @@ const n = (v: number) => v.toLocaleString("en-AU");
  */
 export function ImportPanel({ organisationId, simulation }: { organisationId: string; simulation: boolean }) {
   const router = useRouter();
-  const [dataset, setDataset] = useState<DatasetKey>("osm");
+  const [dataset, setDataset] = useState<OpenDatasetKey>("osm");
   const [state, setState] = useState("WA");
   const [region, setRegion] = useState("Perth");
   const [perthOnly, setPerthOnly] = useState(true);
@@ -153,7 +153,7 @@ export function ImportPanel({ organisationId, simulation }: { organisationId: st
           <Select
             value={dataset}
             onValueChange={(v) => {
-              setDataset(v as DatasetKey);
+              setDataset(v as OpenDatasetKey);
               setPrepared(null);
               if (fileInput.current) fileInput.current.value = "";
             }}
@@ -163,9 +163,9 @@ export function ImportPanel({ organisationId, simulation }: { organisationId: st
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {Object.entries(DATASETS).map(([key, d]) => (
+              {OPEN_DATASET_KEYS.map((key) => (
                 <SelectItem key={key} value={key}>
-                  {d.label} ({d.licence})
+                  {DATASETS[key].label} ({DATASETS[key].licence})
                 </SelectItem>
               ))}
             </SelectContent>

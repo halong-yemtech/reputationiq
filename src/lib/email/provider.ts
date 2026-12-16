@@ -2,10 +2,11 @@ import { createHash } from "node:crypto";
 import type { ExecutionMode } from "@/lib/safety/live-mode";
 
 /**
- * Email provider adapters (EMAIL_ENGINE.md §5). Only the simulated provider
- * exists: it never opens a network connection. A real provider is added only
- * after the owner selects one, its terms are reviewed and live sending is
- * explicitly approved.
+ * Email provider adapters (EMAIL_ENGINE.md §5). The simulated provider never
+ * opens a network connection. Live adapters (MailerSend) are registered by
+ * server-only modules (src/server/email) and are used only when the
+ * organisation and the deployment are both live; in simulation every message
+ * goes to the simulated provider, whatever its identity's provider.
  */
 export interface OutboundEmail {
   messageId: string;
@@ -46,14 +47,27 @@ export class SimulatedEmailProvider implements EmailProvider {
 
 export type EmailProviderResolver = (providerKey: string, mode: ExecutionMode) => EmailProvider;
 
+/** Builds a live adapter; throws EmailProviderUnavailableError when it is not configured. */
+export type LiveEmailProviderFactory = () => EmailProvider;
+const liveProviders = new Map<string, LiveEmailProviderFactory>();
+
+/** Called once by a server-only module; the worker route imports it. */
+export function registerLiveEmailProvider(key: string, factory: LiveEmailProviderFactory): void {
+  liveProviders.set(key, factory);
+}
+
 /**
- *   'simulated'                -> SimulatedEmailProvider
+ *   'simulated'                 -> SimulatedEmailProvider
  *   a real provider, simulation -> SimulatedEmailProvider standing in (synthetic)
- *   a real provider, live       -> no adapter installed: fails closed
+ *   a real provider, live       -> its registered adapter, or fails closed
  */
 export const resolveEmailProvider: EmailProviderResolver = (providerKey, mode) => {
   if (providerKey === "simulated" || mode === "simulation") return new SimulatedEmailProvider();
-  throw new EmailProviderUnavailableError(
-    `No live adapter is installed for the email provider "${providerKey}". Live sending needs an approved, reviewed adapter.`,
-  );
+  const factory = liveProviders.get(providerKey);
+  if (!factory) {
+    throw new EmailProviderUnavailableError(
+      `No live adapter is installed for the email provider "${providerKey}". Live sending needs an approved, reviewed adapter.`,
+    );
+  }
+  return factory();
 };

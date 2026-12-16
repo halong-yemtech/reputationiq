@@ -14,6 +14,7 @@ import {
   NetworkIcon,
   PhoneIcon,
   RefreshCwIcon,
+  RouteIcon,
   TagsIcon,
 } from "lucide-react";
 import type { Metadata } from "next";
@@ -23,6 +24,7 @@ import { AccessDenied } from "@/components/common/access-denied";
 import { DataTable, type DataRow } from "@/components/common/data-table";
 import { DateTime } from "@/components/common/date-time";
 import { BackLink, DetailGrid, DetailItem, DetailLayout, SectionCard, Timeline } from "@/components/common/detail";
+import { DealJourneyTimeline } from "@/components/pipeline/journey";
 import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader, SectionHeading } from "@/components/common/page-header";
 import { StarRating } from "@/components/common/star-rating";
@@ -38,6 +40,9 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import {
   fetchBusinessContacts,
+  fetchDealJourney,
+  fetchEmailLookup,
+  fetchOutreachPolicy,
   fetchBusinessDetail,
   fetchBusinessReviewIntelligence,
   fetchProfileNames,
@@ -89,7 +94,10 @@ export default async function BusinessPage(props: PageProps<"/businesses/[busine
   const reviewsPromise = can(org, "reviews.read") ? alongside(fetchBusinessReviewIntelligence(client, businessId)) : null;
   const opportunityPromise = can(org, "opportunities.read") ? alongside(fetchOpportunityIdForBusiness(client, businessId)) : null;
   const contactsPromise = can(org, "contacts.read") ? alongside(fetchBusinessContacts(client, businessId)) : null;
+  const lookupPromise = can(org, "contacts.read") ? alongside(fetchEmailLookup(client, businessId)) : null;
+  const policyPromise = can(org, "contacts.read") ? alongside(fetchOutreachPolicy(client, org.organisation_id)) : null;
   const placeLinkPromise = alongside(fetchPlaceLink(client, businessId));
+  const journeyPromise = can(org, "negotiations.read") ? alongside(fetchDealJourney(client, businessId)) : null;
   const namesPromise = contactsPromise
     ? alongside(
         contactsPromise.then((contacts) =>
@@ -103,12 +111,15 @@ export default async function BusinessPage(props: PageProps<"/businesses/[busine
 
   const detail = await detailPromise;
   if (!detail) notFound();
-  const [reviews, opportunityId, contacts, names, placeLink] = await Promise.all([
+  const [reviews, opportunityId, contacts, names, placeLink, emailLookup, outreachPolicy, journey] = await Promise.all([
     reviewsPromise,
     opportunityPromise,
     contactsPromise,
     namesPromise,
     placeLinkPromise,
+    lookupPromise,
+    policyPromise,
+    journeyPromise,
   ]);
   const contactNames = names ? Object.fromEntries(names) : {};
 
@@ -362,6 +373,10 @@ export default async function BusinessPage(props: PageProps<"/businesses/[busine
                   canManage={can(org, "contacts.manage") && b.status === "active"}
                   canVerify={can(org, "compliance.manage")}
                   names={contactNames}
+                  website={b.website_domain}
+                  emailLookup={emailLookup}
+                  lookupsEnabled={outreachPolicy?.allow_website_lookups ?? false}
+                  isSynthetic={b.is_synthetic}
                 />
               </section>
             ) : null}
@@ -442,6 +457,19 @@ export default async function BusinessPage(props: PageProps<"/businesses/[busine
         }
         side={
           <>
+            {journey ? (
+              <SectionCard
+                title="Deal journey"
+                icon={RouteIcon}
+                description={
+                  <>
+                    From the first email to the paid invoice. <Link href="/pipeline/journey" className="text-brand-link hover:underline">All deals</Link>
+                  </>
+                }
+              >
+                <DealJourneyTimeline journey={journey} />
+              </SectionCard>
+            ) : null}
             <SectionCard title="Identifiers" icon={FingerprintIcon} description="How this record is recognised across providers. Matching uses these first.">
               {detail.identifiers.length === 0 ? (
                 <p className="text-sm text-foreground-lighter">No identifiers.</p>

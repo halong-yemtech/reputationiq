@@ -24,7 +24,7 @@ import { Textarea } from "@/components/ui/textarea";
 import type { SendingIdentityRow } from "@/lib/data/queries";
 import { microsToAudInput } from "@/lib/money";
 import { addSuppressionSchema, sendingIdentitySchema, type SendingIdentityValues } from "@/lib/validation/schemas";
-import { addSuppression, removeSuppression, setOutreachPolicy } from "@/server/actions/contacts";
+import { addSuppression, removeSuppression, setOutreachPolicy, setWebsiteLookupPolicy } from "@/server/actions/contacts";
 import { saveSendingIdentity, setSendingIdentityStatus } from "@/server/actions/email";
 
 export function IdentityDialog({ organisationId, identity }: { organisationId: string; identity?: SendingIdentityRow }) {
@@ -39,7 +39,7 @@ export function IdentityDialog({ organisationId, identity }: { organisationId: s
           fromName: identity.from_name,
           fromAddress: identity.from_address,
           replyDomain: identity.reply_domain,
-          providerKey: identity.provider_key as "simulated" | "resend",
+          providerKey: identity.provider_key as "simulated" | "mailersend" | "resend",
           companyName: identity.company_name,
           companyAbn: identity.company_abn ?? "",
           postalAddress: identity.postal_address,
@@ -99,8 +99,9 @@ export function IdentityDialog({ organisationId, identity }: { organisationId: s
           <DialogHeader>
             <DialogTitle>{identity ? "Edit sending identity" : "New sending identity"}</DialogTitle>
             <DialogDescription>
-              The simulated provider only accepts reserved example domains, so nothing it produces can be mistaken for real mail. A real
-              provider needs its domain&apos;s SPF, DKIM and DMARC verified before approval. Changing the address, domain or provider of an
+              The simulated provider only accepts reserved example domains, so nothing it produces can be mistaken for real mail.
+              MailerSend needs the sending domain&apos;s SPF, DKIM and DMARC verified before approval, and sends only while the organisation
+              is in live mode; until then its messages go to the simulated provider. Changing the address, domain or provider of an
               approved identity suspends it until it is approved again.
             </DialogDescription>
           </DialogHeader>
@@ -118,7 +119,10 @@ export function IdentityDialog({ organisationId, identity }: { organisationId: s
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="simulated">Simulated (no email leaves the system)</SelectItem>
-                      <SelectItem value="resend">Resend (not connected; cannot be approved yet)</SelectItem>
+                      <SelectItem value="mailersend">MailerSend (sends only in live mode, after DNS checks pass)</SelectItem>
+                      {identity?.provider_key === "resend" ? (
+                        <SelectItem value="resend">Resend (no adapter; cannot send)</SelectItem>
+                      ) : null}
                     </SelectContent>
                   </Select>
                 )}
@@ -253,6 +257,50 @@ export function OutreachPolicyForm({
         />
       ) : (
         <p className="text-xs text-foreground-lighter">Only an owner can change this policy.</p>
+      )}
+    </div>
+  );
+}
+
+/** The owner's switch for website email lookups (off by default; every change is audited). */
+export function WebsiteLookupPolicyForm({ organisationId, enabled, isOwner }: { organisationId: string; enabled: boolean; isOwner: boolean }) {
+  const [next, setNext] = useState(enabled);
+  return (
+    <div className="space-y-3">
+      <Field orientation="horizontal">
+        <Switch id="pol-website" checked={next} onCheckedChange={setNext} disabled={!isOwner} />
+        <FieldLabel htmlFor="pol-website">Allow reading business websites for published email addresses</FieldLabel>
+      </Field>
+      <FieldDescription>
+        Reads only the business&apos;s own domain (robots.txt, the home page and up to three contact or about pages) and only when staff ask.
+        Found addresses are saved without consent: none can be emailed until consent is recorded. Email, provider calls and payments stay
+        in simulation.
+      </FieldDescription>
+      {isOwner ? (
+        <ReasonDialog
+          trigger={
+            <Button disabled={next === enabled}>
+              <SaveIcon /> Save
+            </Button>
+          }
+          title={next ? "Turn on website lookups" : "Turn off website lookups"}
+          description={
+            next
+              ? "The system will read business websites when staff ask. Address-harvesting rules in the Spam Act apply to how found addresses are used."
+              : "Queued lookups stop before reading any site."
+          }
+          confirmLabel="Save"
+          required
+          minLength={10}
+          onConfirm={(reason) =>
+            setWebsiteLookupPolicy({ organisationId, enabled: next, reason }).then((r) => {
+              if (r.ok) toast.success(next ? "Website lookups are on." : "Website lookups are off.");
+              return r;
+            })
+          }
+        />
+      ) : (
+        <p className="text-xs text-foreground-lighter">Only an owner can change this.</p>
       )}
     </div>
   );

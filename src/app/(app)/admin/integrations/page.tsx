@@ -2,6 +2,7 @@ import {
   BadgeCheckIcon,
   BlocksIcon,
   CloudIcon,
+  FileArchiveIcon,
   FlaskConicalIcon,
   GlobeLockIcon,
   KeyRoundIcon,
@@ -25,6 +26,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { fetchAllowedHosts, fetchProviderConfigs, type ProviderConfigRow } from "@/lib/data/queries";
 import { formatAudMicros } from "@/lib/money";
+import { PROVIDER_KINDS, PROVIDER_KIND_LABELS } from "@/lib/providers/types";
 import { resolveExecutionMode } from "@/lib/safety/live-mode";
 import { liveSideEffectsFlag } from "@/lib/env/server";
 import { createClient } from "@/lib/supabase/server";
@@ -39,7 +41,7 @@ const CREDENTIAL_LABELS = { missing: "Missing", set: "Set", not_needed: "Not nee
 
 /** Credential state: simulated and unauthenticated providers need none. */
 function credentialState(p: ProviderConfigRow): "not_needed" | "set" | "missing" {
-  if (p.kind === "mock" || p.auth_type === "none") return "not_needed";
+  if (p.kind !== "http" || p.auth_type === "none") return "not_needed";
   return p.credential_set_at ? "set" : "missing";
 }
 
@@ -66,7 +68,7 @@ export default async function IntegrationsPage(props: PageProps<"/admin/integrat
     const credential = credentialState(p);
     return {
       id: p.id,
-      search: `${p.name} ${p.key} ${p.base_url ?? ""} ${p.kind === "mock" ? "Simulated" : "HTTP"} ${humanise(p.status)} ${p.notes ?? ""}`,
+      search: `${p.name} ${p.key} ${p.base_url ?? ""} ${PROVIDER_KIND_LABELS[p.kind]} ${humanise(p.status)} ${p.notes ?? ""}`,
       facets: { status: p.status, kind: p.kind, credential },
       sort: {
         provider: p.name,
@@ -80,7 +82,7 @@ export default async function IntegrationsPage(props: PageProps<"/admin/integrat
       },
       export: {
         provider: `${p.name} (${p.key})`,
-        kind: p.kind === "mock" ? "Simulated" : "HTTP",
+        kind: PROVIDER_KIND_LABELS[p.kind],
         status: humanise(p.status),
         credential: CREDENTIAL_LABELS[credential],
       },
@@ -88,7 +90,13 @@ export default async function IntegrationsPage(props: PageProps<"/admin/integrat
         provider: (
           <div className="flex items-center gap-3">
             <span aria-hidden className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-surface-200 text-foreground-lighter">
-              {p.kind === "mock" ? <FlaskConicalIcon className="size-4" /> : <CloudIcon className="size-4" />}
+              {p.kind === "mock" ? (
+                <FlaskConicalIcon className="size-4" />
+              ) : p.kind === "file" ? (
+                <FileArchiveIcon className="size-4" />
+              ) : (
+                <CloudIcon className="size-4" />
+              )}
             </span>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
@@ -102,7 +110,7 @@ export default async function IntegrationsPage(props: PageProps<"/admin/integrat
         ),
         kind: (
           <div>
-            {p.kind === "mock" ? "Simulated" : "HTTP"}
+            {PROVIDER_KIND_LABELS[p.kind]}
             {p.base_url ? <div className="max-w-56 truncate text-xs text-foreground-lighter">{p.base_url}</div> : null}
           </div>
         ),
@@ -137,13 +145,7 @@ export default async function IntegrationsPage(props: PageProps<"/admin/integrat
       <PageHeader
         title="Integration Settings"
         description="Business data providers: connection, credentials, capabilities, licence-permitted uses, limits and costs."
-        meta={
-          execution.mode === "live" ? (
-            <StatusBadge tone="warning">Live mode</StatusBadge>
-          ) : (
-            <StatusBadge tone="info">Simulation mode</StatusBadge>
-          )
-        }
+        meta={execution.mode === "live" ? <StatusBadge tone="warning">Live mode</StatusBadge> : undefined}
         actions={
           <Button asChild>
             <Link href="/admin/integrations/new">
@@ -227,10 +229,7 @@ export default async function IntegrationsPage(props: PageProps<"/admin/integrat
                 key: "kind",
                 label: "Type",
                 allLabel: "Any type",
-                options: [
-                  { value: "mock", label: "Simulated" },
-                  { value: "http", label: "HTTP" },
-                ],
+                options: PROVIDER_KINDS.map((k) => ({ value: k, label: PROVIDER_KIND_LABELS[k] })),
               },
               {
                 key: "credential",

@@ -21,7 +21,7 @@ Controls (`EMAIL_ENGINE.md` §3–4):
 | --- | --- |
 | Consent | Per-address `consent_basis` with evidence. `none` and `unknown` are ineligible. Checked immediately before every commercial message |
 | Inferred consent from conspicuous publication | Disabled until an organisation-level policy is approved after legal review. Even then each use needs recorded evidence (conspicuous publication, no "no marketing" statement, relevance to the holder's business role) and human verification. **Public availability alone is never consent** |
-| No harvested lists | Contact sources are recorded per address. Sources flagged as harvested are ineligible. Provider contact data is reviewed for this before a provider is approved |
+| No harvested lists | Contact sources are recorded per address. Sources flagged as harvested are ineligible. Provider contact data is reviewed for this before a provider is approved. Website email lookups are the owner's exception (below): off until an owner turns them on, and their addresses still need consent |
 | Sender identification | Approved commercial templates must contain the sender block (validated at approval) |
 | Unsubscribe | Signed one-click link and `List-Unsubscribe` headers. Processed immediately. Tokens valid for at least 30 days |
 | Proof | Consent evidence, eligibility checks and send records are retained (§9) |
@@ -32,6 +32,23 @@ Controls (`EMAIL_ENGINE.md` §3–4):
 - Every commercial email carries a system footer with the company's legal name, ABN, postal address and contact address, and a signed unsubscribe link plus `List-Unsubscribe` headers (RFC 8058). Unsubscribes are processed immediately and links stay valid for 400 days.
 - Suppression across campaigns; removing a recipient's own request needs new express consent recorded afterwards.
 - Eligibility is re-checked immediately before every commercial message, in the send transaction.
+
+### Website email lookups (owner decision, 2026-12-15)
+
+**What it is.** Staff can ask the system to read a business's own website for the email addresses it publishes: on the business's page (Contacts, *Find email on website*) or for up to 100 businesses at a time (business list, *Find missing emails*: active businesses with a website, no email address and no lookup in the last 30 days). The owner asked for it because an email address is needed for every prospect and the scraped listings carry none.
+
+**What this departs from.** Until this decision the rules above said that address-harvesting software must not be used. The Spam Act prohibits using address-harvesting software, or lists made with it, in connection with unsolicited commercial email, and an automated website lookup can be seen as such software. The owner chose to build it anyway, behind a switch only an owner can turn on, and chose **not** to require a legal-review reference to turn it on. The decision and its risk are recorded here and, with the owner's reason, in the audit log for every change of the switch (`compliance.website_lookups_changed`). Addresses found this way are not marked harvested; they are treated like any other contact without consent.
+
+**Controls.**
+- **Off by default.** Only an owner can turn lookups on (Admin → Compliance → Website lookups), with a reason. Turning them on allows reading business websites and nothing else: email, provider calls and payments stay in simulation. Turning them off stops queued lookups before any site is read (the worker checks again for every business).
+- **Test businesses** never cause a request: they get a simulated result on a reserved `.example` address, whether lookups are on or off.
+- **Only the business's own site.** The domain on record and its `www.` form, over http or https on the standard ports, through the same guarded fetcher as provider calls (no private or reserved addresses, the checked address pinned for the connection). A redirect to another domain ends the lookup. Social, directory and site-builder domains (Facebook, Yelp, Wix sites and so on) are not read.
+- **robots.txt is obeyed** for the `ReputationIQ` token (otherwise `*`). A server error on robots.txt counts as "do not read". The requests identify themselves in the User-Agent.
+- **Little is read.** The home page and at most three same-site contact or about pages, each capped in size and time, HTML or plain text only.
+- **Only what the site shows.** Addresses are taken from mailto links, visible text and schema.org `email` values. Addresses a site hides from automated readers (scripts, Cloudflare email protection, "name [at] domain") are not decoded.
+- **Only the business's addresses.** Kept: the business's own domain, or a common personal mail service (Gmail, BigPond and similar). Addresses on any other domain, such as a web developer's credit, are skipped. At most 10 per business.
+- **No consent.** Found addresses are saved as contacts with source `website` and the page they were found on (APP 7: the source can be disclosed on request). Like every contact they are ineligible for commercial email until consent is recorded: express consent, or inferred consent from conspicuous publication under the owner's policy, verified by a second person.
+- **"No unsolicited email" notices.** If a page read says the business does not want unsolicited commercial email, its addresses are marked, and inferred consent from publication is refused for them (`private.marketing_eligibility`).
 
 ## 3. Privacy Act 1988 (Cth) and the Australian Privacy Principles
 
@@ -52,6 +69,9 @@ The company should confirm whether it is an APP entity (the turnover threshold, 
 - **Notifiable Data Breaches scheme:** an incident response runbook (Phase 9) covers assessment within 30 days and notification to the OAIC and affected individuals for eligible breaches.
 - **Privacy and Other Legislation Amendment Act 2024:** our understanding is that it introduced a statutory tort for serious invasions of privacy and transparency obligations about automated decisions that significantly affect individuals, with the latter commencing 10 December 2026. Automated outreach eligibility and negotiation decisions may be in scope. **Legal advisers should confirm applicability**, and the privacy policy should describe these decisions if so.
 - **Reviewer personal information:** review text and reviewer display names are used only for assessing a dispute, only where the licence permits storage, and are deleted at `retain_until`.
+  - **Exception: the Google Maps scrape (owner decision, 2026-12-15).** It stores reviewers' full names as Google showed them, for 3,650 days, with no licence (`DATA_IMPORTS.md` §9).
+  - The names were collected by scraping, and the reviewers were not told (APP 3 and APP 5). The owner accepted this risk for the proof of concept.
+  - Legal advisers should review it before the data is used for anything else.
 
 ## 4. Australian Consumer Law (Competition and Consumer Act 2010, Sch 2)
 
@@ -142,6 +162,11 @@ A provider subscription does not by itself grant rights to collect, store, analy
   - No name, address, rating or review is stored. A person opens a place to see them live, as with a business's live listing.
   - Sweeps never create businesses or contacts, and a place found is not a lead. Reviews must still be retrieved under a licence that allows analysis, and a potential violation confirmed by a person, before anything follows (Phase 3).
   - This is a search through Google's published APIs within their quotas, not scraping.
+- **The one exception: the Google Maps scrape (owner decision, 2026-12-15).**
+  - The owner chose to store Google Maps listings and reviews collected by scraping (scrape.ly), so the proof of concept runs on real Perth businesses. Google's terms do not permit scraping or storing this content, so it has no licence, and the import records "None (scraped)" with that statement.
+  - It is recorded under a provider configuration of kind `file`, which is never called. Its capabilities stay disabled, and it cannot be edited. It allows discovery, display and analysis, but not outreach or ML training, for 3,650 days.
+  - Reviewer names are kept (§3). Reviewer IDs, profile links, photos, owner replies and images are not.
+  - Imports need `businesses.manage` and `providers.manage`, and every import is audited (`DATA_IMPORTS.md` §9).
 - **Real and synthetic kept apart.**
   - A synthetic provider links only synthetic businesses, and a real provider only real ones.
   - A live listing comes only from a provider whose synthetic flag matches the business.
@@ -184,6 +209,7 @@ Intended production regions: Supabase `ap-southeast-2` (Sydney) and Vercel funct
 | Swept place IDs (`known_places`) | Kept; place IDs only | **Implemented** (Perth POC) |
 | Low-rated flags (place matched a rating threshold on a date) | Per licence (`retain_until`); never stored when the licence does not allow storage and analysis | **Implemented** (Perth POC) |
 | Import records and batch results (counts only, no row content) | Kept; idle imports are failed after 24 hours | **Implemented** (Perth POC) |
+| Google Maps scrape: listing snapshots, reviews and reviewer names | 3,650 days from import (`retain_until`); no licence, by owner decision of 2026-12-15 | **Implemented** (Perth POC) |
 
 Purges run as bounded background jobs and are audited by count, not by content.
 

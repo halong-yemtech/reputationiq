@@ -1,4 +1,4 @@
-import { CodeIcon, EyeIcon, FileTextIcon, GitBranchIcon, LockIcon, MailIcon } from "lucide-react";
+import { CodeIcon, EyeIcon, FileTextIcon, GitBranchIcon, LockIcon, MailCheckIcon, MailIcon } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -7,11 +7,13 @@ import { DateTime } from "@/components/common/date-time";
 import { BackLink, SectionCard } from "@/components/common/detail";
 import { PageHeader } from "@/components/common/page-header";
 import { StatusBadge, humanise, toneForStatus } from "@/components/common/status-badge";
+import { DeliverabilityReportView } from "@/components/outreach/deliverability-report";
 import { TemplateVersionActions } from "@/components/outreach/template-actions";
 import { TemplateEditor } from "@/components/outreach/template-editor";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { fetchEmailTemplate, fetchProfileNames, fetchSendingIdentities } from "@/lib/data/queries";
+import { assessTemplate } from "@/lib/email/deliverability";
 import { renderTemplate } from "@/lib/email/template";
 import { SAMPLE_VARIABLES, TEMPLATE_CATEGORY_LABELS, type TemplateCategory } from "@/lib/email/variables";
 import { createClient } from "@/lib/supabase/server";
@@ -135,6 +137,7 @@ export default async function EmailTemplatePage(props: PageProps<"/email/templat
               <TemplateEditor
                 key={selected?.id ?? "new"}
                 templateId={template.id}
+                category={template.category}
                 initial={{
                   versionId: selected?.id,
                   subject: selected?.subject ?? "",
@@ -197,6 +200,18 @@ export default async function EmailTemplatePage(props: PageProps<"/email/templat
                   ) : (
                     <p className="text-destructive">{preview && !preview.ok ? preview.error : null}</p>
                   )}
+                  <h3 className="flex items-center gap-2 pt-2 text-[13px] font-semibold text-foreground">
+                    <MailCheckIcon className="size-3.5 text-foreground-lighter" aria-hidden />
+                    Deliverability check
+                  </h3>
+                  <DeliverabilityReportView
+                    report={assessTemplate({
+                      subject: selected.subject,
+                      text_body: selected.text_body,
+                      html_body: selected.html_body,
+                      category: template.category,
+                    })}
+                  />
                 </div>
               </div>
             )}

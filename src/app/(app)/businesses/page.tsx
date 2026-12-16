@@ -19,6 +19,7 @@ import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
 import { BusinessOverviewTiles, BusinessOverviewTilesSkeleton } from "@/components/businesses/business-overview";
 import { EnrichmentBadges } from "@/components/businesses/enrichment-badges";
+import { FindMissingEmailsButton } from "@/components/businesses/find-missing-emails-button";
 import { StageBadge } from "@/components/businesses/stage-badge";
 import { StageFilter, StageFilterFallback } from "@/components/businesses/stage-filter";
 import { AccessDenied } from "@/components/common/access-denied";
@@ -34,7 +35,7 @@ import { TablePreferences, TablePreferencesMenu, type TableColumnOption } from "
 import { ViewToggle } from "@/components/common/view-toggle";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { BUSINESS_PAGE_SIZES, LOW_RATING, type BusinessFilters as Filters } from "@/lib/data/queries";
+import { BUSINESS_PAGE_SIZES, LOW_RATING, fetchOutreachPolicy, type BusinessFilters as Filters } from "@/lib/data/queries";
 import { AU_STATES, INDUSTRIES, industryName } from "@/lib/discovery/reference";
 import { createClient } from "@/lib/supabase/server";
 import { parseTablePreferences, tablePreferenceCookie } from "@/lib/table-preferences";
@@ -250,13 +251,17 @@ export default async function BusinessesPage(props: PageProps<"/businesses">) {
   // Statistics load beside the list rather than after it (and, with a stage chosen, the counts for the Stage filter).
   preloadListStatistics("businesses", org.organisation_id, statFilters);
   if (filters.stage) preloadListStatistics("businesses", org.organisation_id, { ...statFilters, stage: undefined });
+  const client = await createClient();
+  // The Find missing emails button needs to know whether an owner has turned website lookups on.
+  const lookupPolicyPromise = can(org, "contacts.manage") ? fetchOutreachPolicy(client, org.organisation_id).catch(() => null) : null;
   const list = await loadBusinessList(
-    await createClient(),
+    client,
     org.organisation_id,
     filters,
     { page: raw.page, size: pick("size"), cursor: parsed.cursor, view: view === "cards" ? "cards" : undefined },
     { contacts, reviews },
   );
+  const lookupPolicy = await lookupPolicyPromise;
   const prefs = parseTablePreferences((await cookies()).get(tablePreferenceCookie("businesses"))?.value);
   const filtering = Boolean(
     filters.q ||
@@ -320,6 +325,7 @@ export default async function BusinessesPage(props: PageProps<"/businesses">) {
               <ListAnalysis list="businesses" orgId={org.organisation_id} filtered={filtering} filters={statFilters} size="sm" />
             </Suspense>
             <ViewToggle value={view} />
+            {lookupPolicy ? <FindMissingEmailsButton organisationId={org.organisation_id} enabled={lookupPolicy.allow_website_lookups} /> : null}
             <Button variant="outline" size="sm" asChild>
               <Link href="/businesses/duplicates">
                 <CopyIcon /> Possible duplicates

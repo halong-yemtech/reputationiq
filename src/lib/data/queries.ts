@@ -3,6 +3,8 @@ import { z } from "zod";
 import { ACTOR_TYPES, activityEventSchema } from "@/lib/events/envelope";
 import { controlCentreSnapshotSchema, type ControlCentreSnapshot } from "@/lib/control-centre/snapshot";
 import { discoveryCriteriaSchema } from "@/lib/discovery/criteria";
+import { DATASET_KEYS } from "@/lib/imports/datasets";
+import { PROVIDER_KINDS } from "@/lib/providers/types";
 
 /**
  * Read queries shared by Server Components (initial render) and Client
@@ -324,7 +326,7 @@ export const providerConfigRowSchema = z.object({
   id: z.uuid(),
   key: z.string(),
   name: z.string(),
-  kind: z.enum(["mock", "http"]),
+  kind: z.enum(PROVIDER_KINDS),
   status: z.enum(["draft", "approved", "suspended", "retired"]),
   priority: z.number().int(),
   base_url: z.string().nullable(),
@@ -416,7 +418,7 @@ export const providerOverviewRowSchema = z.object({
   id: z.uuid(),
   key: z.string(),
   name: z.string(),
-  kind: z.enum(["mock", "http"]),
+  kind: z.enum(PROVIDER_KINDS),
   status: z.string(),
   priority: z.number().int(),
   is_synthetic: z.boolean(),
@@ -1617,6 +1619,9 @@ export const contactSchema = z.object({
   provider_key: z.string().nullable(),
   permitted_uses: z.array(z.string()),
   is_harvested: z.boolean(),
+  // Website lookups (20261215000300); defaults keep older databases readable.
+  no_marketing_notice: z.boolean().default(false),
+  last_fetched_at: z.string().nullable().default(null),
   status: z.string(),
   status_reason: z.string().nullable(),
   is_synthetic: z.boolean(),
@@ -1664,12 +1669,51 @@ export const outreachPolicySchema = z.object({
   legal_review_reference: z.string().nullable(),
   changed_by: z.uuid().nullable(),
   changed_at: z.string().nullable(),
+  // Website email lookups (20261215000300); off when the database predates them.
+  allow_website_lookups: z.boolean().default(false),
+  website_lookups_changed_by: z.uuid().nullable().default(null),
+  website_lookups_changed_at: z.string().nullable().default(null),
 });
 export type OutreachPolicy = z.infer<typeof outreachPolicySchema>;
 
 export async function fetchOutreachPolicy(client: SupabaseClient, orgId: string): Promise<OutreachPolicy> {
   const data = check("get_outreach_policy", await client.rpc("get_outreach_policy", { p_organisation_id: orgId }));
   return outreachPolicySchema.parse(data);
+}
+
+export const EMAIL_LOOKUP_COLUMNS =
+  "business_id, status, domain, pages_checked, emails_found, emails_added, no_marketing_notice, detail, is_simulated, requested_at, checked_at";
+export const emailLookupSchema = z.object({
+  business_id: z.uuid(),
+  status: z.enum([
+    "requested",
+    "found",
+    "none_found",
+    "robots_blocked",
+    "unreachable",
+    "redirected_elsewhere",
+    "not_own_site",
+    "no_website",
+    "lookups_off",
+  ]),
+  domain: z.string().nullable(),
+  pages_checked: z.number().int(),
+  emails_found: z.number().int(),
+  emails_added: z.number().int(),
+  no_marketing_notice: z.boolean(),
+  detail: z.string().nullable(),
+  is_simulated: z.boolean(),
+  requested_at: z.string(),
+  checked_at: z.string().nullable(),
+});
+export type EmailLookup = z.infer<typeof emailLookupSchema>;
+
+/** The latest website email lookup for a business (RLS: contacts.read); null when none, or before the migration. */
+export async function fetchEmailLookup(client: SupabaseClient, businessId: string): Promise<EmailLookup | null> {
+  const result = await client.from("website_email_lookups").select(EMAIL_LOOKUP_COLUMNS).eq("business_id", businessId).maybeSingle();
+  if (result.error && (result.error.code === "PGRST205" || result.error.code === "42P01")) return null;
+  const data = check("website_email_lookups", result);
+  return data ? emailLookupSchema.parse(data) : null;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1997,6 +2041,79 @@ export type DeliveryStats = z.infer<typeof deliveryStatsSchema>;
 export async function fetchDeliveryStats(client: SupabaseClient, orgId: string, days = 30): Promise<DeliveryStats> {
   const data = check("get_email_delivery_stats", await client.rpc("get_email_delivery_stats", { p_organisation_id: orgId, p_days: days }));
   return deliveryStatsSchema.parse(data);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Deliverability: warm-up, pacing, reputation, DNS                           */
+/* -------------------------------------------------------------------------- */
+
+const reputationSchema = z.object({
+  sent: z.number().int(),
+  delivered: z.number().int(),
+  hard_bounced: z.number().int(),
+  soft_bounced: z.number().int(),
+  complained: z.number().int(),
+});
+export type IdentityReputation = z.infer<typeof reputationSchema>;
+
+export const dnsCheckResultSchema = z.object({
+  key: z.enum(["spf", "dkim", "dmarc", "mx", "return_path"]),
+  status: z.enum(["pass", "warn", "fail"]),
+  host: z.string(),
+  expected: z.string(),
+  found: z.array(z.string()),
+  detail: z.string(),
+});
+
+export const deliverabilityIdentitySchema = z.object({
+  id: z.uuid(),
+  label: z.string(),
+  provider_key: z.string(),
+  status: z.enum(["pending_verification", "approved", "suspended", "retired"]),
+  status_reason: z.string().nullable(),
+  is_synthetic: z.boolean(),
+  from_address: z.string(),
+  from_domain: z.string(),
+  reply_domain: z.string(),
+  daily_limit: z.number().int(),
+  per_minute_limit: z.number().int(),
+  min_gap_seconds: z.number().int(),
+  per_domain_hourly_limit: z.number().int(),
+  warmup_enabled: z.boolean(),
+  warmup_started_on: z.string().nullable(),
+  warmup_day: z.number().int().nullable(),
+  today_cap: z.number().int(),
+  sent_today: z.number().int(),
+  queued: z.number().int(),
+  last_sent_at: z.string().nullable(),
+  week: reputationSchema,
+  month: reputationSchema,
+  spf_verified: z.boolean(),
+  dkim_verified: z.boolean(),
+  dmarc_verified: z.boolean(),
+  mx_verified: z.boolean(),
+  return_path_verified: z.boolean(),
+  spf_include: z.string(),
+  dkim_records: z.array(z.string()),
+  return_path_host: z.string(),
+  inbound_mx_host: z.string(),
+  dns_checked_at: z.string().nullable(),
+  // Stored by the DNS job; an unreadable value shows as "not checked".
+  dns_results: z.array(dnsCheckResultSchema).nullable().catch(null),
+});
+export type DeliverabilityIdentity = z.infer<typeof deliverabilityIdentitySchema>;
+
+export const deliverabilitySchema = z.object({
+  today: z.string(),
+  thresholds: z.object({ bounce_suspend_bp: z.number().int(), complaint_suspend_bp: z.number().int(), min_sample: z.number().int() }),
+  identities: z.array(deliverabilityIdentitySchema),
+  suppressions_30d: z.record(z.string(), z.number().int()),
+});
+export type Deliverability = z.infer<typeof deliverabilitySchema>;
+
+export async function fetchDeliverability(client: SupabaseClient, orgId: string): Promise<Deliverability> {
+  const data = check("get_deliverability", await client.rpc("get_deliverability", { p_organisation_id: orgId }));
+  return deliverabilitySchema.parse(data);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -2610,6 +2727,61 @@ export type SalesPipeline = z.infer<typeof salesPipelineSchema>;
 export async function fetchSalesPipeline(client: SupabaseClient, orgId: string): Promise<SalesPipeline> {
   const data = check("get_sales_pipeline", await client.rpc("get_sales_pipeline", { p_organisation_id: orgId }));
   return salesPipelineSchema.parse(data);
+}
+
+// ---------------------------------------------------------------------------
+// Deal journey: first email to paid invoice, one row per business
+// ---------------------------------------------------------------------------
+
+const journeyTime = z.string().nullable();
+export const dealJourneySchema = z.object({
+  business_id: z.uuid(),
+  business_name: z.string(),
+  suburb: z.string().nullable(),
+  state: z.string().nullable(),
+  is_synthetic: z.boolean(),
+  emailed_at: journeyTime,
+  delivered_at: journeyTime,
+  emails_sent: z.number().int(),
+  bounced: z.boolean(),
+  suppressed: z.boolean(),
+  replied_at: journeyTime,
+  last_inbound_at: journeyTime,
+  conversation_id: z.uuid().nullable(),
+  conversation_status: z.string().nullable(),
+  negotiation_id: z.uuid().nullable(),
+  negotiation_status: z.string().nullable(),
+  negotiating_at: journeyTime,
+  agreement_id: z.uuid().nullable(),
+  agreement_status: z.string().nullable(),
+  agreement_sent_at: journeyTime,
+  agreed_at: journeyTime,
+  cases_total: z.number().int(),
+  cases_submitted: z.number().int(),
+  submitted_at: journeyTime,
+  cases_unsuccessful: z.number().int(),
+  removals_verified: z.number().int(),
+  verified_at: journeyTime,
+  uninvoiced_cents: numeric,
+  invoice_id: z.uuid().nullable(),
+  invoice_status: z.string().nullable(),
+  invoiced_at: journeyTime,
+  invoiced_cents: numeric,
+  paid_cents: numeric,
+  paid_at: journeyTime,
+  overdue: z.boolean(),
+  last_activity_at: journeyTime,
+});
+export type DealJourney = z.infer<typeof dealJourneySchema>;
+
+export async function fetchDealJourneys(client: SupabaseClient, orgId: string): Promise<DealJourney[]> {
+  const data = check("get_deal_journeys", await client.rpc("get_deal_journeys", { p_organisation_id: orgId }));
+  return z.array(dealJourneySchema).parse(data);
+}
+
+export async function fetchDealJourney(client: SupabaseClient, businessId: string): Promise<DealJourney | null> {
+  const data = check("get_deal_journey", await client.rpc("get_deal_journey", { p_business_id: businessId }));
+  return dealJourneySchema.nullable().parse(data);
 }
 
 // ---------------------------------------------------------------------------
@@ -3577,11 +3749,11 @@ export async function fetchListStatistics(
 // Perth data POC: open-data imports, Google place links, market map
 // ---------------------------------------------------------------------------
 export const BUSINESS_IMPORT_COLUMNS =
-  "id, dataset, status, file_name, region_label, licence, attribution, batches_received, items_received, businesses_created, businesses_matched, businesses_enriched, candidates_created, items_unmatched, items_ambiguous, items_invalid, failure_reason, is_synthetic, started_at, finished_at";
+  "id, dataset, status, file_name, region_label, licence, attribution, batches_received, items_received, businesses_created, businesses_matched, businesses_enriched, candidates_created, items_unmatched, items_ambiguous, items_invalid, reviews_received, reviews_stored, reviews_skipped, failure_reason, is_synthetic, started_at, finished_at";
 
 const businessImportSchema = z.object({
   id: z.uuid(),
-  dataset: z.enum(["osm", "abr"]),
+  dataset: z.enum(DATASET_KEYS),
   status: z.enum(["running", "completed", "failed", "cancelled"]),
   file_name: z.string().nullable(),
   region_label: z.string(),
@@ -3596,6 +3768,9 @@ const businessImportSchema = z.object({
   items_unmatched: z.number().int(),
   items_ambiguous: z.number().int(),
   items_invalid: z.number().int(),
+  reviews_received: z.number().int(),
+  reviews_stored: z.number().int(),
+  reviews_skipped: z.number().int(),
   failure_reason: z.string().nullable(),
   is_synthetic: z.boolean(),
   started_at: z.string(),
@@ -3785,7 +3960,7 @@ const marketProviderSchema = z.object({
   id: z.uuid(),
   key: z.string(),
   name: z.string(),
-  kind: z.enum(["mock", "http"]),
+  kind: z.enum(PROVIDER_KINDS),
   is_synthetic: z.boolean(),
   fx_rate_to_aud: z.coerce.number(),
   provider_capabilities: z.array(
@@ -3900,7 +4075,7 @@ const sweepProviderSchema = z.object({
   id: z.uuid(),
   key: z.string(),
   name: z.string(),
-  kind: z.enum(["mock", "http"]),
+  kind: z.enum(PROVIDER_KINDS),
   is_synthetic: z.boolean(),
   store_place_ids: z.boolean(),
   fx_rate_to_aud: z.coerce.number(),

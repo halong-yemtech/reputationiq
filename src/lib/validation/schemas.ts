@@ -2,6 +2,7 @@ import { z } from "zod";
 import { ROLE_KEYS } from "@/lib/auth/permissions";
 import { AUTOMATION_CONTROL_KEYS } from "@/lib/jobs/types";
 import { INDUSTRY_KEYS, STATE_CODES } from "@/lib/discovery/reference";
+import { DATASET_KEYS } from "@/lib/imports/datasets";
 import { ACTOR_TYPES } from "@/lib/events/envelope";
 import { CLASSIFICATIONS } from "@/lib/intelligence/classification";
 import { scoringConfigSchema } from "@/lib/intelligence/scoring";
@@ -675,6 +676,11 @@ export const outreachPolicyFormSchema = z
   });
 export const contactFetchSchema = z.object({ businessId: z.uuid() });
 
+/** Website email lookups (owner decision of 2026-12-15). */
+export const emailLookupSchema = z.object({ businessId: z.uuid() });
+export const emailLookupsSchema = z.object({ organisationId: z.uuid(), limit: z.number().int().min(1).max(200).default(100) });
+export const websiteLookupPolicySchema = z.object({ organisationId: z.uuid(), enabled: z.boolean(), reason: decision });
+
 const audSchema = z.coerce.number().int("Whole numbers only.");
 export const sendingIdentitySchema = z.object({
   organisationId: z.uuid(),
@@ -687,7 +693,7 @@ export const sendingIdentitySchema = z.object({
     .trim()
     .toLowerCase()
     .regex(/^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/, "Enter a domain such as reply.outreach.example."),
-  providerKey: z.enum(["simulated", "resend"]),
+  providerKey: z.enum(["simulated", "mailersend", "resend"]),
   companyName: z.string().trim().min(2).max(200),
   companyAbn: z.string().trim().max(20).optional(),
   postalAddress: z.string().trim().min(10, "Give a postal address (at least 10 characters).").max(300),
@@ -701,6 +707,29 @@ export const identityStatusSchema = z.object({
   status: z.enum(["approved", "suspended", "retired"]),
   reason: optionalNote,
 });
+
+export const identityDnsCheckSchema = z.object({ identityId: z.uuid() });
+const dnsName = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(/^[a-z0-9_]([a-z0-9_-]{0,62}\.)*[a-z0-9_-]{1,63}$/, "Enter a DNS name such as ms1._domainkey.example.com.au.");
+export const identityDeliverabilitySchema = z.object({
+  identityId: z.uuid(),
+  warmupEnabled: z.boolean(),
+  minGapSeconds: z.coerce.number().int("Whole seconds.").min(0).max(3600),
+  perDomainHourlyLimit: z.coerce.number().int("A whole number.").min(1).max(1000),
+  spfInclude: dnsName,
+  dkimRecords: z.string().max(1100),
+  returnPathHost: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/, "One label, such as mta."),
+  inboundMxHost: dnsName,
+  reason: z.string().trim().max(1000).optional(),
+});
+export type IdentityDeliverabilityValues = z.input<typeof identityDeliverabilitySchema>;
 
 export const emailTemplateSchema = z.object({
   organisationId: z.uuid(),
@@ -1156,7 +1185,7 @@ export const requestForecastSchema = z.object({
 // ---------------------------------------------------------------------------
 export const startBusinessImportSchema = z.object({
   organisationId: z.uuid(),
-  dataset: z.enum(["osm", "abr"]),
+  dataset: z.enum(DATASET_KEYS),
   regionLabel: z.string().trim().min(1, "Name the region, such as Perth.").max(80),
   fileName: z.string().trim().max(200).optional().default(""),
   isSynthetic: z.boolean(),
