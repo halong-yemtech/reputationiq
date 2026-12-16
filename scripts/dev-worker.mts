@@ -1,9 +1,13 @@
 /**
  * Local substitute for Supabase Cron → pg_net → /api/internal/worker.
- * Calls the worker endpoint of a running `pnpm dev` server on an interval.
+ * Calls the worker endpoint of a running `pnpm dev` server, waiting the
+ * interval after each run finishes, so runs never overlap (a run against a
+ * hosted database can take longer than the interval).
  *
- *   pnpm worker:dev            (every 5 s)
+ *   pnpm worker:dev            (5 s between runs)
  *   pnpm worker:dev --once
+ *
+ * Settings come from .env, then .env.local, which wins.
  */
 import { parseArgs } from "node:util";
 
@@ -36,6 +40,7 @@ async function tick(): Promise<void> {
 }
 
 await tick();
-if (!values.once) {
-  setInterval(() => void tick(), intervalMs);
+while (!values.once) {
+  await new Promise((resolve) => setTimeout(resolve, intervalMs));
+  await tick();
 }

@@ -25,12 +25,12 @@ cp .env.example .env.local          # then fill in the values printed by `supaba
 #   WORKER_SECRET (32+ random characters), LIVE_SIDE_EFFECTS_ENABLED=false
 pnpm staff:create --email you@example.com --name "Your Name"   # prints a one-time password
 pnpm dev                            # http://localhost:3000; sign in, create the organisation
-pnpm worker:dev                     # stands in for Supabase Cron → worker (POSTs every 5 s; --interval to change)
+pnpm worker:dev                     # stands in for Supabase Cron → worker (5 s between runs; --interval to change)
 ```
 
 Public sign-up is disabled (`enable_signup: false` in `supabase/config.jsonc`). Staff accounts are created by an administrator with `pnpm staff:create` and added to an organisation from **Administration → Staff**.
 
-The local stack runs `pg_cron`, but its worker trigger does nothing until the Vault secrets in §4.3 exist, which is why `pnpm worker:dev` is used locally. `pnpm db:reset` re-applies all migrations to an empty database.
+The local stack runs `pg_cron`, but its worker trigger does nothing until the Vault secrets in §4.3 exist, which is why `pnpm worker:dev` is used locally. `pnpm worker:dev` and `pnpm staff:create` read `.env`, then `.env.local` (which wins); each worker run finishes before the next starts, so it can also stand in for the scheduler against a hosted project until a deployed worker is connected. `pnpm db:reset` re-applies all migrations to an empty database.
 
 ### Synthetic test data in a development project
 
@@ -129,7 +129,7 @@ To rotate the worker secret: set the new value in Vercel, redeploy, then update 
 
 The app serves one company; there is no organisation to choose or switch in the interface. (Every row still carries the company's id, because row security, audit and the safety gates are built on it.)
 
-1. With production values in a local `.env.local` (never committed; the script reads only that file), run `pnpm staff:create --email <owner email> --name "<name>" --company "<company name>"`. This creates the owner account and the company, once; the script refuses `--company` when a company already exists. The one-time password is printed once. Kill switches start **paused** and the execution mode is `simulation`.
+1. With production values in a local `.env` or `.env.local` (never committed; the script reads `.env`, then `.env.local`, which wins), run `pnpm staff:create --email <owner email> --name "<name>" --company "<company name>"`. This creates the owner account and the company, once; the script refuses `--company` when a company already exists. The one-time password is printed once. Kill switches start **paused** and the execution mode is `simulation`.
 2. The owner signs in and sets up MFA.
 3. Add staff with `pnpm staff:create` (without `--company`), then give them a role under **Administration → Staff**. Until then they see "Your access isn't set up yet".
 
