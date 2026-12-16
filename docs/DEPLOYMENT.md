@@ -142,7 +142,7 @@ The app serves one company; there is no organisation to choose or switch in the 
 
 ## 5. Going live (separate approvals)
 
-Work through `PRODUCTION_READINESS.md` first: the **Go-live Readiness** page must show no blocking items, and the rehearsal there must be recorded.
+Rehearse the deployment on staging first and record the result in `PROGRESS.md`.
 
 Live side effects need **all** of the following. Each is a deliberate, recorded owner decision:
 
@@ -162,4 +162,4 @@ Any one of these can be reverted on its own to stop live effects. The fastest is
 
 ## 7. Scaling notes
 
-The worker runs inside a Vercel function with a 60 s `maxDuration` and a 45 s default work budget, at most 2 concurrent runs (enforced in `private.trigger_worker`). Throughput has been **measured only on PGlite** (`TESTING.md` §5), which is not representative of Supabase. Before relying on larger volumes, run the synthetic load test against staging and record the results in `PROGRESS.md`. Large discovery and simulation jobs are split into bounded, resumable jobs and never run inside a single request.
+The worker runs inside a Vercel function with a 60 s `maxDuration` and a 45 s default work budget, at most 2 concurrent runs (enforced in `private.trigger_worker`). Throughput has been **measured only on PGlite**, which is not representative of Supabase. Before relying on larger volumes, run the synthetic load test against staging and record the results in `PROGRESS.md`. Large discovery and simulation jobs are split into bounded, resumable jobs and never run inside a single request.
