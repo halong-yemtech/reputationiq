@@ -23,8 +23,11 @@ import { PageFetchError, type PageFetcher, type PageFetchResult } from "./fetche
 export const ROBOTS_TOKEN = "ReputationIQ";
 export const MAX_PAGES = 4;
 export const MAX_ADDRESSES = 10;
-const PAGE_TIMEOUT_MS = 6_000;
-const ROBOTS_TIMEOUT_MS = 4_000;
+// Small-business sites on shared hosting often take 4 to 6 s, mostly a redirect
+// to www. first. With 4 s and 6 s, 37 of the first 98 hosted lookups ended
+// "did not answer in time".
+const PAGE_TIMEOUT_MS = 10_000;
+const ROBOTS_TIMEOUT_MS = 8_000;
 /** Do not start another page with less than this left. */
 const MIN_REMAINING_MS = PAGE_TIMEOUT_MS + 1_000;
 
