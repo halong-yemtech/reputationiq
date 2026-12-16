@@ -34,8 +34,10 @@ const SELF_SCOPED = new Set(["create_organisation", "get_session_context", "get_
 beforeAll(async () => {
   const result = await runSimulation({
     name: "Security sweep",
-    businesses_per_segment: 20,
-    max_pages_per_segment: 1,
+    // Only reviews rated 1 to 3 stars are cases, so a market this size qualifies
+    // about 11 leads: enough for replies to reach a quote on every run.
+    businesses_per_segment: 40,
+    max_pages_per_segment: 2,
     max_qualified: 12,
     reply_rate: 0.9,
     acceptance_rate: 1,

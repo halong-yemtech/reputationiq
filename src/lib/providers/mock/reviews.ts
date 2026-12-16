@@ -91,11 +91,16 @@ const pick = <T,>(items: readonly T[], r: number): T => items[Math.min(items.len
  * Chooses a template for a review with `stars`, from two uniform draws.
  * Low ratings are mostly genuine complaints: about a third carry a potential
  * policy issue, which keeps the synthetic world realistic about how rare
- * disputable reviews are.
+ * disputable reviews are. A few 3-star reviews carry one too, since only
+ * reviews rated 1 to 3 stars can be cases. The occasional 5-star spam is
+ * never a case (a business does not dispute its positive reviews).
  */
 export function chooseTemplate(stars: number, r1: number, r2: number): MockReviewTemplate {
   if (stars >= 4) return r1 < 0.04 ? POLICY_TEMPLATES[0]! : pick(POSITIVE_TEMPLATES, r2);
-  if (stars === 3) return r1 < 0.7 ? pick(NEUTRAL_TEMPLATES, r2) : pick(COMPLAINT_TEMPLATES, r2);
+  if (stars === 3) {
+    if (r1 < 0.62) return pick(NEUTRAL_TEMPLATES, r2);
+    return r1 < 0.9 ? pick(COMPLAINT_TEMPLATES, r2) : pick(POLICY_TEMPLATES, r2);
+  }
   if (r1 < 0.55) return pick(COMPLAINT_TEMPLATES, r2);
   if (r1 < 0.65) return pick(INSUFFICIENT_TEMPLATES, r2);
   return pick(POLICY_TEMPLATES, r2);

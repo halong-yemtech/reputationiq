@@ -5,7 +5,7 @@
  * immutability, merges, retention and the automatic sweep.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { classificationLabel } from "@/lib/intelligence/classification";
+import { classificationLabel, eligibilityFor } from "@/lib/intelligence/classification";
 import { createReviewFetchPageHandler } from "@/lib/jobs/handlers/review-fetch-page";
 import type { JobHandler } from "@/lib/jobs/types";
 import { ALL_TEMPLATES, syntheticReviewText } from "@/lib/providers/mock/reviews";
@@ -79,6 +79,7 @@ describe("review retrieval and assessment", () => {
 
     const reviews = await db.query<{
       review_text: string | null;
+      rating: number;
       is_synthetic: boolean;
       days: number;
       classification: string;
@@ -89,7 +90,7 @@ describe("review retrieval and assessment", () => {
       input_sha256: string;
       content_sha256: string;
     }>(
-      `select c.review_text, c.is_synthetic, extract(day from c.retain_until - now())::int as days, c.content_sha256,
+      `select c.review_text, c.rating, c.is_synthetic, extract(day from c.retain_until - now())::int as days, c.content_sha256,
               a.classification, a.eligibility, a.potential_violation, a.assessor_key, a.assessor_version, a.input_sha256
        from public.review_cache c join public.review_assessments a on a.id = c.current_assessment_id
        where c.business_id = $1`,
@@ -100,8 +101,11 @@ describe("review retrieval and assessment", () => {
       expect(row.is_synthetic).toBe(true);
       expect(row.days).toBeGreaterThanOrEqual(29); // the licence's 30-day retention
       expect(row).toMatchObject({ assessor_key: "rules", assessor_version: "1.1.0", input_sha256: row.content_sha256 });
-      // The assessor reproduces the scenario each synthetic text was written for.
-      expect(row.classification, row.review_text ?? "rating only").toBe(SCENARIO_BY_TEXT.get(row.review_text));
+      // The assessor reproduces the scenario each synthetic text was written for,
+      // except that a 4 or 5 star review is never a case.
+      const scenario = SCENARIO_BY_TEXT.get(row.review_text)!;
+      const expected = row.rating >= 4 && eligibilityFor(scenario) !== "not_eligible" ? "no_identifiable_violation" : scenario;
+      expect(row.classification, `${row.rating} stars: ${row.review_text ?? "rating only"}`).toBe(expected);
       expect(row.potential_violation).toBe(row.eligibility === "potentially_eligible");
     }
 
