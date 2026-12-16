@@ -12,6 +12,8 @@ export const simulationSettingsSchema = z
     soft_bounce_rate: z.number().min(0).max(1).default(0.02),
     complaint_rate: z.number().min(0).max(1).default(0.01),
     reply_rate: z.number().min(0).max(1).default(0.25),
+    /** Set by a simulation scenario so its outcomes replay exactly (see `outcomeKey`). */
+    seed: z.number().int().min(0).max(2_147_483_647).optional(),
   })
   .loose();
 export type SimulationSettings = z.infer<typeof simulationSettingsSchema>;
@@ -29,9 +31,19 @@ const REPLIES: readonly { text: string; autoSubmitted: boolean; subjectPrefix?: 
 ];
 
 /** A number in [0, 1) from a message id and a salt. */
-export function unitHash(messageId: string, salt: string): number {
-  const hex = createHash("sha256").update(`${messageId}:${salt}`).digest("hex").slice(0, 12);
+export function unitHash(key: string, salt: string): number {
+  const hex = createHash("sha256").update(`${key}:${salt}`).digest("hex").slice(0, 12);
   return Number.parseInt(hex, 16) / 2 ** 48;
+}
+
+/**
+ * What a message's simulated outcome is drawn from. Message ids are random, so without a
+ * seed every send is a fresh draw. With a seed, the draw depends only on the seed and the
+ * recipient, so the same scenario produces the same bounces and replies on every run
+ * (specification §39); a recipient then answers each email of a sequence the same way.
+ */
+export function outcomeKey(messageId: string, toAddress: string, settings: SimulationSettings): string {
+  return settings.seed === undefined ? messageId : `seed:${settings.seed}:${toAddress.trim().toLowerCase()}`;
 }
 
 export interface SimulatedOutcome {
@@ -40,17 +52,17 @@ export interface SimulatedOutcome {
   reply: { text: string; autoSubmitted: boolean; subjectPrefix: string } | null;
 }
 
-export function simulateOutcome(messageId: string, kind: string, settings: SimulationSettings): SimulatedOutcome {
-  const d = unitHash(messageId, "delivery");
+export function simulateOutcome(key: string, kind: string, settings: SimulationSettings): SimulatedOutcome {
+  const d = unitHash(key, "delivery");
   if (kind !== "campaign") return { delivery: { status: "delivered" }, complaint: false, reply: null };
   if (d < settings.hard_bounce_rate) return { delivery: { status: "bounced", bounce_type: "hard" }, complaint: false, reply: null };
   if (d < settings.hard_bounce_rate + settings.soft_bounce_rate) {
     return { delivery: { status: "bounced", bounce_type: "soft" }, complaint: false, reply: null };
   }
-  const complaint = unitHash(messageId, "complaint") < settings.complaint_rate;
+  const complaint = unitHash(key, "complaint") < settings.complaint_rate;
   if (complaint) return { delivery: { status: "delivered" }, complaint, reply: null };
-  if (unitHash(messageId, "reply") >= settings.reply_rate) return { delivery: { status: "delivered" }, complaint: false, reply: null };
-  const pick = REPLIES[Math.floor(unitHash(messageId, "reply-kind") * REPLIES.length)]!;
+  if (unitHash(key, "reply") >= settings.reply_rate) return { delivery: { status: "delivered" }, complaint: false, reply: null };
+  const pick = REPLIES[Math.floor(unitHash(key, "reply-kind") * REPLIES.length)]!;
   return {
     delivery: { status: "delivered" },
     complaint: false,

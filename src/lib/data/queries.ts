@@ -1673,6 +1673,11 @@ export const outreachPolicySchema = z.object({
   allow_website_lookups: z.boolean().default(false),
   website_lookups_changed_by: z.uuid().nullable().default(null),
   website_lookups_changed_at: z.string().nullable().default(null),
+  // Outreach phase 1 test inbox (20261216000700).
+  test_inbox_address: z.string().nullable().default(null),
+  test_inbox_live: z.boolean().default(false),
+  test_inbox_changed_by: z.uuid().nullable().default(null),
+  test_inbox_changed_at: z.string().nullable().default(null),
 });
 export type OutreachPolicy = z.infer<typeof outreachPolicySchema>;
 
@@ -1721,7 +1726,7 @@ export async function fetchEmailLookup(client: SupabaseClient, businessId: strin
 /* -------------------------------------------------------------------------- */
 
 export const SENDING_IDENTITY_COLUMNS =
-  "id, label, from_name, from_address, reply_domain, provider_key, company_name, company_abn, postal_address, daily_limit, per_minute_limit, cost_micros_per_email, spf_verified, dkim_verified, dmarc_verified, status, status_reason, is_synthetic, created_at";
+  "id, label, from_name, from_address, reply_domain, provider_key, company_name, company_abn, postal_address, daily_limit, per_minute_limit, cost_micros_per_email, spf_verified, dkim_verified, dmarc_verified, track_opens, track_clicks, status, status_reason, is_synthetic, created_at";
 export const sendingIdentityRowSchema = z.object({
   id: z.uuid(),
   label: z.string(),
@@ -1738,6 +1743,8 @@ export const sendingIdentityRowSchema = z.object({
   spf_verified: z.boolean(),
   dkim_verified: z.boolean(),
   dmarc_verified: z.boolean(),
+  track_opens: z.boolean(),
+  track_clicks: z.boolean(),
   status: z.enum(["pending_verification", "approved", "suspended", "retired"]),
   status_reason: z.string().nullable(),
   is_synthetic: z.boolean(),
@@ -1850,7 +1857,7 @@ export async function fetchApprovedSequenceVersions(client: SupabaseClient, orgI
 }
 
 export const EMAIL_CAMPAIGN_COLUMNS =
-  "id, name, description, status, sending_identity_id, audience, daily_send_limit, max_recipients, budget_micros, send_window_start, send_window_end, send_days, approval_hash, submitted_by, submitted_at, approved_by, approved_at, activated_at, pause_reason, status_note, is_synthetic, created_by, created_at, updated_at";
+  "id, name, description, status, sending_identity_id, audience, daily_send_limit, max_recipients, budget_micros, send_window_start, send_window_end, send_days, skip_public_holidays, test_mode, approval_hash, submitted_by, submitted_at, approved_by, approved_at, activated_at, pause_reason, status_note, is_synthetic, created_by, created_at, updated_at";
 export const emailCampaignRowSchema = z.object({
   id: z.uuid(),
   name: z.string(),
@@ -1868,6 +1875,8 @@ export const emailCampaignRowSchema = z.object({
   send_window_start: z.number().int(),
   send_window_end: z.number().int(),
   send_days: z.array(z.number().int()),
+  skip_public_holidays: z.boolean(),
+  test_mode: z.boolean(),
   approval_hash: z.string().nullable(),
   submitted_by: z.uuid().nullable(),
   submitted_at: z.string().nullable(),
@@ -1973,6 +1982,13 @@ export const emailMessageRowSchema = z.object({
   cost_micros: numeric,
   is_synthetic: z.boolean(),
   created_at: z.string(),
+  // Outreach phase 1 (20261216000700).
+  is_test: z.boolean().default(false),
+  test_inbox_address: z.string().nullable().default(null),
+  open_count: numeric.default(0),
+  first_opened_at: z.string().nullable().default(null),
+  click_count: numeric.default(0),
+  first_clicked_at: z.string().nullable().default(null),
 });
 export type EmailMessageRow = z.infer<typeof emailMessageRowSchema>;
 export const timeCursorSchema = z.object({ created_at: z.string(), id: z.uuid() });
@@ -2102,11 +2118,24 @@ const deliveryCounts = {
   delivered: numeric,
   bounced_hard: numeric,
   complained: numeric,
+  // Only from identities with open or click tracking on.
+  opened: numeric.default(0),
+  clicked: numeric.default(0),
   is_synthetic: z.boolean(),
 };
 export const deliveryStatsSchema = z.object({
   days: z.number().int(),
-  by_identity: z.array(z.object({ identity_id: z.uuid(), label: z.string(), status: z.string(), bounced_soft: numeric, ...deliveryCounts })),
+  by_identity: z.array(
+    z.object({
+      identity_id: z.uuid(),
+      label: z.string(),
+      status: z.string(),
+      bounced_soft: numeric,
+      track_opens: z.boolean().default(false),
+      track_clicks: z.boolean().default(false),
+      ...deliveryCounts,
+    }),
+  ),
   by_campaign: z.array(
     z.object({
       campaign_id: z.uuid(),
@@ -2119,6 +2148,7 @@ export const deliveryStatsSchema = z.object({
       unsubscribed: numeric,
       spent_micros: numeric,
       budget_micros: numeric,
+      test_mode: z.boolean().default(false),
       ...deliveryCounts,
     }),
   ),
@@ -2128,6 +2158,33 @@ export type DeliveryStats = z.infer<typeof deliveryStatsSchema>;
 export async function fetchDeliveryStats(client: SupabaseClient, orgId: string, days = 30): Promise<DeliveryStats> {
   const data = check("get_email_delivery_stats", await client.rpc("get_email_delivery_stats", { p_organisation_id: orgId, p_days: days }));
   return deliveryStatsSchema.parse(data);
+}
+
+/** Public holidays that sending windows skip: seeded national and state days plus the organisation's own. */
+export const PUBLIC_HOLIDAY_COLUMNS = "id, organisation_id, holiday_date, state, name";
+export const publicHolidayRowSchema = z.object({
+  id: z.uuid(),
+  organisation_id: z.uuid().nullable(),
+  holiday_date: z.string(),
+  state: z.string().nullable(),
+  name: z.string(),
+});
+export type PublicHolidayRow = z.infer<typeof publicHolidayRowSchema>;
+
+export async function fetchPublicHolidays(client: SupabaseClient, orgId: string, fromDate: string): Promise<PublicHolidayRow[]> {
+  const org = z.uuid().parse(orgId);
+  const data = check(
+    "public_holidays",
+    await client
+      .from("public_holidays")
+      .select(PUBLIC_HOLIDAY_COLUMNS)
+      .or(`organisation_id.is.null,organisation_id.eq.${org}`)
+      .gte("holiday_date", fromDate)
+      .order("holiday_date")
+      .order("state", { nullsFirst: true })
+      .limit(200),
+  );
+  return z.array(publicHolidayRowSchema).parse(data);
 }
 
 /* -------------------------------------------------------------------------- */

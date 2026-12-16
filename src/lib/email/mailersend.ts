@@ -38,7 +38,7 @@ export interface MailerSendRequest {
   in_reply_to?: string;
   references?: string[];
   headers?: { name: string; value: string }[];
-  settings: { track_clicks: false; track_opens: false; track_content: false };
+  settings: { track_clicks: boolean; track_opens: boolean; track_content: false };
 }
 
 /** Headers MailerSend sets itself or takes as their own fields. */
@@ -54,14 +54,19 @@ const cleanName = (name: string | null) => {
 export function buildMailerSendRequest(message: OutboundEmail): MailerSendRequest {
   const headerValue = (name: string) =>
     Object.entries(message.headers).find(([k]) => k.toLowerCase() === name)?.[1]?.trim() || undefined;
+  // A test message to the organisation's own test inbox leaves out the fields
+  // that need a MailerSend Professional plan (list_unsubscribe and custom
+  // headers), so tests work on any plan. Its body still carries the working
+  // unsubscribe link. Email to anyone else always keeps them.
+  const planFields = message.isTest !== true;
   const custom = Object.entries(message.headers)
-    .filter(([k, v]) => !RESERVED_HEADERS.has(k.toLowerCase()) && HEADER_NAME.test(k) && v.trim() !== "")
+    .filter(([k, v]) => planFields && !RESERVED_HEADERS.has(k.toLowerCase()) && HEADER_NAME.test(k) && v.trim() !== "")
     .map(([name, value]) => ({ name, value: value.replace(/[\r\n]+/g, " ").slice(0, 998) }));
   const references = headerValue("references")?.split(/\s+/).filter(Boolean).slice(0, 20);
   const fromName = cleanName(message.from.name);
   const toName = cleanName(message.to.name);
   const replyTo = message.replyTo ?? headerValue("reply-to");
-  const listUnsubscribe = headerValue("list-unsubscribe");
+  const listUnsubscribe = planFields ? headerValue("list-unsubscribe") : undefined;
   const inReplyTo = headerValue("in-reply-to");
 
   return {
@@ -76,9 +81,15 @@ export function buildMailerSendRequest(message: OutboundEmail): MailerSendReques
     ...(inReplyTo ? { in_reply_to: inReplyTo } : {}),
     ...(references && references.length > 0 ? { references } : {}),
     ...(custom.length > 0 ? { headers: custom } : {}),
+    // Off unless the sending identity turns it on (owner decision of
+    // 2026-12-16: on for the test inbox, off for prospects until decided).
     // Open pixels and rewritten links hurt the deliverability of one-to-one
     // business email and track people who did not ask for it.
-    settings: { track_clicks: false, track_opens: false, track_content: false },
+    settings: {
+      track_clicks: message.tracking?.clicks === true,
+      track_opens: message.tracking?.opens === true,
+      track_content: false,
+    },
   };
 }
 
@@ -177,6 +188,8 @@ const activitySchema = z
         email: z.object({ message: z.object({ id: z.string().min(1).max(300) }).loose().optional() }).loose().optional(),
         created_at: z.string().optional(),
         meta: z.unknown().optional(),
+        url: z.string().optional(),
+        morph: z.object({ url: z.string().optional() }).loose().nullish(),
       })
       .loose(),
   })
@@ -247,12 +260,23 @@ function header(headers: Record<string, string | string[]> | undefined, name: st
   return v && v.trim() !== "" ? v.trim().slice(0, 998) : null;
 }
 
-const DELIVERY: Record<string, { status: "delivered" | "bounced" | "complained"; bounce?: "hard" | "soft" }> = {
+const DELIVERY: Record<string, { status: "delivered" | "bounced" | "complained" | "opened" | "clicked"; bounce?: "hard" | "soft" }> = {
   "activity.delivered": { status: "delivered" },
   "activity.hard_bounced": { status: "bounced", bounce: "hard" },
   "activity.soft_bounced": { status: "bounced", bounce: "soft" },
   "activity.spam_complaint": { status: "complained" },
+  // Only identities with tracking on produce these. The "_unique" variants are
+  // ignored, so an account subscribed to both does not count twice.
+  "activity.opened": { status: "opened" },
+  "activity.clicked": { status: "clicked" },
 };
+
+/** A clicked link, if it is an http(s) URL; stored for staff to read, never fetched. */
+function clickedUrl(raw: string | undefined): string | undefined {
+  const v = raw?.trim();
+  if (!v || !/^https?:\/\//i.test(v)) return undefined;
+  return v.slice(0, 2000);
+}
 
 export function parseMailerSendWebhook(json: unknown): MailerSendWebhook {
   const type = json && typeof json === "object" && "type" in json ? String((json as { type: unknown }).type) : "";
@@ -311,8 +335,9 @@ export function parseMailerSendWebhook(json: unknown): MailerSendWebhook {
 
   if (type === "activity.unsubscribed") return { kind: "unsubscribe", eventId: d.id, providerMessageId, occurredAt };
   const mapped = DELIVERY[type];
-  // sent, deferred, opened, clicked, suppressed, surveys: nothing to apply.
+  // sent, deferred, opened_unique, clicked_unique, suppressed, surveys: nothing to apply.
   if (!mapped) return { kind: "ignore", reason: type };
+  const url = mapped.status === "clicked" ? clickedUrl(d.morph?.url ?? d.url) : undefined;
   return {
     kind: "delivery",
     event: {
@@ -322,6 +347,7 @@ export function parseMailerSendWebhook(json: unknown): MailerSendWebhook {
       status: mapped.status,
       ...(mapped.bounce ? { bounce_type: mapped.bounce } : {}),
       ...(occurredAt ? { occurred_at: occurredAt } : {}),
+      ...(url ? { url } : {}),
     },
   };
 }

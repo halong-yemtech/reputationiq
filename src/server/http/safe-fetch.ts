@@ -2,7 +2,7 @@ import "server-only";
 import { lookup as dnsLookup, type LookupAddress } from "node:dns";
 import http from "node:http";
 import https from "node:https";
-import { BlockList, isIP } from "node:net";
+import { BlockList, isIP, type LookupFunction } from "node:net";
 import type { Readable } from "node:stream";
 
 /**
@@ -229,6 +229,20 @@ export interface TransportResponse {
 
 export type Transport = (request: TransportRequest) => Promise<TransportResponse>;
 
+/**
+ * A socket lookup that always answers with the checked address, so the
+ * connection goes where resolvePublicAddress said it would (no second DNS
+ * answer). Node 20+ connects with autoSelectFamily and asks for every address
+ * (`all: true`), expecting an array; answering with a single address there
+ * fails every request with "Invalid IP address: undefined".
+ */
+export function pinnedLookup(address: LookupAddress): LookupFunction {
+  return (_hostname, options, callback) => {
+    if (options?.all) callback(null, [{ address: address.address, family: address.family }]);
+    else callback(null, address.address, address.family);
+  };
+}
+
 /** Node https with the checked address pinned through the socket's lookup. TLS still verifies the hostname. */
 const httpsTransport: Transport = (req) =>
   new Promise((resolve, reject) => {
@@ -239,7 +253,7 @@ const httpsTransport: Transport = (req) =>
         headers: { ...req.headers, accept: "application/json" },
         signal: req.signal,
         servername: req.url.hostname,
-        lookup: (_host, _options, callback) => callback(null, req.address.address, req.address.family),
+        lookup: pinnedLookup(req.address),
       },
       (response) => resolve({ status: response.statusCode ?? 0, headers: response.headers, body: response }),
     );
@@ -381,8 +395,7 @@ const pageTransport: Transport = (req) =>
       method: req.method,
       headers: req.headers,
       signal: req.signal,
-      lookup: (_host: string, _options: unknown, callback: (error: Error | null, address: string, family: number) => void) =>
-        callback(null, req.address.address, req.address.family),
+      lookup: pinnedLookup(req.address),
     };
     const onResponse = (response: http.IncomingMessage) =>
       resolve({ status: response.statusCode ?? 0, headers: response.headers, body: response });

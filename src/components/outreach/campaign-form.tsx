@@ -1,15 +1,17 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { PlusIcon, SaveIcon, Trash2Icon } from "lucide-react";
+import { FlaskConicalIcon, PlusIcon, SaveIcon, Trash2Icon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Controller, useFieldArray, useForm } from "react-hook-form";
 import { toast } from "sonner";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { AU_STATES, INDUSTRIES } from "@/lib/discovery/reference";
 import { emailCampaignFormSchema as campaignFormSchema, type EmailCampaignFormValues as CampaignFormValues } from "@/lib/validation/schemas";
@@ -92,6 +94,14 @@ export function CampaignForm({
 
   return (
     <form onSubmit={submit} className="space-y-6">
+      <Alert>
+        <FlaskConicalIcon />
+        <AlertTitle>Test campaign (outreach phase 1)</AlertTitle>
+        <AlertDescription>
+          Every email in this campaign goes to the test inbox set under Administration, Email, never to the business. The business&apos;s
+          address is kept as the intended recipient, and replies, bounces and unsubscribes on test email change nothing for the business.
+        </AlertDescription>
+      </Alert>
       <div className="grid gap-4 md:grid-cols-2">
         <Field data-invalid={Boolean(errors.name)}>
           <FieldLabel htmlFor="cp-name">Name</FieldLabel>
@@ -161,8 +171,9 @@ export function CampaignForm({
       <fieldset className="space-y-3">
         <legend className="text-sm font-medium">Sequence (at most 5 steps)</legend>
         <p className="text-xs text-foreground-light">
-          Step 1 uses an approved initial-outreach version; later steps use approved follow-ups. Any reply, unsubscribe, bounce or
-          complaint stops the sequence.
+          Step 1 uses an approved initial-outreach version; later steps use approved follow-ups. Follow-ups wait business days (Monday to
+          Friday, skipping public holidays when the campaign does) in the recipient&apos;s time zone, then go out in the next sending
+          window. Recommended: 3 business days, then 7. Any reply, unsubscribe, bounce or complaint stops the sequence.
         </p>
         {steps.fields.map((s, i) => (
           <div key={s.id} className="grid items-end gap-3 sm:grid-cols-[1fr_8rem_auto]">
@@ -191,7 +202,7 @@ export function CampaignForm({
               <FieldError errors={[errors.steps?.[i]?.templateVersionId]} />
             </Field>
             <Field data-invalid={Boolean(errors.steps?.[i]?.delayDays)}>
-              <FieldLabel htmlFor={`sd-${i}`}>{i === 0 ? "Sent first" : "Days after"}</FieldLabel>
+              <FieldLabel htmlFor={`sd-${i}`}>{i === 0 ? "Sent first" : "Business days after"}</FieldLabel>
               <Input id={`sd-${i}`} inputMode="numeric" disabled={i === 0} {...form.register(`steps.${i}.delayDays`)} />
               <FieldError errors={[errors.steps?.[i]?.delayDays]} />
             </Field>
@@ -202,7 +213,12 @@ export function CampaignForm({
         ))}
         <FieldError errors={[errors.steps?.root, errors.steps as { message?: string } | undefined]} />
         {steps.fields.length < 5 ? (
-          <Button type="button" variant="outline" size="sm" onClick={() => steps.append({ templateVersionId: "", delayDays: steps.fields.length === 0 ? 0 : 4 })}>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => steps.append({ templateVersionId: "", delayDays: steps.fields.length === 0 ? 0 : steps.fields.length === 1 ? 3 : 7 })}
+          >
             <PlusIcon /> Add step
           </Button>
         ) : null}
@@ -249,6 +265,17 @@ export function CampaignForm({
           )}
         />
         <FieldError errors={[errors.sendDays as { message?: string } | undefined]} />
+        <Controller
+          control={form.control}
+          name="skipPublicHolidays"
+          render={({ field }) => (
+            <Field orientation="horizontal">
+              <Switch id="cp-holidays" checked={field.value ?? true} onCheckedChange={field.onChange} />
+              <FieldLabel htmlFor="cp-holidays">Skip public holidays in the recipient&apos;s state</FieldLabel>
+            </Field>
+          )}
+        />
+        <FieldDescription>National days and the recipient&apos;s state days, as listed under Administration, Email.</FieldDescription>
       </fieldset>
 
       <Field orientation="horizontal">

@@ -58,7 +58,15 @@ export default async function NewCampaignPage() {
             windowStart: 9,
             windowEnd: 17,
             sendDays: [1, 2, 3, 4, 5],
-            steps: [{ templateVersionId: "", delayDays: 0 }],
+            skipPublicHolidays: true,
+            // The outreach strategy's three emails: day 0, then 3 and 7 business days later.
+            steps: options.versions.some((v) => v.category === "follow_up")
+              ? [
+                  { templateVersionId: "", delayDays: 0 },
+                  { templateVersionId: "", delayDays: 3 },
+                  { templateVersionId: "", delayDays: 7 },
+                ]
+              : [{ templateVersionId: "", delayDays: 0 }],
           }}
         />
       </SectionCard>
