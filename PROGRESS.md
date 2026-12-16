@@ -933,8 +933,9 @@ The owner decided to store Google Maps listings and reviews scraped with scrape.
 - Real identities warm up from 20 emails a day to their daily limit over 42 days, send at least 90 seconds apart (with jitter) and at most 20 an hour to one receiving domain. A real identity over its 7-day limits (hard bounces 5%, complaints 0.3%, or three complaints) is suspended automatically and its campaigns pause; warnings at half.
 - *Check DNS* runs `email.check_dns`, which sets the SPF, DKIM and DMARC flags that approval needs. *Settings* per identity: warm-up, gap, domain limit and the DNS records to expect.
 - Template pages and the editor show a deliverability score with the reasons (subject, length, links, images, promotional wording, personalisation).
-- Migration `20261216000200_email_deliverability` (not yet applied to the hosted project); handler `email.check_dns`; RPCs `get_deliverability`, `request_identity_dns_check`, `set_identity_deliverability`, `email_dns_begin`, `email_dns_record`; events `email.dns_check_requested`, `email.dns_checked`.
+- Migration `20261216000200_email_deliverability` (applied to the hosted project 2026-12-15); handler `email.check_dns`; RPCs `get_deliverability`, `request_identity_dns_check`, `set_identity_deliverability`, `email_dns_begin`, `email_dns_record`; events `email.dns_check_requested`, `email.dns_checked`.
 - Checked: typecheck and lint pass; the event-contract, parity and security tests pass with the new events, handler and RPCs; DNS evaluation and template scoring were run offline against sample records and copy (a scratch script). No real DNS was queried.
+- Fix (branch `fix/deliverability-link-count`): the score counted a link twice when it appeared in both the text and the HTML part (the HTML match kept the `href="` prefix), so a first email with one link was marked "More than one link". Links are now counted by target, ignoring case, entities, trailing punctuation and a trailing slash. Checked with a scratch script: the saved review-audit template now scores 100.
 
 ## Simulation badges removed (2026-12-15, branch `feat/remove-simulation-badges`)
 
