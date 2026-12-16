@@ -91,6 +91,23 @@ function phrasesIn(text: string): string[] {
   );
 }
 
+/**
+ * Distinct link targets across the text and HTML parts. The same link in both
+ * parts (the usual case) counts once: the HTML target is taken from inside the
+ * href, entities are decoded, and case, trailing punctuation and a trailing
+ * slash are ignored.
+ */
+function distinctLinks(text: string, html: string | null): number {
+  const fromText = text.match(/https?:\/\/[^\s<>"']+/gi) ?? [];
+  const fromHtml = [...(html ?? "").matchAll(/href\s*=\s*["']?(https?:\/\/[^"'\s>]+)/gi)].map((m) => m[1]!.replace(/&amp;/gi, "&"));
+  const key = (url: string) =>
+    url
+      .replace(/[.,;:!?)\]]+$/, "")
+      .replace(/\/+$/, "")
+      .toLowerCase();
+  return new Set([...fromText, ...fromHtml].map(key)).size;
+}
+
 /** Words of 4+ letters written in capitals, ignoring {{variables}}. */
 function shoutedWords(text: string): string[] {
   return (text.replace(/\{\{[^}]*\}\}/g, " ").match(/\b[A-Z]{4,}\b/g) ?? []).filter((w) => !["ABN", "GST", "AUD", "NSW", "QLD"].includes(w));
@@ -104,7 +121,7 @@ export function assessTemplate(t: TemplateForCheck): DeliverabilityReport {
   const html = t.html_body?.trim() ? t.html_body : null;
   const bodyText = [t.text_body, html ? visibleText(html) : ""].join(" ");
   const words = t.text_body.split(/\s+/).filter(Boolean).length;
-  const links = new Set([...(t.text_body.match(/https?:\/\/[^\s)>"']+/gi) ?? []), ...((html ?? "").match(/href\s*=\s*["']?https?:\/\/[^"'\s>]+/gi) ?? [])]).size;
+  const links = distinctLinks(t.text_body, html);
   const images = ((html ?? "").match(/<img\b/gi) ?? []).length;
   const htmlBytes = html ? new TextEncoder().encode(html).length : 0;
 
