@@ -36,19 +36,26 @@ import type { Permission } from "@/lib/auth/permissions";
  * without any. Saved views of one list (the case and call list views) are the
  * page's own tabs, not navigation.
  */
+/**
+ * A live red count beside an entry: "new_orders" = website orders waiting to be checked;
+ * "google_emails" = Google's emails waiting for a person to confirm Google's decision;
+ * "orders" = both (the Orders section in the sidebar).
+ */
+export type NavBadge = "orders" | "new_orders" | "google_emails";
+
 export interface NavTab {
   title: string;
   href: string;
   permission?: Permission;
-  /** A live count shown beside it: "new_orders" = website orders waiting to be checked. */
-  badge?: "new_orders";
+  /** A live count shown beside it (see NavBadge). */
+  badge?: NavBadge;
 }
 
 export interface NavItem {
   title: string;
   icon: LucideIcon;
-  /** A live count shown beside it in the sidebar (see NavTab.badge). */
-  badge?: "new_orders";
+  /** A live count shown beside it in the sidebar (see NavBadge). */
+  badge?: NavBadge;
   /** The item's pages, in order; never empty. */
   tabs: NavTab[];
 }
@@ -91,12 +98,16 @@ export const NAVIGATION: NavGroup[] = [
     icon: SearchIcon,
     tabs: [tab("Search", "/search", "businesses.read"), tab("All businesses", "/businesses", "businesses.read")],
   }),
-  // Website orders, from the order page to Google's decision and the invoice (address /cases).
+  // Website orders, from the order page to Google's decision and the invoice (address /cases), and
+  // Google's emails about the reports (owner decisions of 2026-12-17).
   single("cases", "work", {
     title: "Orders",
     icon: FolderOpenIcon,
-    badge: "new_orders",
-    tabs: [{ ...tab("Orders", "/cases", "orders.read"), badge: "new_orders" }],
+    badge: "orders",
+    tabs: [
+      { ...tab("Orders", "/cases", "orders.read"), badge: "new_orders" },
+      { ...tab("Google emails", "/cases/google-emails", "orders.read"), badge: "google_emails" },
+    ],
   }),
   single("call-list", "work", {
     title: "Call list",

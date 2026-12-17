@@ -157,6 +157,15 @@ const AUTHENTICATED_RPC_ALLOWLIST = [
   "log_lead_call",
   "add_business_note",
   "get_sales_stats",
+
+  // Google report emails (owner decisions of 2026-12-17): the inbound address, the list, and staff
+  // confirming Google's decision (through record_review_outcome), assigning, dismissing, saving a reference
+  "set_google_inbound_address",
+  "get_google_report_emails",
+  "confirm_google_report_email",
+  "assign_google_report_email",
+  "dismiss_google_report_email",
+  "save_google_reference_from_email",
 ].sort();
 
 const SERVICE_ONLY_RPCS = [
@@ -186,6 +195,7 @@ const SERVICE_ONLY_RPCS = [
   "get_unsubscribe_target",
   "inbound_process_begin",
   "inbound_process_record",
+  "google_email_record",
   "ingest_email_event",
   "ingest_provider_unsubscribe",
   "process_unsubscribe",

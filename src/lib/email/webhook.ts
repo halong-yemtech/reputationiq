@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
+import { htmlToText } from "./html-text";
 
 /**
  * Normalised email webhook events and their signature (EMAIL_ENGINE.md §6).
@@ -74,23 +75,8 @@ export const inboundEventSchema = z.strictObject({
 export const emailWebhookEventSchema = z.discriminatedUnion("type", [deliveryEventSchema, inboundEventSchema]);
 export type EmailWebhookEvent = z.infer<typeof emailWebhookEventSchema>;
 
-/** HTML to plain text for storage. The app never renders inbound HTML. */
-export function htmlToText(html: string): string {
-  return html
-    .replace(/<(script|style|head)[\s\S]*?<\/\1>/gi, "")
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<\/(p|div|li|tr|h[1-6])>/gi, "\n")
-    .replace(/<[^>]+>/g, "")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&amp;/g, "&")
-    .replace(/[ \t]+\n/g, "\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
-}
+/** HTML to plain text for storage (client-safe, shared with the Google email parser). */
+export { htmlToText };
 
 /** The event as ingest_email_event expects it: text only, bounded. */
 export function normaliseWebhookEvent(event: EmailWebhookEvent): Record<string, unknown> {

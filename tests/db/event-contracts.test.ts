@@ -405,6 +405,72 @@ beforeAll(async () => {
   await as3("select public.log_lead_call($1, 'reached', 'Thanked them for the payment.', null)", [leadBusiness]);
   await as3("select public.add_business_note($1, 'Happy customer; ask about new reviews in March.')", [leadBusiness]);
 
+  // Google report emails: google_email.settings_changed; google_email.forwarding_confirmation; google_email.received
+  // (matched by business and reviewer, by reference, and unmatched); google_email.changed (reference_saved,
+  // confirmed, assigned, dismissed).
+  const googleAddress = "google-reports@inbound.riq.example";
+  await as3("select public.set_google_inbound_address($1, $2)", [p3.orgId, googleAddress]);
+  const googleBusiness = (
+    await db.query<{ id: string }>(
+      `insert into public.businesses (organisation_id, display_name, normalised_name, state, source)
+       values ($1, 'Contract Plumbing', private.normalise_business_name('Contract Plumbing'), 'WA', 'manual') returning id`,
+      [p3.orgId],
+    )
+  ).rows[0]!.id;
+  const googleOrder = (
+    await db.query<{ id: string }>(
+      `insert into public.review_orders (organisation_id, order_number, business_id, contact_name, contact_email, authority_confirmed,
+         pricing_version_id, unit_price_cents, gst_rate_bps, item_count, idempotency_key, order_label, status_token)
+       values ($1, 100, $2, 'Pat Owner', 'pat@contract.example', true,
+               (select id from public.pricing_versions where organisation_id = $1 and status = 'active' limit 1), 19900, 1000, 2,
+               gen_random_uuid(), 'ORD2026-100', replace(gen_random_uuid()::text, '-', '')) returning id`,
+      [p3.orgId, googleBusiness],
+    )
+  ).rows[0]!.id;
+  const googleItems: string[] = [];
+  for (const [i, author] of ["Jane D.", "Bob K."].entries()) {
+    const item = await db.query<{ id: string }>(
+      `insert into public.review_order_items (organisation_id, order_id, provider_review_id, rating, published_at, author_label, flagged)
+       values ($1, $2, $3, 1, now() - interval '20 days', $4, true) returning id`,
+      [p3.orgId, googleOrder, `contract-google-${i}`, author],
+    );
+    googleItems.push(item.rows[0]!.id);
+    await as3("select public.decide_order_item($1, 'approve', 'potential_fake_engagement', null)", [item.rows[0]!.id]);
+  }
+  await as3("select public.record_google_report($1, $2::uuid[], 'business_profile', null, null)", [googleOrder, googleItems]);
+  const googleMail = (id: string, from: string, subject: string, text: string) =>
+    ingest({
+      type: "inbound",
+      event_id: id,
+      message: {
+        message_id: `<${id}@mail.gmail.com>`, in_reply_to: null, references: [], from_address: from, to: [googleAddress],
+        subject, text, auto_submitted: false, attachments: [],
+      },
+    });
+  await googleMail(
+    "c-google-setup", "forwarding-noreply@google.com", "(#123456789) Gmail Forwarding Confirmation - Receive Mail from owner@gmail.com",
+    "Confirmation code: 123456789\nhttps://mail-settings.google.com/mail/vf-%5BABC%5D-xyz",
+  );
+  await googleMail(
+    "c-google-received", "businessprofile-noreply@google.com", "We received your request",
+    "We've received your request.\nCase ID: 1-2223334445556\nBusiness: Contract Plumbing\nReview by: Jane D.",
+  );
+  await googleMail("c-google-unmatched", "businessprofile-noreply@google.com", "About a review", "We need more information about the review.");
+  await drainJobs(db);
+  const googleEmail = async (eventId: string) =>
+    (await db.query<{ id: string }>(
+      "select g.id from public.google_report_emails g join public.inbound_emails i on i.id = g.inbound_email_id where i.provider_event_id = $1",
+      [eventId],
+    )).rows[0]!.id;
+  await as3("select public.save_google_reference_from_email($1, '1-2223334445556')", [await googleEmail("c-google-received")]);
+  await googleMail("c-google-removed", "businessprofile-noreply@google.com", "Case ID 1-2223334445556", "We've removed the review.");
+  await drainJobs(db);
+  await as3("select public.confirm_google_report_email($1, $2::uuid[], 'removed', null)", [await googleEmail("c-google-removed"), [googleItems[0]]]);
+  const unmatchedGoogle = await googleEmail("c-google-unmatched");
+  const googleReport = (await db.query<{ id: string }>("select id from public.google_reports where order_id = $1", [googleOrder])).rows[0]!.id;
+  await as3("select public.assign_google_report_email($1, $2)", [unmatchedGoogle, googleReport]);
+  await as3("select public.dismiss_google_report_email($1, 'Answered Google by reply')", [unmatchedGoogle]);
+
   // Outreach programme: outreach.exclusion_rule_changed (added, deactivated); email_campaign.cycle_completed
   // (a programme whose audience has nobody to email completes its first cycle in one scheduler pass).
   const exclusion = await one<string>("select public.add_outreach_exclusion_rule($1, $2::jsonb) as v", [

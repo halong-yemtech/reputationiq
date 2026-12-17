@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { classifyInbound } from "@/lib/email/inbound-rules";
+import { parseForwardingConfirmation, parseGoogleReportEmail, recogniseGoogleEmail } from "@/lib/google/report-email";
 import { PermanentError } from "../errors";
 import { defineHandler } from "../types";
 
@@ -16,6 +17,9 @@ const beginSchema = z.discriminatedUnion("action", [
       match_status: z.string(),
       conversation_id: z.uuid().nullable(),
       received_at: z.string(),
+      // Before the Google report emails migration the database sends no route: every email is a reply.
+      route: z.enum(["reply", "google"]).default("reply"),
+      match_method: z.string().nullable().default(null),
     }),
   }),
 ]);
@@ -26,6 +30,12 @@ const beginSchema = z.discriminatedUnion("action", [
  * transaction: any real reply stops the business's sequences, automatic
  * replies pause them, unsubscribe and complaint suppress the address, and a
  * request to change payment details is escalated as a security threat.
+ *
+ * Google's emails about review reports (sent to the organisation's Google
+ * inbound address, or from a Google address about reviews and not a reply in
+ * one of our threads) and Gmail's forwarding confirmation are never replies: they are read
+ * here (src/lib/google/report-email.ts) and recorded by google_email_record,
+ * which checks the same conditions again and has none of the reply effects.
  */
 export const emailProcessInboundHandler = defineHandler({
   key: "email.process_inbound",
@@ -51,14 +61,37 @@ export const emailProcessInboundHandler = defineHandler({
     const lease = { p_job_id: ctx.job.jobId, p_lease_token: ctx.job.leaseToken };
     const begin = await ctx.rpc.call("inbound_process_begin", { p_inbound_id: event.entity_id, ...lease }, beginSchema);
     if (begin.action === "skip") return { result: { skipped: begin.reason } };
+    const inbound = begin.inbound;
+
+    const google = recogniseGoogleEmail({
+      route: inbound.route,
+      conversationId: inbound.conversation_id,
+      matchMethod: inbound.match_method,
+      fromAddress: inbound.from_address,
+      subject: inbound.subject,
+      text: inbound.text,
+    });
+    if (google) {
+      const parsed =
+        google === "setup"
+          ? parseForwardingConfirmation({ subject: inbound.subject, text: inbound.text })
+          : parseGoogleReportEmail({ subject: inbound.subject, text: inbound.text });
+      const recorded = await ctx.rpc.call(
+        "google_email_record",
+        { p_inbound_id: inbound.id, ...lease, p_parsed: parsed },
+        z.object({ duplicate: z.boolean() }).loose(),
+      );
+      return { result: { google: parsed.type, ...(parsed.type === "report" ? { kind: parsed.kind } : {}), ...recorded } };
+    }
+
     const classification = classifyInbound({
-      subject: begin.inbound.subject,
-      text: begin.inbound.text,
-      autoSubmitted: begin.inbound.auto_submitted,
+      subject: inbound.subject,
+      text: inbound.text,
+      autoSubmitted: inbound.auto_submitted,
     });
     const recorded = await ctx.rpc.call(
       "inbound_process_record",
-      { p_inbound_id: begin.inbound.id, ...lease, p_classification: classification },
+      { p_inbound_id: inbound.id, ...lease, p_classification: classification },
       z.object({ duplicate: z.boolean() }).loose(),
     );
     return { result: { category: classification.category, ...recorded } };
