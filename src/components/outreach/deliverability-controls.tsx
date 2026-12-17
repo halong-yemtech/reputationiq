@@ -29,7 +29,7 @@ export function DnsCheckButton({ identityId, size = "sm" }: { identityId: string
     <Button
       size={size}
       variant="outline"
-      disabled={pending}
+      disabled={pending} loading={pending}
       onClick={() =>
         start(async () => {
           const r = await requestIdentityDnsCheck({ identityId });

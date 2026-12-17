@@ -1,6 +1,5 @@
-import { CircleCheckBigIcon, HandCoinsIcon, LandmarkIcon, LinkIcon, SearchXIcon, TriangleAlertIcon } from "lucide-react";
+import { CircleCheckBigIcon, HandCoinsIcon, LinkIcon, SearchXIcon, TriangleAlertIcon } from "lucide-react";
 import type { Metadata } from "next";
-import Link from "next/link";
 import { AccessDenied } from "@/components/common/access-denied";
 import { DataTable, type DataColumn, type DataRow } from "@/components/common/data-table";
 import { EmptyState } from "@/components/common/empty-state";
@@ -9,7 +8,6 @@ import { StatCard, StatCardGrid } from "@/components/common/stat-card";
 import { StatusBadge, humanise, toneForStatus } from "@/components/common/status-badge";
 import { formatIsoDate } from "@/components/finance/format";
 import { AllocateDialog, ConfirmProposalButton, SettleOrDismiss } from "@/components/finance/payments";
-import { Button } from "@/components/ui/button";
 import { fetchBankTransactions, fetchOpenInvoiceChoices } from "@/lib/data/queries";
 import { formatAudCents } from "@/lib/money";
 import { createClient } from "@/lib/supabase/server";
@@ -122,13 +120,6 @@ export default async function ReconciliationPage() {
       <PageHeader
         title="Reconciliation"
         description="Statement lines the system could not match with certainty. Overpayments, several possible invoices and payments without a reference wait here for a person. Nothing is allocated by guesswork."
-        actions={
-          <Button variant="outline" asChild>
-            <Link href="/payments">
-              <LandmarkIcon /> Bank transfers
-            </Link>
-          </Button>
-        }
       >
         <StatCardGrid>
           <StatCard label="Proposed matches" value={n(proposals.length)} icon={LinkIcon} tone="brand" hint="Payer and amount match one invoice" />

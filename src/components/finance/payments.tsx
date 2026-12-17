@@ -99,7 +99,7 @@ export function StatementImportForm() {
           {error}
         </p>
       ) : null}
-      <Button type="submit" disabled={pending || !file}>
+      <Button type="submit" disabled={pending || !file} loading={pending}>
         <UploadIcon /> {pending ? "Importing…" : "Import statement"}
       </Button>
     </form>
@@ -197,7 +197,7 @@ export function ManualPaymentForm({ choices }: { choices: InvoiceChoice[] }) {
           {error}
         </p>
       ) : null}
-      <Button type="submit" disabled={pending}>
+      <Button type="submit" disabled={pending} loading={pending}>
         <CheckIcon /> {pending ? "Recording…" : "Record payment"}
       </Button>
     </form>
@@ -293,7 +293,7 @@ export function AllocateDialog({ transactionId, remainingCents, choices }: { tra
             <Button type="button" variant="outline" onClick={() => setOpen(false)}>
               Cancel
             </Button>
-            <Button type="submit" disabled={pending}>
+            <Button type="submit" disabled={pending} loading={pending}>
               {pending ? "Allocating…" : "Allocate"}
             </Button>
           </DialogFooter>

@@ -98,7 +98,7 @@ function ActionDialog({
             <Button type="button" variant="outline" onClick={() => change(false)}>
               Cancel
             </Button>
-            <Button type="submit" variant={destructive ? "destructive" : "default"} disabled={pending}>
+            <Button type="submit" variant={destructive ? "destructive" : "default"} disabled={pending} loading={pending}>
               {pending ? "Working…" : confirmLabel}
             </Button>
           </DialogFooter>
@@ -136,7 +136,7 @@ export function ReviewDecision({
       <Button
         variant="ghost"
         size="sm"
-        disabled={pending}
+        disabled={pending} loading={pending}
         onClick={() =>
           start(async () => {
             const r = await decideOrderItem({ itemId, decision: "pending" });
@@ -435,7 +435,7 @@ export function InvoiceOrderButton({ orderId, count }: { orderId: string; count:
   return (
     <Button
       size="sm"
-      disabled={pending}
+      disabled={pending} loading={pending}
       onClick={() =>
         start(async () => {
           const r = await createOrderInvoice({ orderId });
@@ -531,7 +531,7 @@ export function AddNoteForm({ businessId }: { businessId: string }) {
         <Textarea id={`note-${businessId}`} rows={2} placeholder="Add a note" value={body} onChange={(e) => setBody(e.target.value)} maxLength={2000} />
         <FieldError errors={error ? [{ message: error }] : []} />
       </Field>
-      <Button type="submit" size="sm" variant="outline" disabled={pending || body.trim() === ""}>
+      <Button type="submit" size="sm" variant="outline" disabled={pending || body.trim() === ""} loading={pending}>
         <StickyNoteIcon /> {pending ? "Saving…" : "Add note"}
       </Button>
     </form>

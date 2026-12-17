@@ -61,7 +61,7 @@ export function FindMissingEmailsButton({ organisationId, enabled }: { organisat
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
-          <Button onClick={run} disabled={pending}>
+          <Button onClick={run} disabled={pending} loading={pending}>
             <MailSearchIcon /> {pending ? "Queuing…" : "Find emails"}
           </Button>
         </AlertDialogFooter>

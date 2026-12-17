@@ -84,7 +84,7 @@ function RunNowDialog({ campaign, disabledReason }: { campaign: CampaignRow; dis
           <Button type="button" variant="outline" onClick={() => setOpen(false)}>
             Cancel
           </Button>
-          <Button onClick={start} disabled={pending}>
+          <Button onClick={start} disabled={pending} loading={pending}>
             {pending ? <Spinner className="text-current" /> : <RocketIcon />}
             {pending ? "Queuing…" : "Start run"}
           </Button>

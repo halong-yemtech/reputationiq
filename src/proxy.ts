@@ -1,5 +1,4 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { isDrawerStaticSibling } from "@/lib/navigation/drawer-routes";
 import { updateSession } from "@/lib/supabase/proxy";
 
 /** Routes reachable without a session. Everything else requires sign-in. */
@@ -7,10 +6,7 @@ const PUBLIC_PATHS = [/^\/login$/, /^\/auth\//, /^\/u\/[A-Za-z0-9_.-]+$/, /^\/ag
 
 export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
-  // Static pages beside a drawer-enabled record route always open as pages (see drawer-routes.ts).
-  const { response, userId } = await updateSession(request, {
-    dropRequestHeaders: isDrawerStaticSibling(pathname) ? ["next-url"] : [],
-  });
+  const { response, userId } = await updateSession(request);
   const isPublic = PUBLIC_PATHS.some((pattern) => pattern.test(pathname));
 
   const redirectTo = (path: string, params?: Record<string, string>) => {

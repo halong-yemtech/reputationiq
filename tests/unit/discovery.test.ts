@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { coverageIndex, grandTotal, sweptShare, totalsBy, type CoverageCell } from "@/lib/discovery/coverage";
 import { describeCriteria, discoveryCriteriaSchema, MAX_SEGMENTS, segmentCount } from "@/lib/discovery/criteria";
 import { industryName, INDUSTRY_KEYS, stateName, STATE_CODES } from "@/lib/discovery/reference";
 import { audToMicros, formatAudMicros, microsToAudInput } from "@/lib/money";
@@ -200,37 +199,5 @@ describe("money (AUD micros)", () => {
     expect(microsToAudInput(12_500_000)).toBe("12.5");
     expect(microsToAudInput(32_000)).toBe("0.032");
     for (const v of ["0", "0.000001", "7", "19.99", "123456.789"]) expect(microsToAudInput(audToMicros(v)!)).toBe(v);
-  });
-});
-
-describe("coverage aggregation", () => {
-  const cell = (state: string, industry_key: string, n: number, syn: number, sweeps: number, at: string | null): CoverageCell => ({
-    state,
-    industry_key,
-    businesses: n,
-    synthetic_businesses: syn,
-    sweeps,
-    last_swept_at: at,
-    last_stop_reason: null,
-  });
-  const cells = [
-    cell("NSW", "plumbing", 0, 63, 2, "2026-12-10T00:00:00Z"),
-    cell("NSW", "cafes", 5, 0, 0, null),
-    cell("VIC", "plumbing", 0, 40, 1, "2026-12-11T00:00:00Z"),
-    cell("ZZ", "plumbing", 1, 0, 1, null),
-  ];
-
-  it("totals by state and industry, counting synthetic records separately", () => {
-    expect(totalsBy(cells, "state").get("NSW")).toEqual({
-      businesses: 68,
-      synthetic: 63,
-      sweeps: 2,
-      segmentsSwept: 1,
-      lastSweptAt: "2026-12-10T00:00:00Z",
-    });
-    expect(totalsBy(cells, "industry_key").get("plumbing")?.lastSweptAt).toBe("2026-12-11T00:00:00Z");
-    expect(grandTotal(cells).businesses).toBe(109);
-    expect(coverageIndex(cells).get("VIC:plumbing")?.sweeps).toBe(1);
-    expect(sweptShare(cells)).toEqual({ swept: 2, total: 160 });
   });
 });

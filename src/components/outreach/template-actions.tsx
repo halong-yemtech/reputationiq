@@ -134,7 +134,7 @@ export function TemplateVersionActions({
     <div className="flex flex-wrap items-center gap-2">
       {canManage && version.status === "draft" ? (
         <Button
-          disabled={pending}
+          disabled={pending} loading={pending}
           onClick={() =>
             start(async () => {
               const r = await act("submit");
@@ -149,7 +149,7 @@ export function TemplateVersionActions({
       {canApprove && version.status === "in_review" ? (
         <>
           <Button
-            disabled={pending}
+            disabled={pending} loading={pending}
             onClick={() =>
               start(async () => {
                 const r = await act("approve");
@@ -192,7 +192,7 @@ export function TemplateVersionActions({
       {canManage ? (
         <Button
           variant="outline"
-          disabled={pending}
+          disabled={pending} loading={pending}
           onClick={() =>
             start(async () => {
               const r = await saveTemplateVersion({
@@ -227,7 +227,7 @@ export function TemplateVersionActions({
           </Select>
           <Button
             variant="ghost"
-            disabled={pending || !identity}
+            disabled={pending || !identity} loading={pending}
             onClick={() =>
               start(async () => {
                 const r = await sendTestEmail({ versionId: version.id, identityId: identity });

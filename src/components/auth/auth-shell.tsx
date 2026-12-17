@@ -29,10 +29,10 @@ export function AuthShell({ title, description, children }: { title: string; des
           <BrandMark withName />
         </div>
         <div className="flex flex-1 items-center justify-center px-6 pb-16 sm:px-10">
-          <div className="w-full max-w-sm space-y-8">
-            <div className="space-y-2">
-              <h1 className="text-3xl font-normal tracking-tight text-heading">{title}</h1>
-              <p className="text-sm text-foreground-light">{description}</p>
+          <div className="w-full max-w-sm space-y-7">
+            <div className="space-y-1.5">
+              <h1 className="text-2xl leading-8 font-semibold tracking-tight text-heading">{title}</h1>
+              <p className="text-sm leading-5 text-foreground-lighter">{description}</p>
             </div>
             {children}
           </div>
@@ -40,8 +40,8 @@ export function AuthShell({ title, description, children }: { title: string; des
       </main>
       <aside className="dark surface-navy hidden flex-1 items-center justify-center border-l bg-background px-12 text-foreground lg:flex">
         <div className="max-w-md space-y-8">
-          <p className="font-mono text-[11px] tracking-wider text-foreground-lighter uppercase">Operations CRM</p>
-          <p className="text-2xl leading-snug font-normal tracking-tight text-foreground">
+          <p className="text-[13px] font-medium text-success">Operations CRM</p>
+          <p className="-mt-5 text-2xl leading-8 font-semibold tracking-tight text-foreground">
             Legitimate, policy-based review disputes, run with guardrails.
           </p>
           <ul className="space-y-5">

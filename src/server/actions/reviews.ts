@@ -4,7 +4,6 @@ import { refresh } from "next/cache";
 import { fail, type ActionResult } from "@/lib/errors/action-result";
 import {
   fieldErrors,
-  requestReviewAnalysisBulkSchema,
   requestReviewAnalysisSchema,
   verifyAssessmentSchema,
 } from "@/lib/validation/schemas";
@@ -28,32 +27,6 @@ export async function requestReviewAnalysis(input: unknown): Promise<ActionResul
     p_business_id: parsed.data.businessId,
     p_provider_key: null,
     p_ignore_freshness: parsed.data.ignoreFreshness,
-  });
-  if (result.ok) refresh();
-  return result;
-}
-
-export interface BulkAnalysisResult {
-  considered: number;
-  queued: number;
-  already_running: number;
-  fresh: number;
-  unavailable: number;
-}
-
-export async function requestReviewAnalysisBulk(input: unknown): Promise<ActionResult<BulkAnalysisResult>> {
-  const parsed = requestReviewAnalysisBulkSchema.safeParse(input);
-  if (!parsed.success) return fail("Check the highlighted fields.", fieldErrors(parsed.error));
-  const v = parsed.data;
-  const result = await callAsUser<BulkAnalysisResult>("request_review_analysis_bulk", {
-    p_organisation_id: v.organisationId,
-    p_filters: {
-      state: v.state ?? null,
-      industry_key: v.industryKey ?? null,
-      min_reviews: v.minReviews,
-      only_unanalysed: v.onlyUnanalysed,
-    },
-    p_limit: v.limit,
   });
   if (result.ok) refresh();
   return result;

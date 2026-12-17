@@ -107,39 +107,7 @@ export async function fetchOpenDeadLetters(client: SupabaseClient, orgId: string
   return z.array(deadLetterRowSchema).parse(data);
 }
 
-export const ACTIVITY_PAGE_SIZE = 50;
 export type ActivityRow = z.infer<typeof activityEventSchema>;
-
-/** Activity filters; each one maps to an indexed column or the event type's leading domain. */
-export interface ActivityFilters {
-  domain?: string;
-  entity_type?: string;
-  actor_type?: string;
-  dir?: "asc" | "desc";
-}
-
-/** LIKE pattern text with its wildcards escaped, so a filter value only ever matches itself. */
-const likeLiteral = (value: string) => value.replace(/[\\%_]/g, "\\$&");
-
-export async function fetchActivity(
-  client: SupabaseClient,
-  orgId: string,
-  cursorSeq?: number,
-  filters: ActivityFilters = {},
-): Promise<ActivityRow[]> {
-  const ascending = filters.dir === "asc";
-  let query = client
-    .from("domain_events")
-    .select(ACTIVITY_COLUMNS)
-    .eq("organisation_id", orgId)
-    .order("seq", { ascending })
-    .limit(ACTIVITY_PAGE_SIZE);
-  if (filters.domain) query = query.like("event_type", `${likeLiteral(filters.domain)}.%`);
-  if (filters.entity_type) query = query.eq("entity_type", filters.entity_type);
-  if (filters.actor_type) query = query.eq("actor_type", filters.actor_type);
-  if (cursorSeq !== undefined) query = ascending ? query.gt("seq", cursorSeq) : query.lt("seq", cursorSeq);
-  return z.array(activityEventSchema).parse(check("domain_events", await query));
-}
 
 export const exceptionRowSchema = z.object({
   id: z.uuid(),
@@ -288,28 +256,6 @@ export type SystemHealth = z.infer<typeof systemHealthSchema>;
 export async function fetchSystemHealth(client: SupabaseClient, orgId: string): Promise<SystemHealth> {
   const data = check("get_system_health", await client.rpc("get_system_health", { p_organisation_id: orgId }));
   return systemHealthSchema.parse(data);
-}
-
-export const rolePermissionMatrixSchema = z.object({
-  roles: z.array(z.object({ key: z.string(), name: z.string(), description: z.string(), rank: z.number() })),
-  permissions: z.array(
-    z.object({ key: z.string(), category: z.string(), description: z.string(), is_sensitive: z.boolean() }),
-  ),
-  grants: z.array(z.object({ role_key: z.string(), permission_key: z.string() })),
-});
-export type RolePermissionMatrix = z.infer<typeof rolePermissionMatrixSchema>;
-
-export async function fetchRolePermissionMatrix(client: SupabaseClient): Promise<RolePermissionMatrix> {
-  const [roles, permissions, grants] = await Promise.all([
-    client.from("roles").select("key, name, description, rank").order("rank", { ascending: false }),
-    client.from("permissions").select("key, category, description, is_sensitive").order("key"),
-    client.from("role_permissions").select("role_key, permission_key"),
-  ]);
-  return rolePermissionMatrixSchema.parse({
-    roles: check("roles", roles),
-    permissions: check("permissions", permissions),
-    grants: check("role_permissions", grants),
-  });
 }
 
 // =============================================================================
@@ -577,28 +523,6 @@ export async function fetchRunSegments(client: SupabaseClient, runId: string): P
   );
   return z.array(segmentRowSchema).parse(data);
 }
-
-export const coverageSchema = z.object({
-  cells: z.array(
-    z.object({
-      state: z.string(),
-      industry_key: z.string(),
-      businesses: numeric,
-      synthetic_businesses: numeric,
-      sweeps: numeric,
-      last_swept_at: z.string().nullable(),
-      last_stop_reason: z.string().nullable(),
-    }),
-  ),
-  unassigned: numeric,
-});
-export type Coverage = z.infer<typeof coverageSchema>;
-
-export async function fetchCoverage(client: SupabaseClient, orgId: string): Promise<Coverage> {
-  const data = check("get_discovery_coverage", await client.rpc("get_discovery_coverage", { p_organisation_id: orgId }));
-  return coverageSchema.parse(data);
-}
-
 
 const businessSummarySchema = z.object({
   id: z.uuid(),
@@ -1958,53 +1882,6 @@ export const previewBusinessOptionSchema = z.object({
   is_synthetic: z.boolean(),
 });
 export type PreviewBusinessOption = z.infer<typeof previewBusinessOptionSchema>;
-
-const deliveryCounts = {
-  sent: numeric,
-  delivered: numeric,
-  bounced_hard: numeric,
-  complained: numeric,
-  // Only from identities with open or click tracking on.
-  opened: numeric.default(0),
-  clicked: numeric.default(0),
-  is_synthetic: z.boolean(),
-};
-export const deliveryStatsSchema = z.object({
-  days: z.number().int(),
-  by_identity: z.array(
-    z.object({
-      identity_id: z.uuid(),
-      label: z.string(),
-      status: z.string(),
-      bounced_soft: numeric,
-      track_opens: z.boolean().default(false),
-      track_clicks: z.boolean().default(false),
-      ...deliveryCounts,
-    }),
-  ),
-  by_campaign: z.array(
-    z.object({
-      campaign_id: z.uuid(),
-      name: z.string(),
-      status: z.string(),
-      enrolled: numeric,
-      active: numeric,
-      blocked: numeric,
-      replied: numeric,
-      unsubscribed: numeric,
-      spent_micros: numeric,
-      budget_micros: numeric,
-      test_mode: z.boolean().default(false),
-      ...deliveryCounts,
-    }),
-  ),
-});
-export type DeliveryStats = z.infer<typeof deliveryStatsSchema>;
-
-export async function fetchDeliveryStats(client: SupabaseClient, orgId: string, days = 30): Promise<DeliveryStats> {
-  const data = check("get_email_delivery_stats", await client.rpc("get_email_delivery_stats", { p_organisation_id: orgId, p_days: days }));
-  return deliveryStatsSchema.parse(data);
-}
 
 /** Public holidays that sending windows skip: seeded national and state days plus the organisation's own. */
 export const PUBLIC_HOLIDAY_COLUMNS = "id, organisation_id, holiday_date, state, name";

@@ -13,7 +13,7 @@ import {
   TrophyIcon,
   type LucideIcon,
 } from "lucide-react";
-import { StatCard, StatCardGrid, type StatTone } from "@/components/common/stat-card";
+import { StatCard, StatCardGrid, type StatTone, toneWhen } from "@/components/common/stat-card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { SalesBucket } from "@/lib/data/orders";
 import { averageOrderCents, relativeChange } from "@/lib/data/today";
@@ -123,7 +123,7 @@ export const METRICS: Record<MetricKey, Metric> = {
     label: "Charged",
     format: "aud_cents",
     icon: ReceiptTextIcon,
-    tone: "warning",
+    tone: "default",
     hint: "Invoices issued",
     value: (f) => f.charged_cents,
   },
@@ -167,7 +167,7 @@ export function SalesStatCards({
         const before = compare ? m.value(compare) : null;
         const change = compare && now !== null && before !== null && before > 0 ? { value: relativeChange(now, before), label: compareLabel } : undefined;
         const hint = compare ? `${compareLabel ? `${compareLabel[0]!.toUpperCase()}${compareLabel.slice(1)}` : "Before"}: ${formatMetric(m, before)}` : m.hint;
-        return <StatCard key={key} label={m.label} value={formatMetric(m, now)} icon={m.icon} tone={m.tone} change={change} hint={hint} />;
+        return <StatCard key={key} label={m.label} value={formatMetric(m, now)} icon={m.icon} tone={toneWhen(m.tone, now)} change={change} hint={hint} />;
       })}
     </StatCardGrid>
   );

@@ -6,10 +6,11 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { useTheme } from "next-themes";
 import { Fragment, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { activeItem, visibleNavigation } from "./navigation";
+import { activeItem, itemHref, visibleNavigation } from "./navigation";
 
-/** Where the page sits: section, page, and "Details" below a list page. */
+/** Where the page sits: section, menu item, tab, and "Details" below a list page. */
 export function Breadcrumbs({ permissions }: { permissions: string[] }) {
   const pathname = usePathname();
   const search = useSearchParams();
@@ -17,10 +18,13 @@ export function Breadcrumbs({ permissions }: { permissions: string[] }) {
   const current = activeItem(groups, pathname, search.toString());
   const crumbs: { label: string; href?: string }[] = [];
   if (current) {
-    crumbs.push({ label: current.group.title });
-    const base = current.item.href!.split("?")[0]!;
+    const { group, item, tab } = current;
+    // A section of one item is named after it, so it is not repeated.
+    if (group.items.length > 1) crumbs.push({ label: group.title });
+    const base = tab.href.split("?")[0]!;
     const deeper = pathname !== base && pathname.startsWith(`${base}/`);
-    crumbs.push({ label: current.item.title, href: deeper ? current.item.href : undefined });
+    if (tab.title !== item.title) crumbs.push({ label: item.title, href: itemHref(item) });
+    crumbs.push({ label: tab.title, href: deeper ? tab.href : undefined });
     if (deeper) crumbs.push({ label: detailLabel(pathname.slice(base.length + 1)) });
   } else {
     crumbs.push({ label: humanisePath(pathname) });
@@ -33,15 +37,27 @@ export function Breadcrumbs({ permissions }: { permissions: string[] }) {
           const last = i === crumbs.length - 1;
           return (
             <Fragment key={`${crumb.label}-${i}`}>
-              {i > 0 ? <ChevronRightIcon className="size-3.5 shrink-0 text-foreground-muted" aria-hidden /> : null}
-              <li className={i === 0 && crumbs.length > 2 ? "hidden truncate sm:block" : "truncate"}>
+              {/* The separator belongs to its crumb; on phones a long trail drops its first crumb and that crumb's separator. */}
+              <li
+                className={
+                  i === 0 && crumbs.length > 2
+                    ? "hidden min-w-0 items-center gap-1.5 sm:flex"
+                    : "flex min-w-0 items-center gap-1.5"
+                }
+              >
+                {i > 0 ? (
+                  <ChevronRightIcon
+                    className={i === 1 && crumbs.length > 2 ? "hidden size-3.5 shrink-0 text-foreground-muted sm:block" : "size-3.5 shrink-0 text-foreground-muted"}
+                    aria-hidden
+                  />
+                ) : null}
                 {crumb.href && !last ? (
-                  <Link href={crumb.href} className="text-foreground-lighter transition-colors hover:text-foreground">
+                  <Link href={crumb.href} className="truncate text-foreground-lighter transition-colors hover:text-foreground">
                     {crumb.label}
                   </Link>
                 ) : (
                   <span
-                    className={last ? "font-medium text-foreground" : "text-foreground-lighter"}
+                    className={cn("truncate", last ? "font-medium text-foreground" : "text-foreground-lighter")}
                     aria-current={last ? "page" : undefined}
                   >
                     {crumb.label}

@@ -1,11 +1,9 @@
-import { CircleAlertIcon, EyeIcon, GaugeIcon, OctagonAlertIcon, RepeatIcon } from "lucide-react";
+import { CircleAlertIcon, EyeIcon, OctagonAlertIcon, RepeatIcon } from "lucide-react";
 import type { Metadata } from "next";
-import Link from "next/link";
 import { AccessDenied } from "@/components/common/access-denied";
 import { PageHeader } from "@/components/common/page-header";
 import { StatCard, StatCardGrid } from "@/components/common/stat-card";
 import { ExceptionsList } from "@/components/exceptions/exceptions-list";
-import { Button } from "@/components/ui/button";
 import { fetchExceptions } from "@/lib/data/queries";
 import { createClient } from "@/lib/supabase/server";
 import { can, requireOrganisation } from "@/server/auth/session";
@@ -30,15 +28,6 @@ export default async function ExceptionsPage() {
       <PageHeader
         title="Exceptions"
         description="Situations automation could not handle on its own: dead-lettered jobs, open circuits and failed dispatches. Repeats are grouped and counted rather than duplicated."
-        actions={
-          can(org, "automation.read") ? (
-            <Button variant="outline" asChild>
-              <Link href="/automation">
-                <GaugeIcon /> Automation Control Centre
-              </Link>
-            </Button>
-          ) : null
-        }
       >
         <StatCardGrid>
           <StatCard

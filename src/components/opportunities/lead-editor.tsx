@@ -80,7 +80,7 @@ export function LeadEditor({
         <Input id="lead-action" maxLength={300} value={action} onChange={(e) => setAction(e.target.value)} />
         <FieldError>{error}</FieldError>
       </Field>
-      <Button variant="outline" onClick={save} disabled={pending}>
+      <Button variant="outline" onClick={save} disabled={pending} loading={pending}>
         <SaveIcon /> {pending ? "Saving…" : "Save lead"}
       </Button>
     </div>
@@ -121,7 +121,7 @@ export function NoteForm({ opportunityId }: { opportunityId: string }) {
         />
         <FieldError>{error}</FieldError>
       </Field>
-      <Button type="submit" variant="outline" size="sm" disabled={pending || body.trim() === ""}>
+      <Button type="submit" variant="outline" size="sm" disabled={pending || body.trim() === ""} loading={pending}>
         <SendIcon /> {pending ? "Adding…" : "Add note"}
       </Button>
     </form>

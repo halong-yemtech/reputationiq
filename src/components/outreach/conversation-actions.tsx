@@ -37,7 +37,7 @@ export function ConversationActions({
   const quick = (action: "close" | "reopen", label: string, Icon: LucideIcon) => (
     <Button
       variant="outline"
-      disabled={pending}
+      disabled={pending} loading={pending}
       onClick={() =>
         start(async () => {
           const r = await act(action);
@@ -126,7 +126,7 @@ export function ReplyForm({ conversationId, disabledReason }: { conversationId: 
         </FieldDescription>
         <FieldError>{error}</FieldError>
       </Field>
-      <Button type="submit" disabled={pending || Boolean(disabledReason) || body.trim() === ""}>
+      <Button type="submit" disabled={pending || Boolean(disabledReason) || body.trim() === ""} loading={pending}>
         <SendIcon /> {pending ? "Queuing…" : "Send reply"}
       </Button>
     </form>

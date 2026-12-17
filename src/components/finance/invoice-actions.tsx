@@ -4,7 +4,6 @@ import {
   BanIcon,
   CircleCheckIcon,
   CircleXIcon,
-  FilePlusIcon,
   HandshakeIcon,
   MessageSquareWarningIcon,
   PauseIcon,
@@ -13,15 +12,13 @@ import {
   Undo2Icon,
   type LucideIcon,
 } from "lucide-react";
-import { useRouter } from "next/navigation";
-import { useTransition } from "react";
 import { toast } from "sonner";
 import { ReasonDialog } from "@/components/common/reason-dialog";
 import { Button } from "@/components/ui/button";
 import type { InvoiceStatus } from "@/lib/state-machines/definitions";
 import type { INVOICE_ACTIONS } from "@/lib/validation/schemas";
 import { cn } from "@/lib/utils";
-import { createOrderInvoice, updateInvoice } from "@/server/actions/finance";
+import { updateInvoice } from "@/server/actions/finance";
 
 type InvoiceAction = (typeof INVOICE_ACTIONS)[number];
 
@@ -192,27 +189,3 @@ export function InvoiceActions({
   );
 }
 
-export function CreateInvoiceButton({ orderId }: { orderId: string }) {
-  const router = useRouter();
-  const [pending, start] = useTransition();
-  return (
-    <Button
-      variant="outline"
-      size="sm"
-      disabled={pending}
-      onClick={() =>
-        start(async () => {
-          const r = await createOrderInvoice({ orderId });
-          if (r.ok) {
-            toast.success(r.data.issued ? "Invoice created and issued for the removed reviews." : "Draft invoice created for the removed reviews.");
-            router.push(`/invoices/${r.data.invoice_id}`);
-          } else {
-            toast.error(r.error);
-          }
-        })
-      }
-    >
-      <FilePlusIcon /> {pending ? "Creating…" : "Create invoice"}
-    </Button>
-  );
-}

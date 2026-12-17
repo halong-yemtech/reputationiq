@@ -302,7 +302,7 @@ function FetchContactsButton({ businessId }: { businessId: string }) {
     <Button
       variant="ghost"
       size="sm"
-      disabled={pending}
+      disabled={pending} loading={pending}
       onClick={() =>
         start(async () => {
           const r = await requestContactFetch({ businessId });
@@ -322,7 +322,7 @@ function FindEmailButton({ businessId, available, reason }: { businessId: string
     <Button
       variant="ghost"
       size="sm"
-      disabled={pending || !available}
+      disabled={pending || !available} loading={pending}
       title={reason ?? undefined}
       onClick={() =>
         start(async () => {

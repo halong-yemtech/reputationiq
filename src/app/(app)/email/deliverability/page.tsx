@@ -11,7 +11,6 @@ import {
   TriangleAlertIcon,
 } from "lucide-react";
 import type { Metadata } from "next";
-import Link from "next/link";
 import { AccessDenied } from "@/components/common/access-denied";
 import { DateTime } from "@/components/common/date-time";
 import { SectionCard } from "@/components/common/detail";
@@ -21,7 +20,6 @@ import { StatCard, StatCardGrid } from "@/components/common/stat-card";
 import { StatusBadge, humanise, toneForStatus, type Tone } from "@/components/common/status-badge";
 import { DeliverabilitySettingsDialog, DnsCheckButton } from "@/components/outreach/deliverability-controls";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { fetchDeliverability, type DeliverabilityIdentity, type IdentityReputation } from "@/lib/data/queries";
 import { DNS_CHECK_LABELS, type DnsCheckKey } from "@/lib/email/dns-check";
 import { WARMUP_DAYS, WARMUP_SCHEDULE } from "@/lib/email/warmup";
@@ -282,11 +280,6 @@ export default async function DeliverabilityPage() {
         title="Deliverability"
         icon={ShieldCheckIcon}
         description="Keeps outreach out of spam folders: authenticated domains, a gradual warm-up, even pacing, clean copy and automatic suspension when bounces or complaints climb."
-        actions={
-          <Button asChild variant="outline">
-            <Link href="/email/delivery">Delivery report</Link>
-          </Button>
-        }
       >
         <StatCardGrid>
           <StatCard label="Sent today" value={n(sentToday)} hint={`of ${n(capToday)} allowed across approved identities`} icon={GaugeIcon} />
