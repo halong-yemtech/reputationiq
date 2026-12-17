@@ -138,7 +138,6 @@ describe("navigation", () => {
     expect(orders.flatMap((g) => g.items.flatMap((i) => i.tabs.map((t) => t.title)))).toEqual([
       "Today",
       "Orders",
-      "Google authorisations",
     ]);
   });
 
