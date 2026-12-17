@@ -23,14 +23,14 @@ export function AnalyseReviewsButton({ businessId, hasData }: { businessId: stri
     });
   return (
     <div className="flex flex-wrap gap-2">
-      <Button variant="outline" size="sm" disabled={pending} onClick={() => run(false)}>
+      <Button variant="outline" size="sm" disabled={pending} loading={pending} onClick={() => run(false)}>
         <FileSearchIcon /> {pending ? "Queuing…" : hasData ? "Analyse again if stale" : "Analyse reviews"}
       </Button>
       {hasData ? (
         <Button
           variant="ghost"
           size="sm"
-          disabled={pending}
+          disabled={pending} loading={pending}
           onClick={() => run(true)}
           title="Fetches again even if the stored reviews are fresh. This is a paid provider call outside simulation."
         >

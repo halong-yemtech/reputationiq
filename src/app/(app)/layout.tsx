@@ -26,15 +26,15 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
   const collapsed = (await cookies()).get(SIDEBAR_COOKIE)?.value === "collapsed";
 
   return (
-    // The app sits in a rounded frame 8px in from every edge of the window.
-    <div className="h-svh bg-background-alternative p-2">
-      <div className="flex h-full overflow-hidden rounded-xl border bg-background shadow-card">
+    // Full window: the navy sidebar, white bars, and the page on the light canvas.
+    <div className="h-svh bg-background">
+      <div className="flex h-full overflow-hidden">
         <Suspense>
           <AppSidebar permissions={org.permissions} defaultCollapsed={collapsed} />
         </Suspense>
         <div className="flex min-w-0 flex-1 flex-col">
           <LiveModeBar decision={decision} />
-          <header className="flex h-14 shrink-0 items-center gap-3 border-b bg-background/85 px-4 backdrop-blur md:px-6">
+          <header className="flex h-14 shrink-0 items-center gap-3 border-b bg-card px-4 md:px-6">
             <MobileNavigation permissions={org.permissions} />
             <div className="min-w-0 flex-1">
               <Suspense>
@@ -57,7 +57,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
           </Suspense>
           {/* A page marked data-page-fill fits the window on large screens (page-fit) and scrolls inside itself (e.g. its table). */}
           <main id="main" className="scrollbar-thin min-w-0 flex-1 overflow-y-auto page-fit:has-[[data-page-fill]]:overflow-hidden">
-            <div className="mx-auto w-full max-w-[1600px] space-y-4 px-4 py-4 md:px-5 page-fit:has-[[data-page-fill]]:h-full page-fit:has-[[data-page-fill]]:py-3">
+            <div className="mx-auto w-full max-w-[1600px] space-y-5 px-4 py-5 md:px-6 page-fit:has-[[data-page-fill]]:h-full page-fit:has-[[data-page-fill]]:py-4">
               {children}
             </div>
           </main>

@@ -45,20 +45,20 @@ export function StatCard({
     <>
       <div className="flex items-center gap-2">
         {Icon ? (
-          <span className={cn("flex size-6 shrink-0 items-center justify-center rounded-md", STAT_TONES[tone])} aria-hidden>
-            <Icon className="size-3.5" />
+          <span className={cn("flex size-7 shrink-0 items-center justify-center rounded-md", STAT_TONES[tone])} aria-hidden>
+            <Icon className="size-4" />
           </span>
         ) : null}
-        <p className="truncate text-xs font-medium text-foreground-light">{label}</p>
+        <p className="truncate text-[13px] font-medium text-foreground-light">{label}</p>
       </div>
-      <p className="mt-2 truncate text-2xl leading-7 font-semibold tracking-tight text-foreground tabular-nums">{value}</p>
+      <p className="mt-2.5 truncate text-[26px] leading-8 font-semibold tracking-tight text-heading tabular-nums">{value}</p>
       {change ? <Change {...change} /> : null}
-      {hint ? <div className="mt-0.5 text-[11px] text-foreground-lighter">{hint}</div> : null}
+      {hint ? <div className="mt-1 text-xs text-foreground-lighter">{hint}</div> : null}
       {chart ? <div className="mt-auto h-10 w-full pt-2">{chart}</div> : null}
     </>
   );
   const classes = cn(
-    "group/stat relative flex min-w-0 flex-col rounded-xl border bg-card p-3.5 shadow-card transition-[border-color,box-shadow] in-data-hero:bg-card/75 in-data-hero:backdrop-blur-sm",
+    "group/stat relative flex min-w-0 flex-col rounded-xl border bg-card p-4 shadow-card transition-[border-color,box-shadow]",
     href && "hover:border-border-strong hover:shadow-md",
     className,
   );
@@ -98,5 +98,5 @@ function Change({ value, label, goodWhen = "up" }: { value: number | null; label
 
 /** Responsive grid for stat cards. */
 export function StatCardGrid({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cn("grid gap-2.5 sm:grid-cols-2 xl:grid-cols-4", className)}>{children}</div>;
+  return <div className={cn("grid gap-3 sm:grid-cols-2 xl:grid-cols-4", className)}>{children}</div>;
 }

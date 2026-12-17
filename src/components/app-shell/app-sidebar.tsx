@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Kbd } from "@/components/ui/kbd";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { IntentLink } from "@/components/common/intent-link";
 import { cn } from "@/lib/utils";
 import { BrandMark } from "./brand-mark";
 import { openCommandPalette } from "./command-palette";
@@ -253,7 +254,7 @@ function SectionRow({
     <li>
       <div className="group/row relative flex items-center">
         {href ? (
-          <Link
+          <IntentLink
             href={href}
             onClick={onNavigate}
             aria-current={active && !nested ? "page" : undefined}
@@ -268,7 +269,7 @@ function SectionRow({
               className={cn("size-4 shrink-0", active ? "text-brand" : "text-foreground-lighter group-hover/row:text-foreground-light")}
             />
             <span className="truncate">{group.title}</span>
-          </Link>
+          </IntentLink>
         ) : (
           <span className="flex h-8 flex-1 items-center gap-2.5 px-2 text-[13px] text-foreground-muted">
             <Icon aria-hidden className="size-4 shrink-0" />
@@ -292,7 +293,7 @@ function PageLink({ item, active, onNavigate }: { item: NavItem; active: boolean
     <li className="relative">
       {/* The guide line turns brand beside the current page. */}
       {active ? <span aria-hidden className="absolute inset-y-1 -left-[9px] w-0.5 rounded-full bg-brand" /> : null}
-      <Link
+      <IntentLink
         href={itemHref(item)}
         onClick={onNavigate}
         aria-current={active ? "page" : undefined}
@@ -302,7 +303,7 @@ function PageLink({ item, active, onNavigate }: { item: NavItem; active: boolean
         )}
       >
         <span className="truncate">{item.title}</span>
-      </Link>
+      </IntentLink>
     </li>
   );
 }

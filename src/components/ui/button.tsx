@@ -2,10 +2,13 @@ import * as React from "react"
 import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "cn"
 import { Slot } from "radix-ui"
+import { LoaderCircleIcon } from "lucide-react"
 
 /**
- * Compact, bordered controls. `default` is the green primary action; `outline`
- * is the neutral bordered button used for most secondary actions.
+ * Compact, bordered controls. `default` is the navy primary action; `outline`
+ * is the neutral bordered button used for most secondary actions. `loading`
+ * disables the button and shows a spinner in place of its icon while its
+ * action runs.
  */
 const buttonVariants = cva(
   "group/button relative inline-flex shrink-0 cursor-pointer items-center justify-center rounded-md border text-sm font-medium whitespace-nowrap transition-[background-color,border-color,color,scale] duration-200 ease-out outline-none select-none focus-visible:ring-2 focus-visible:ring-ring/50 motion-safe:active:not-aria-[haspopup]:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-2 aria-invalid:ring-destructive/30 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
@@ -48,10 +51,15 @@ function Button({
   variant = "default",
   size = "default",
   asChild = false,
+  loading = false,
+  disabled,
+  children,
   ...props
 }: React.ComponentProps<"button"> &
   VariantProps<typeof buttonVariants> & {
     asChild?: boolean
+    /** The button's action is running: disabled, with a spinner. */
+    loading?: boolean
   }) {
   const Comp = asChild ? Slot.Root : "button"
 
@@ -60,9 +68,23 @@ function Button({
       data-slot="button"
       data-variant={variant}
       data-size={size}
-      className={cn(buttonVariants({ variant, size, className }))}
+      data-loading={loading || undefined}
+      aria-busy={loading || undefined}
+      disabled={disabled || loading}
+      // While loading, the spinner stands in for the button's own leading icon.
+      className={cn(buttonVariants({ variant, size, className }), loading && "[&>svg:not([data-spinner])]:hidden")}
       {...props}
-    />
+    >
+      {/* A slotted child (asChild) must stay the only child. */}
+      {asChild ? (
+        children
+      ) : (
+        <>
+          {loading ? <LoaderCircleIcon data-spinner aria-hidden className="animate-spin" /> : null}
+          {children}
+        </>
+      )}
+    </Comp>
   )
 }
 

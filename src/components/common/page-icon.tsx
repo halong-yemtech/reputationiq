@@ -15,11 +15,11 @@ export function PageIcon({ size = "md" }: { size?: "sm" | "md" }) {
       aria-hidden
       className={
         size === "sm"
-          ? "flex size-9 shrink-0 items-center justify-center rounded-xl border border-border bg-card shadow-card"
-          : "flex size-11 shrink-0 items-center justify-center rounded-xl border border-border bg-card shadow-card"
+          ? "flex size-10 shrink-0 items-center justify-center rounded-lg bg-brand/8 ring-1 ring-brand/10 ring-inset"
+          : "flex size-11 shrink-0 items-center justify-center rounded-lg bg-brand/8 ring-1 ring-brand/10 ring-inset"
       }
     >
-      <Icon className={size === "sm" ? "size-4.5 text-brand" : "size-5 text-brand"} />
+      <Icon className="size-5 text-brand-link" />
     </span>
   );
 }

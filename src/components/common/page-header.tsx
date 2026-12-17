@@ -4,11 +4,11 @@ import { cn } from "@/lib/utils";
 import { PageIcon } from "./page-icon";
 
 /**
- * The page's hero: a card with a soft brand glow holding the page's icon
- * (from the navigation unless one is given), title, description, an optional
- * meta line (counts, badges) and actions. Children sit inside the card below
- * the title, for the page's headline figures (see HeroTiles and
- * ListStatistics variant "hero"), as on All Businesses.
+ * The top of a page: the page's icon (from the navigation unless one is
+ * given), title, a short description, an optional meta line (counts, badges)
+ * and the page's actions on the right. Children sit below, for the page's
+ * headline figures (StatCardGrid, HeroTiles, ListStatistics). Flat on the
+ * page canvas: the cards below it carry the content.
  */
 export function PageHeader({
   title,
@@ -27,19 +27,13 @@ export function PageHeader({
   icon?: LucideIcon;
   /** The description shrinks to one line (two otherwise) and the title row centres. */
   compact?: boolean;
-  /** Headline figures inside the hero, below the title. */
+  /** Headline figures, below the title. */
   children?: ReactNode;
   className?: string;
 }) {
   const icon = Icon ? (
-    <span
-      aria-hidden
-      className={cn(
-        "flex shrink-0 items-center justify-center border bg-card shadow-card",
-        "size-9 rounded-xl",
-      )}
-    >
-      <Icon className="size-4.5 text-brand" />
+    <span aria-hidden className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-brand/8 ring-1 ring-brand/10 ring-inset">
+      <Icon className="size-5 text-brand-link" />
     </span>
   ) : (
     <Suspense fallback={null}>
@@ -47,45 +41,26 @@ export function PageHeader({
     </Suspense>
   );
   return (
-    <section data-hero className={cn("relative shrink-0 overflow-hidden rounded-2xl border bg-card shadow-card", className)}>
-      {/* A soft brand glow behind the title; decoration only. */}
-      <div aria-hidden className="pointer-events-none absolute inset-0 bg-hero-glow" />
-      <div
-        className={cn(
-          "relative flex flex-col gap-3 sm:flex-row sm:justify-between",
-          "px-4 pt-3.5 pb-3", compact ? "sm:items-center" : "sm:items-start",
-        )}
-      >
+    <section className={cn("shrink-0 space-y-4", className)}>
+      <div className={cn("flex flex-col gap-3 sm:flex-row sm:justify-between", compact ? "sm:items-center" : "sm:items-start")}>
         <div className={cn("flex min-w-0 gap-3", compact ? "items-center" : "items-start")}>
           {icon}
-          <div className={cn("min-w-0", compact ? "" : "space-y-0.5")}>
-            <h1
-              className={cn(
-                "font-semibold tracking-tight text-heading",
-                "text-lg leading-6",
-              )}
-            >
-              {title}
-            </h1>
+          <div className="min-w-0">
+            <h1 className="text-xl leading-7 font-semibold tracking-tight text-heading">{title}</h1>
             {description ? (
-              compact ? (
-                <p className="truncate text-xs text-foreground-lighter" title={typeof description === "string" ? description : undefined}>
-                  {description}
-                </p>
-              ) : (
-                <p className="line-clamp-2 max-w-4xl text-xs leading-relaxed text-foreground-lighter" title={typeof description === "string" ? description : undefined}>
-                  {description}
-                </p>
-              )
+              <p
+                className={cn("max-w-3xl text-[13px] leading-5 text-foreground-lighter", compact ? "truncate" : "line-clamp-2")}
+                title={typeof description === "string" ? description : undefined}
+              >
+                {description}
+              </p>
             ) : null}
-            {meta ? (
-              <div className={cn("flex flex-wrap items-center gap-2", compact ? "pt-1 text-xs text-foreground-lighter" : "pt-1.5")}>{meta}</div>
-            ) : null}
+            {meta ? <div className="flex flex-wrap items-center gap-2 pt-1.5 text-xs text-foreground-lighter">{meta}</div> : null}
           </div>
         </div>
-        {actions ? <div className="flex shrink-0 flex-wrap items-center gap-2 sm:pt-0.5">{actions}</div> : null}
+        {actions ? <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div> : null}
       </div>
-      {children ? <div className="relative px-3.5 pb-3.5">{children}</div> : null}
+      {children}
     </section>
   );
 }

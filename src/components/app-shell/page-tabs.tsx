@@ -1,7 +1,7 @@
 "use client";
 
-import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
+import { IntentLink } from "@/components/common/intent-link";
 import { cn } from "@/lib/utils";
 import { activeItem, visibleNavigation, type NavTab } from "./navigation";
 
@@ -23,7 +23,7 @@ export function PageTabs({ permissions }: { permissions: string[] }) {
   const { item, tab } = current;
 
   return (
-    <div className="shrink-0 border-b bg-background/85 px-2 backdrop-blur md:px-4">
+    <div className="shrink-0 border-b bg-card px-2 md:px-4">
       <nav aria-label={`${item.title} pages`} className="scrollbar-thin -mb-px flex items-center overflow-x-auto">
         {item.tabs.map((t) => (
           <Tab key={t.href} tab={t} active={t === tab} exact={t === tab && pathname === t.href.split("?")[0]} />
@@ -36,12 +36,12 @@ export function PageTabs({ permissions }: { permissions: string[] }) {
 /** `exact`: this tab's page itself is shown (not one of its records). */
 function Tab({ tab, active, exact }: { tab: NavTab; active: boolean; exact: boolean }) {
   return (
-    <Link
+    <IntentLink
       href={tab.href}
       aria-current={active ? (exact ? "page" : "true") : undefined}
       className={cn(TAB, active ? "text-foreground after:bg-brand" : "text-foreground-lighter after:bg-transparent hover:text-foreground")}
     >
       {tab.title}
-    </Link>
+    </IntentLink>
   );
 }

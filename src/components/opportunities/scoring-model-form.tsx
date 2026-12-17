@@ -226,7 +226,7 @@ export function ScoringModelForm({ organisationId, initial }: { organisationId: 
         </div>
       </fieldset>
       <div className="flex gap-2">
-        <Button type="submit" disabled={pending}>
+        <Button type="submit" disabled={pending} loading={pending}>
           <SaveIcon /> {pending ? "Saving…" : initial.modelId ? "Save draft" : "Create draft version"}
         </Button>
         <Button type="button" variant="ghost" onClick={() => router.push("/opportunities/scoring")}>

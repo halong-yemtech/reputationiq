@@ -16,11 +16,11 @@ export function Providers({ children }: { children: ReactNode }) {
       }),
   );
   return (
-    <ThemeProvider attribute="class" defaultTheme="dark" enableSystem disableTransitionOnChange>
+    <ThemeProvider attribute="class" defaultTheme="light" enableSystem disableTransitionOnChange>
       <QueryClientProvider client={queryClient}>
         <TooltipProvider delayDuration={200}>
           {children}
-          <Toaster richColors closeButton />
+          <Toaster richColors closeButton position="top-right" duration={5000} />
         </TooltipProvider>
       </QueryClientProvider>
     </ThemeProvider>

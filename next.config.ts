@@ -22,8 +22,10 @@ const nextConfig: NextConfig = {
   experimental: {
     // Keep pages the member just saw in the client cache for 30 s, so going
     // back or switching between recent pages is instant. Every mutation calls
-    // refresh(), which clears it; live views poll on their own.
-    staleTimes: { dynamic: 30 },
+    // refresh(), which clears it; live views poll on their own. `static` covers
+    // pages loaded ahead of the click (IntentLink in the sidebar and page
+    // tabs): the same 30 s, so nothing shown is older than that.
+    staleTimes: { dynamic: 30, static: 30 },
     // Tree-shake large icon and chart libraries per page.
     optimizePackageImports: ["lucide-react", "recharts"],
   },

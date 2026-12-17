@@ -83,7 +83,7 @@ export function MfaPanel({ sessionAal }: { sessionAal: string }) {
         app never sees your secret after enrolment.
       </p>
       {!id ? (
-        <Button type="button" variant="outline" disabled={pending} onClick={enrol}>
+        <Button type="button" variant="outline" disabled={pending} loading={pending} onClick={enrol}>
           <SmartphoneIcon /> {pending ? "Starting…" : "Set up an authenticator app"}
         </Button>
       ) : null}
@@ -115,7 +115,7 @@ export function MfaPanel({ sessionAal }: { sessionAal: string }) {
               onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
             />
           </Field>
-          <Button type="submit" disabled={pending || code.length !== 6}>
+          <Button type="submit" disabled={pending || code.length !== 6} loading={pending}>
             <ShieldCheckIcon /> {pending ? "Verifying…" : "Verify"}
           </Button>
         </form>
@@ -216,7 +216,7 @@ export function BankingProposalForm({ defaults, disabled }: { defaults: BankingD
           {error}
         </p>
       ) : null}
-      <Button type="submit" disabled={pending || disabled}>
+      <Button type="submit" disabled={pending || disabled} loading={pending}>
         <SendIcon /> {pending ? "Proposing…" : "Propose change"}
       </Button>
     </form>

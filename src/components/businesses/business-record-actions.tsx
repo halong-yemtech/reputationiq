@@ -42,7 +42,7 @@ function RefreshMenu({ businessId, providerKeys }: { businessId: string; provide
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="outline" disabled={pending}>
+        <Button variant="outline" disabled={pending} loading={pending}>
           <RefreshCwIcon /> {pending ? "Queuing…" : "Refresh"}
         </Button>
       </DropdownMenuTrigger>
