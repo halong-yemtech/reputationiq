@@ -31,7 +31,7 @@ src/server/              Server-only: session DAL, Server Actions, Supabase job 
 src/app/                 Next.js App Router (Next 16: proxy.ts, not middleware.ts)
 src/components/          UI (shadcn/ui radix-nova, TanStack Table v9 / Query v5)
 tests/unit, tests/db, tests/e2e, src/**/*.test.tsx
-docs/                    Architecture, rules, schema, security, testing, deployment
+docs/                    Architecture, rules, schema, security, deployment
 ```
 
 ## Conventions

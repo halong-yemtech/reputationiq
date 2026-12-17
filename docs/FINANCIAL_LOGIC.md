@@ -257,7 +257,7 @@ page allowed if  committed + estimate(next page) ≤ run budget
   - Every expected cost is in micros and rounded to whole micros per term.
   - The database refuses a score whose contribution is not exactly revenue minus costs.
 - **Acquisition costs to date:** an opportunity's expected acquisition cost includes the actual provider costs already recorded for that business (`provider_requests.cost_micros`).
-- **The planning price is not a price.** It ranks opportunities and is never shown to a customer, quoted or used for an invoice. Prices are set in Phase 5 by versioned pricing rules (`NEGOTIATION_ENGINE.md`), never by scoring or AI.
+- **The planning price is not a price.** It ranks opportunities and is never shown to a customer, quoted or used for an invoice. Prices come from the versioned pricing rules, never from scoring or AI.
 
 ## 8. Receivables
 
