@@ -92,6 +92,12 @@ const AUTHENTICATED_RPC_ALLOWLIST = [
   "set_identity_tracking",
   "add_public_holiday",
   "remove_public_holiday",
+  // Outreach programme (owner decisions of 2026-12-17)
+  "get_outreach_programme",
+  "preview_outreach_programme",
+  "list_outreach_exclusion_rules",
+  "add_outreach_exclusion_rule",
+  "set_outreach_exclusion_rule_active",
   // Website orders (owner decision of 2026-12-16)
   "set_order_page",
   "decide_order_item",

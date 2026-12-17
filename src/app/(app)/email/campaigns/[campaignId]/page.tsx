@@ -26,14 +26,24 @@ import { StatCard, StatCardGrid } from "@/components/common/stat-card";
 import { StatusBadge, humanise, toneForStatus } from "@/components/common/status-badge";
 import { CampaignActions } from "@/components/outreach/campaign-actions";
 import { CampaignForm } from "@/components/outreach/campaign-form";
+import { ProgrammeDetail } from "@/components/outreach/programme-detail";
+import { ProgrammeForm } from "@/components/outreach/programme-form";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { fetchAudiencePreview, fetchEmailCampaign, fetchProfileNames } from "@/lib/data/queries";
+import {
+  fetchAudiencePreview,
+  fetchEmailCampaign,
+  fetchOutreachExclusionRules,
+  fetchOutreachProgramme,
+  fetchProfileNames,
+  type EmailCampaignRow,
+} from "@/lib/data/queries";
 import { formatAudMicros, microsToAudInput } from "@/lib/money";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { isUuid } from "@/lib/validation/schemas";
-import { can, requireOrganisation } from "@/server/auth/session";
-import { loadCampaignFormOptions } from "../load";
+import { can, requireOrganisation, type Membership } from "@/server/auth/session";
+import { loadCampaignFormOptions, loadProgrammeFormOptions } from "../load";
 
 export const metadata: Metadata = { title: "Campaign" };
 
@@ -54,6 +64,9 @@ export default async function CampaignPage(props: PageProps<"/email/campaigns/[c
   const { campaign: c, steps, enrolments } = data;
   const canManage = can(org, "campaigns.manage");
   const editable = canManage && ["draft", "pending_approval", "approved", "paused"].includes(c.status);
+  if (c.kind === "programme") {
+    return <ProgrammePage client={client} org={org} campaign={c} canManage={canManage} editable={editable} />;
+  }
   const [preview, options, names] = await Promise.all([
     fetchAudiencePreview(client, c.id),
     editable ? loadCampaignFormOptions(client, org.organisation_id) : Promise.resolve(null),
@@ -309,6 +322,106 @@ export default async function CampaignPage(props: PageProps<"/email/campaigns/[c
           </>
         }
       />
+    </>
+  );
+}
+
+/** A programme (docs/OUTREACH_PROGRAMME.md): its cycle, today's volume, the ramp, the funnel and the exclusions. */
+async function ProgrammePage({
+  client,
+  org,
+  campaign: c,
+  canManage,
+  editable,
+}: {
+  client: SupabaseClient;
+  org: Membership;
+  campaign: EmailCampaignRow;
+  canManage: boolean;
+  editable: boolean;
+}) {
+  const [programme, rules, options, names] = await Promise.all([
+    fetchOutreachProgramme(client, c.id),
+    fetchOutreachExclusionRules(client, org.organisation_id),
+    editable ? loadProgrammeFormOptions(client, org.organisation_id) : Promise.resolve(null),
+    fetchProfileNames(client, [c.approved_by].filter((x): x is string => Boolean(x))),
+  ]);
+  const edit =
+    editable && options && programme ? (
+      <SectionCard
+        title="Edit"
+        description={
+          c.status === "approved" || c.status === "paused"
+            ? "Changing the audience, identity, template, ceiling or budget sends the programme back for approval. A new version of the same template does not."
+            : "Changes to a programme awaiting approval return it to draft."
+        }
+      >
+        <ProgrammeForm
+          organisationId={org.organisation_id}
+          campaignId={c.id}
+          options={options}
+          initial={{
+            name: c.name,
+            description: c.description ?? "",
+            sendingIdentityId: c.sending_identity_id ?? "",
+            templateId: programme.template.template_id ?? "",
+            states: (c.audience.states ?? []) as never,
+            industryKeys: (c.audience.industry_keys ?? []) as never,
+            ceiling: c.daily_send_limit,
+            budgetAud: microsToAudInput(c.budget_micros),
+            skipPublicHolidays: c.skip_public_holidays,
+          }}
+        />
+      </SectionCard>
+    ) : null;
+  return (
+    <>
+      <div className="space-y-3">
+        <BackLink href="/email/campaigns">Campaigns</BackLink>
+        <PageHeader
+          title={c.name}
+          description={c.description ?? "Every business on the list, one email per cycle, at a volume that rises only while delivery is healthy."}
+          meta={
+            <>
+              <StatusBadge tone={toneForStatus(c.status)}>{humanise(c.status)}</StatusBadge>
+              <StatusBadge tone="neutral">Programme</StatusBadge>
+              {c.test_mode ? <StatusBadge tone="info">Test: emails go to the test inbox only</StatusBadge> : null}
+              {c.approved_at ? (
+                <span className="text-xs text-foreground-lighter">
+                  Approved <DateTime value={c.approved_at} />
+                  {c.approved_by ? ` by ${names.get(c.approved_by) ?? "a member"}` : ""}
+                </span>
+              ) : null}
+            </>
+          }
+          actions={
+            <>
+              <Button variant="outline" asChild>
+                <Link href={`/email/queue?campaign_id=${c.id}`}>
+                  <MailIcon /> Emails
+                </Link>
+              </Button>
+              <CampaignActions campaign={c} canManage={canManage} canApprove={can(org, "campaigns.approve")} />
+            </>
+          }
+        />
+      </div>
+      {c.status_note ? (
+        <Alert>
+          {c.pause_reason ? <PauseCircleIcon /> : <InfoIcon />}
+          <AlertTitle>{c.pause_reason ? `Paused: ${humanise(c.pause_reason)}` : "Note"}</AlertTitle>
+          <AlertDescription>{c.status_note}</AlertDescription>
+        </Alert>
+      ) : null}
+      {programme ? (
+        <ProgrammeDetail programme={programme} rules={rules} organisationId={org.organisation_id} canManage={canManage} edit={edit} />
+      ) : (
+        <Alert>
+          <InfoIcon />
+          <AlertTitle>Programme figures are unavailable</AlertTitle>
+          <AlertDescription>The database does not have the outreach programme migration (20261217000100) yet.</AlertDescription>
+        </Alert>
+      )}
     </>
   );
 }

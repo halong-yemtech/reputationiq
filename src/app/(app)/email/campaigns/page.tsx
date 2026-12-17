@@ -30,15 +30,17 @@ export default async function CampaignsPage() {
   const pending = count("pending_approval");
   const paused = count("paused");
   const dailyCapacity = campaigns.filter((c) => c.status === "active").reduce((s, c) => s + c.daily_send_limit, 0);
+  const programmes = campaigns.filter((c) => c.kind === "programme").length;
+  const kindLabel = (kind: string) => (kind === "programme" ? "Programme" : "Sequence");
   const statuses = [...new Set(campaigns.map((c) => c.status))].sort();
   const pauseReasons = [...new Set(campaigns.map((c) => c.pause_reason).filter((r): r is string => Boolean(r)))].sort();
 
   const rows: DataRow[] = campaigns.map((c) => ({
     id: c.id,
-    search: `${c.name} ${c.description ?? ""} ${humanise(c.status)} ${c.pause_reason ? humanise(c.pause_reason) : ""}`,
-    facets: { status: c.status, pause: c.pause_reason },
-    sort: { name: c.name, status: c.status, limit: c.daily_send_limit, budget: c.budget_micros, created: c.created_at },
-    export: { status: humanise(c.status) },
+    search: `${c.name} ${c.description ?? ""} ${humanise(c.status)} ${c.pause_reason ? humanise(c.pause_reason) : ""} ${kindLabel(c.kind)}`,
+    facets: { status: c.status, pause: c.pause_reason, kind: c.kind },
+    sort: { name: c.name, kind: c.kind, status: c.status, limit: c.daily_send_limit, budget: c.budget_micros, created: c.created_at },
+    export: { status: humanise(c.status), kind: kindLabel(c.kind) },
     cells: {
       name: (
         <div className="max-w-80 whitespace-normal">
@@ -48,6 +50,14 @@ export default async function CampaignsPage() {
             </Link>
           </div>
           {c.description ? <div className="line-clamp-1 text-xs text-foreground-lighter">{c.description}</div> : null}
+        </div>
+      ),
+      kind: (
+        <div>
+          <span className="text-foreground-light">{kindLabel(c.kind)}</span>
+          {c.kind === "programme" && c.current_cycle > 0 ? (
+            <div className="text-xs text-foreground-lighter">Cycle {c.current_cycle}</div>
+          ) : null}
         </div>
       ),
       status: (
@@ -70,7 +80,7 @@ export default async function CampaignsPage() {
     <>
       <PageHeader
         title="Campaigns"
-        description="Outreach sequences to qualified, compliance-eligible leads with recorded consent. The first activation needs an administrator's approval; any material change needs it again."
+        description="Sequences to qualified leads, and programmes that email every business once per cycle at a volume that rises only while delivery is healthy. The first activation needs a second person's approval; any material change needs it again."
         actions={
           canManage ? (
             <Button asChild>
@@ -82,7 +92,13 @@ export default async function CampaignsPage() {
         }
       >
         <StatCardGrid>
-          <StatCard label="Campaigns" value={n(campaigns.length)} icon={MegaphoneIcon} tone="brand" hint={`${n(count("draft"))} in draft`} />
+          <StatCard
+            label="Campaigns"
+            value={n(campaigns.length)}
+            icon={MegaphoneIcon}
+            tone="brand"
+            hint={`${n(count("draft"))} in draft · ${n(programmes)} programme${programmes === 1 ? "" : "s"}`}
+          />
           <StatCard
             label="Active"
             value={n(active)}
@@ -112,12 +128,22 @@ export default async function CampaignsPage() {
         searchPlaceholder="Campaign name or description"
         columns={[
           { key: "name", header: "Campaign", sortable: true },
+          { key: "kind", header: "Kind", sortable: true },
           { key: "status", header: "Status", sortable: true },
-          { key: "limit", header: "Daily limit", align: "right", sortable: true, hideBelow: "md", format: "count", summary: "sum" },
+          { key: "limit", header: "Daily limit or ceiling", align: "right", sortable: true, hideBelow: "md", format: "count", summary: "sum" },
           { key: "budget", header: "Budget", align: "right", sortable: true, format: "aud_micros", summary: "sum" },
           { key: "created", header: "Created", sortable: true, hideBelow: "md", format: "date" },
         ]}
         facets={[
+          {
+            key: "kind",
+            label: "Kind",
+            allLabel: "Any kind",
+            options: [
+              { value: "sequence", label: "Sequence" },
+              { value: "programme", label: "Programme" },
+            ],
+          },
           { key: "status", label: "Status", allLabel: "Any status", options: statuses.map((s) => ({ value: s, label: humanise(s) })) },
           ...(pauseReasons.length > 0
             ? [{ key: "pause", label: "Pause reason", allLabel: "Any pause reason", options: pauseReasons.map((r) => ({ value: r, label: humanise(r) })) }]

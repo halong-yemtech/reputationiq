@@ -89,10 +89,12 @@ describe("event catalogue", () => {
     const r = await db.query<{ event_type: string; current_version: number; entity_type: string }>(
       "select event_type, current_version, entity_type from public.event_types order by event_type",
     );
+    // Both sides sorted the same way: the database collation and localeCompare differ on "email." vs "email_campaign.".
+    const byType = (a: { event_type: string }, b: { event_type: string }) => a.event_type.localeCompare(b.event_type);
     const expected = Object.entries(EVENT_CATALOG)
       .map(([event_type, def]) => ({ event_type, current_version: def.version, entity_type: def.entityType }))
-      .sort((a, b) => a.event_type.localeCompare(b.event_type));
-    expect(r.rows).toEqual(expected);
+      .sort(byType);
+    expect([...r.rows].sort(byType)).toEqual(expected);
   });
 });
 

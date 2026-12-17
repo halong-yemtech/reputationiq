@@ -405,6 +405,27 @@ beforeAll(async () => {
   await as3("select public.log_lead_call($1, 'reached', 'Thanked them for the payment.', null)", [leadBusiness]);
   await as3("select public.add_business_note($1, 'Happy customer; ask about new reviews in March.')", [leadBusiness]);
 
+  // Outreach programme: outreach.exclusion_rule_changed (added, deactivated); email_campaign.cycle_completed
+  // (a programme whose audience has nobody to email completes its first cycle in one scheduler pass).
+  const exclusion = await one<string>("select public.add_outreach_exclusion_rule($1, $2::jsonb) as v", [
+    p3.orgId,
+    JSON.stringify({ kind: "domain", value: "bigcorp.com.au", reason_key: "enterprise", label: "Big Corp" }),
+  ]);
+  await as3("select public.set_outreach_exclusion_rule_active($1, false, 'Contract scenario: rule turned off')", [exclusion]);
+  const programme = await one<string>("select public.upsert_email_campaign($1, null, $2::jsonb) as v", [
+    p3.orgId,
+    JSON.stringify({
+      kind: "programme", name: "Contract programme", sending_identity_id: identity, test_mode: true,
+      audience: { states: ["NT"], industry_keys: ["removalists"] }, steps: [{ template_id: template }],
+    }),
+  ]);
+  await as3("select public.set_email_campaign_status($1, 'submit', null)", [programme]);
+  await asUser(db, admin, (tx) => tx.query("select public.set_email_campaign_status($1, 'approve', null)", [programme]));
+  await as3("select public.set_email_campaign_status($1, 'activate', null)", [programme]);
+  await db.query("select private.schedule_email_work()");
+  const cycle = await db.query<{ cycle_completed_at: string | null }>("select cycle_completed_at from public.email_campaigns where id = $1", [programme]);
+  expect(cycle.rows[0]?.cycle_completed_at, "an empty programme cycle completes").not.toBeNull();
+
   await ingest({ type: "delivery", event_id: "c-spam", provider_message_id: sent.provider_message_id, status: "complained" });
   // contact.unsubscribed, conversation.changed
   await asService(db, (tx) =>
