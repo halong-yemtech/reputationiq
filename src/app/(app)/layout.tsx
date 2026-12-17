@@ -26,8 +26,9 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
   const collapsed = (await cookies()).get(SIDEBAR_COOKIE)?.value === "collapsed";
 
   return (
-    // Full window: the navy sidebar, white bars, and the page on the light canvas.
-    <div className="h-svh bg-background">
+    // Full window: the navy sidebar, white bars, and the page on the light canvas. The frame is
+    // positioned and clips, so nothing can make the document taller than the window.
+    <div className="relative h-svh overflow-hidden bg-background">
       <div className="flex h-full overflow-hidden">
         <Suspense>
           <AppSidebar permissions={org.permissions} defaultCollapsed={collapsed} />
@@ -59,7 +60,10 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
           </Suspense>
           </div>
           {/* A page marked data-page-fill fits the window on large screens (page-fit) and scrolls inside itself (e.g. its table). */}
-          <main id="main" className="scrollbar-thin min-w-0 flex-1 overflow-y-auto page-fit:has-[[data-page-fill]]:overflow-hidden">
+          {/* `relative`: absolutely positioned content (screen-reader text, hidden form controls) is
+              placed and clipped inside the page's own scroll area, not against the document, where it
+              made the whole window scroll and showed a blank band under the app. */}
+          <main id="main" className="scrollbar-thin relative min-w-0 flex-1 overflow-y-auto page-fit:has-[[data-page-fill]]:overflow-hidden">
             <div className="mx-auto w-full max-w-[1600px] space-y-5 px-4 py-5 md:px-6 page-fit:has-[[data-page-fill]]:h-full page-fit:has-[[data-page-fill]]:py-4">
               {children}
             </div>

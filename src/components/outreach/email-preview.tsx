@@ -479,7 +479,7 @@ export function TemplateEmailPreview({
   }
   const identityShown = live ? context.identity : chosenIdentity;
   if (!identityShown) {
-    notices.push({ tone: "warning", title: "No sending identity yet", body: "A placeholder sender and footer are shown. Add an identity under Admin → Email." });
+    notices.push({ tone: "warning", title: "No sending identity yet", body: "A placeholder sender and footer are shown. Add an identity under Settings › Email." });
   } else if (identityShown.status !== "approved") {
     notices.push({ tone: "warning", title: "Sending identity not approved", body: `Campaigns pause until ${identityShown.label} is approved.` });
   }

@@ -245,7 +245,7 @@ function IdentityCard({
                 <CircleXIcon className="mt-0.5 size-3.5 shrink-0 text-destructive" aria-hidden />
               )}
               {dnsPassing
-                ? "SPF, DKIM and DMARC pass: the identity can be approved under Admin, Email."
+                ? "SPF, DKIM and DMARC pass: the identity can be approved under Settings › Email."
                 : "Approval needs SPF, DKIM and DMARC to pass."}
             </p>
           ) : null}
@@ -311,7 +311,7 @@ export default async function DeliverabilityPage() {
         <EmptyState
           icon={MailCheckIcon}
           title="No sending identities"
-          description="Create one under Admin, Email. Choose MailerSend for the real domain; simulated identities use reserved example domains."
+          description="Create one under Settings › Email. Choose MailerSend for the real domain; simulated identities use reserved example domains."
         />
       ) : (
         <div className="space-y-4">
