@@ -1,6 +1,6 @@
 import { ArrowDownRightIcon, ArrowRightIcon, ArrowUpRightIcon, type LucideIcon } from "lucide-react";
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { Children, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
 export type StatTone = "default" | "brand" | "info" | "warning" | "critical" | "rating";
@@ -15,14 +15,32 @@ export const STAT_TONES: Record<StatTone, string> = {
   rating: "bg-surface-200 text-foreground-light",
 };
 
+/** An attention tone (warning, critical) only when the figure is not zero; other tones are kept. */
+export function toneWhen(tone: StatTone | undefined, figure: number | null | undefined): StatTone | undefined {
+  return (tone === "warning" || tone === "critical") && !figure ? "default" : tone;
+}
+
+/** Value colour by tone: only states that need attention change it; the rest stay quiet. */
+const VALUE_TONES: Record<StatTone, string> = {
+  default: "text-heading",
+  brand: "text-heading",
+  info: "text-heading",
+  warning: "text-warning",
+  critical: "text-destructive",
+  rating: "text-heading",
+};
+
 /**
- * KPI card: label, value, optional icon, hint, change against a previous
- * period (with an arrow and words, not colour alone) and a small chart.
+ * A key figure: label, value, an optional change against a previous period
+ * (arrow and words, not colour alone), hint and small chart. Inside a
+ * StatCardGrid it is one cell of a single panel divided by hairlines; on its
+ * own it is a small bordered card. `icon` is accepted for compatibility but
+ * not drawn: the label names the figure. A `warning` or `critical` tone
+ * colours the value.
  */
 export function StatCard({
   label,
   value,
-  icon: Icon,
   tone = "default",
   hint,
   change,
@@ -43,30 +61,26 @@ export function StatCard({
 }) {
   const body = (
     <>
-      <div className="flex items-center gap-2">
-        {Icon ? (
-          <span className={cn("flex size-7 shrink-0 items-center justify-center rounded-md", STAT_TONES[tone])} aria-hidden>
-            <Icon className="size-4" />
-          </span>
-        ) : null}
-        <p className="truncate text-[13px] font-medium text-foreground-light">{label}</p>
-      </div>
-      <p className="mt-2.5 truncate text-[26px] leading-8 font-semibold tracking-tight text-heading tabular-nums">{value}</p>
+      <p className="truncate text-[13px] leading-5 font-medium text-foreground-lighter">{label}</p>
+      <p className={cn("mt-1 truncate text-2xl leading-8 font-semibold tracking-tight tabular-nums", VALUE_TONES[tone])}>{value}</p>
       {change ? <Change {...change} /> : null}
-      {hint ? <div className="mt-1 text-xs text-foreground-lighter">{hint}</div> : null}
+      {hint ? <div className="mt-0.5 truncate text-xs leading-4 text-foreground-lighter">{hint}</div> : null}
       {chart ? <div className="mt-auto h-10 w-full pt-2">{chart}</div> : null}
     </>
   );
   const classes = cn(
-    "group/stat relative flex min-w-0 flex-col rounded-xl border bg-card p-4 shadow-card transition-[border-color,box-shadow]",
-    href && "hover:border-border-strong hover:shadow-md",
+    "group/stat relative flex min-w-0 flex-col bg-card px-4 py-3.5 transition-colors",
+    // On its own: a small card. In a StatCardGrid: a cell drawing its right and bottom hairlines.
+    "rounded-lg border shadow-card",
+    "in-data-stat-grid:rounded-none in-data-stat-grid:border-t-0 in-data-stat-grid:border-l-0 in-data-stat-grid:shadow-none",
+    href && "hover:bg-surface-100",
     className,
   );
   if (href) {
     return (
-      <Link href={href} className={cn(classes, "outline-none focus-visible:ring-2 focus-visible:ring-ring/50")}>
+      <Link href={href} className={cn(classes, "outline-none focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset")}>
         {body}
-        <ArrowRightIcon className="absolute right-3 bottom-3 size-3.5 text-foreground-muted opacity-0 transition-opacity group-hover/stat:opacity-100" aria-hidden />
+        <ArrowRightIcon className="absolute top-4 right-4 size-3.5 text-foreground-muted opacity-0 transition-opacity group-hover/stat:opacity-100" aria-hidden />
       </Link>
     );
   }
@@ -96,7 +110,18 @@ function Change({ value, label, goodWhen = "up" }: { value: number | null; label
   );
 }
 
-/** Responsive grid for stat cards. */
+/**
+ * The page's key figures as one panel divided by hairlines (not a card per
+ * figure). Two columns on phones, four from laptop width. Each cell draws its
+ * right and bottom line; the panel clips the ones on its outer edge.
+ */
 export function StatCardGrid({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cn("grid gap-3 sm:grid-cols-2 xl:grid-cols-4", className)}>{children}</div>;
+  // As many columns as figures, up to four, so no row ends in an empty cell that reads as missing data.
+  const count = Children.toArray(children).length;
+  const columns = count <= 2 ? "grid-cols-2" : count === 3 ? "grid-cols-2 sm:grid-cols-3" : "grid-cols-2 lg:grid-cols-4";
+  return (
+    <div data-stat-grid className={cn("overflow-hidden rounded-lg border bg-card shadow-card", className)}>
+      <div className={cn("-mr-px -mb-px grid", columns)}>{children}</div>
+    </div>
+  );
 }

@@ -23,7 +23,7 @@ export function PageTabs({ permissions }: { permissions: string[] }) {
   const { item, tab } = current;
 
   return (
-    <div className="shrink-0 border-b bg-card px-2 md:px-4">
+    <div data-page-tabs className="shrink-0 border-b bg-card px-1.5 md:px-3.5">
       <nav aria-label={`${item.title} pages`} className="scrollbar-thin -mb-px flex items-center overflow-x-auto">
         {item.tabs.map((t) => (
           <Tab key={t.href} tab={t} active={t === tab} exact={t === tab && pathname === t.href.split("?")[0]} />

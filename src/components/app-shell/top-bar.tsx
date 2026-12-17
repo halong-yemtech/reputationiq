@@ -6,6 +6,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { useTheme } from "next-themes";
 import { Fragment, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { activeItem, itemHref, visibleNavigation } from "./navigation";
 
@@ -36,15 +37,27 @@ export function Breadcrumbs({ permissions }: { permissions: string[] }) {
           const last = i === crumbs.length - 1;
           return (
             <Fragment key={`${crumb.label}-${i}`}>
-              {i > 0 ? <ChevronRightIcon className="size-3.5 shrink-0 text-foreground-muted" aria-hidden /> : null}
-              <li className={i === 0 && crumbs.length > 2 ? "hidden truncate sm:block" : "truncate"}>
+              {/* The separator belongs to its crumb; on phones a long trail drops its first crumb and that crumb's separator. */}
+              <li
+                className={
+                  i === 0 && crumbs.length > 2
+                    ? "hidden min-w-0 items-center gap-1.5 sm:flex"
+                    : "flex min-w-0 items-center gap-1.5"
+                }
+              >
+                {i > 0 ? (
+                  <ChevronRightIcon
+                    className={i === 1 && crumbs.length > 2 ? "hidden size-3.5 shrink-0 text-foreground-muted sm:block" : "size-3.5 shrink-0 text-foreground-muted"}
+                    aria-hidden
+                  />
+                ) : null}
                 {crumb.href && !last ? (
-                  <Link href={crumb.href} className="text-foreground-lighter transition-colors hover:text-foreground">
+                  <Link href={crumb.href} className="truncate text-foreground-lighter transition-colors hover:text-foreground">
                     {crumb.label}
                   </Link>
                 ) : (
                   <span
-                    className={last ? "font-medium text-foreground" : "text-foreground-lighter"}
+                    className={cn("truncate", last ? "font-medium text-foreground" : "text-foreground-lighter")}
                     aria-current={last ? "page" : undefined}
                   >
                     {crumb.label}

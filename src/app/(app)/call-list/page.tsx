@@ -143,13 +143,14 @@ export default async function CallListPage(props: PageProps<"/call-list">) {
         : PRIORITY_RANK[b.priority] - PRIORITY_RANK[a.priority] || b.last_visit.localeCompare(a.last_visit),
     );
 
+  const highPriority = entries.filter((e) => e.view === "todo" && e.priority === "high").length;
   const stats: { label: string; value: string; icon: LucideIcon; tone: StatTone; hint: string }[] = [
     { label: "To call", value: n(counts.todo), icon: PhoneIcon, tone: "brand", hint: "Visited without ordering, not called since" },
     {
       label: "High priority",
-      value: n(entries.filter((e) => e.view === "todo" && e.priority === "high").length),
+      value: n(highPriority),
       icon: PhoneCallIcon,
-      tone: "critical",
+      tone: highPriority > 0 ? "critical" : "default",
       hint: "Entered their details but did not order",
     },
     {

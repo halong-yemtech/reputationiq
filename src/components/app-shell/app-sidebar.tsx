@@ -84,9 +84,11 @@ function CollapseHandle({ collapsed, onToggle }: { collapsed: boolean; onToggle:
           aria-label={label}
           aria-expanded={!collapsed}
           className={cn(
-            "group/handle absolute top-[6.625rem] -right-[9px] z-20 flex size-[18px] items-center justify-center rounded-full border border-brand bg-sidebar text-brand shadow-card",
-            "outline-none [transition:background-color_150ms_ease-out,color_150ms_ease-out,scale_450ms_var(--ease-spring)] after:absolute after:-inset-1.5 after:content-[''] motion-reduce:transition-none",
-            "hover:scale-110 hover:bg-brand hover:text-brand-button-foreground active:scale-90 focus-visible:ring-2 focus-visible:ring-ring/50",
+            // Quiet until the sidebar is hovered or the handle has keyboard focus; level with the logo row.
+            "group/handle absolute top-[1.125rem] -right-[10px] z-20 flex size-5 items-center justify-center rounded-full border border-border-strong bg-sidebar text-foreground-light shadow-card",
+            "opacity-0 group-hover/sidebar:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100",
+            "outline-none [transition:opacity_150ms_ease-out,background-color_150ms_ease-out,color_150ms_ease-out,scale_450ms_var(--ease-spring)] after:absolute after:-inset-1.5 after:content-[''] motion-reduce:transition-none",
+            "hover:scale-110 hover:bg-sidebar-accent hover:text-foreground active:scale-90 focus-visible:ring-2 focus-visible:ring-ring/50",
           )}
         >
           <DoubleArrow

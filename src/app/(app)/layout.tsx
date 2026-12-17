@@ -34,6 +34,8 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
         </Suspense>
         <div className="flex min-w-0 flex-1 flex-col">
           <LiveModeBar decision={decision} />
+          {/* The top bar and the item's tabs read as one header: the bar drops its rule when tabs follow. */}
+          <div className="shrink-0 bg-card has-[[data-page-tabs]]:[&>header]:border-b-0">
           <header className="flex h-14 shrink-0 items-center gap-3 border-b bg-card px-4 md:px-6">
             <MobileNavigation permissions={org.permissions} />
             <div className="min-w-0 flex-1">
@@ -55,6 +57,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
           <Suspense>
             <PageTabs permissions={org.permissions} />
           </Suspense>
+          </div>
           {/* A page marked data-page-fill fits the window on large screens (page-fit) and scrolls inside itself (e.g. its table). */}
           <main id="main" className="scrollbar-thin min-w-0 flex-1 overflow-y-auto page-fit:has-[[data-page-fill]]:overflow-hidden">
             <div className="mx-auto w-full max-w-[1600px] space-y-5 px-4 py-5 md:px-6 page-fit:has-[[data-page-fill]]:h-full page-fit:has-[[data-page-fill]]:py-4">

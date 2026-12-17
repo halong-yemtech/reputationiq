@@ -1,6 +1,6 @@
 import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import { STAT_TONES, type StatTone } from "@/components/common/stat-card";
+import type { StatTone } from "@/components/common/stat-card";
 import { cn } from "@/lib/utils";
 
 export interface StatStripItem {
@@ -17,8 +17,9 @@ export interface StatStripItem {
 /**
  * Headline figures in one slim row, for pages where the table needs the
  * height (the full-size equivalent is StatCardGrid). Actions sit at the right.
- * `tiles` gives each figure its own small card, for a statistics row that
- * sits above a table rather than inside its panel.
+ * `tiles` puts the row in one bordered panel divided by hairlines, for a
+ * statistics row that sits above a table rather than inside its panel.
+ * `icon` and `tone` are accepted but not drawn, as for StatCard.
  */
 export function StatStrip({
   items,
@@ -33,26 +34,18 @@ export function StatStrip({
 }) {
   return (
     <div className={cn("flex flex-col lg:flex-row lg:items-center", tiles ? "gap-2" : "gap-1 px-1.5 py-1.5", className)}>
-      <dl className={cn("grid min-w-0 flex-1 grid-cols-2 md:grid-cols-4", tiles ? "gap-2" : "gap-1")}>
+      <div className={cn("min-w-0 flex-1", tiles && "overflow-hidden rounded-lg border bg-card shadow-card")}>
+      <dl className={cn("grid min-w-0 grid-cols-2 md:grid-cols-4", tiles ? "-mr-px -mb-px" : "gap-1")}>
         {items.map((item) => {
-          const Icon = item.icon;
           return (
             <div
               key={item.label}
-              className={cn(
-                "flex min-w-0 items-center gap-2.5",
-                tiles ? "rounded-xl border bg-card px-3 py-2 shadow-card" : "rounded-lg px-2.5 py-1",
-              )}
+              className={cn("flex min-w-0 items-center gap-2.5", tiles ? "border-r border-b px-4 py-2.5" : "rounded-lg px-2.5 py-1")}
             >
-              {Icon ? (
-                <span aria-hidden className={cn("flex size-7 shrink-0 items-center justify-center rounded-md", STAT_TONES[item.tone ?? "default"])}>
-                  <Icon className="size-3.5" />
-                </span>
-              ) : null}
               <div className="min-w-0 flex-1">
-                <dt className="truncate text-[11px] leading-4 text-foreground-lighter">{item.label}</dt>
+                <dt className="truncate text-xs leading-4 text-foreground-lighter">{item.label}</dt>
                 <dd className="flex min-w-0 items-baseline gap-1.5">
-                  <span className="text-[15px] leading-5 font-semibold text-foreground tabular-nums">{item.value}</span>
+                  <span className="text-[15px] leading-6 font-semibold text-heading tabular-nums">{item.value}</span>
                   {item.hint ? <span className="truncate text-[11px] text-foreground-lighter">{item.hint}</span> : null}
                 </dd>
               </div>
@@ -61,6 +54,7 @@ export function StatStrip({
           );
         })}
       </dl>
+      </div>
       {actions ? (
         <div className={cn("flex shrink-0 items-center justify-end gap-1.5", tiles ? "lg:flex-col lg:items-stretch" : "px-1.5")}>{actions}</div>
       ) : null}
@@ -73,8 +67,7 @@ export function StatStripSkeleton({ count = 4, tiles = false }: { count?: number
     <div className={cn("flex items-center", tiles ? "gap-2" : "gap-1 px-1.5 py-1.5")} aria-busy="true" aria-label="Loading statistics">
       <div className={cn("grid flex-1 grid-cols-2 md:grid-cols-4", tiles ? "gap-2" : "gap-1")}>
         {Array.from({ length: count }, (_, i) => (
-          <div key={i} className={cn("flex items-center gap-2.5", tiles ? "rounded-xl border bg-card px-3 py-2 shadow-card" : "px-2.5 py-1")}>
-            <div className="size-7 animate-pulse rounded-md bg-surface-200" />
+          <div key={i} className={cn("flex items-center gap-2.5", tiles ? "rounded-lg border bg-card px-4 py-2.5 shadow-card" : "px-2.5 py-1")}>
             <div className="space-y-1.5">
               <div className="h-2.5 w-20 animate-pulse rounded bg-surface-200" />
               <div className="h-3.5 w-14 animate-pulse rounded bg-surface-200" />

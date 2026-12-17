@@ -106,7 +106,7 @@
 
 :root {
   color-scheme: light;
-  --radius: 0.5rem;
+  --radius: 0.375rem;
 
   /* Canvas and text: Crisp Off-White page, Slate Charcoal body text, Cool Slate captions. */
   --background: #f5f7fa;
