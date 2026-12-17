@@ -24,8 +24,17 @@ export const RAMP_RULES = {
 export const DEFAULT_PROGRAMME_CEILING = 2000;
 /** At most this many programme emails a day are really sent to the test inbox; the rest are simulated. */
 export const TEST_INBOX_LIVE_DAILY_CAP = 20;
-/** The sending window a programme spreads its day over, in seconds (8 hours). */
-export const PROGRAMME_DAY_SECONDS = 8 * 60 * 60;
+/**
+ * Programme email goes out on business-day mornings in the business's own time zone:
+ * Monday to Friday, public holidays in its state skipped, the window ending by 12:00
+ * (owner decision 2026-12-17; also a database constraint). Default 9:00 to 12:00.
+ */
+export const PROGRAMME_WINDOW = { defaultStart: 9, defaultEnd: 12, latestEnd: 12, earliestStart: 6, days: [1, 2, 3, 4, 5] } as const;
+
+/** Hours in a sending window (at least 1). */
+export function windowHours(start: number, end: number): number {
+  return Math.max(end - start, 1);
+}
 
 export type RampDecision = "start" | "up" | "down" | "hold";
 export type RampReason =
@@ -134,19 +143,27 @@ export function businessDaysToCeiling(ceiling: number): number {
   return (ceilingLevel(ceiling) - 1) * RAMP_RULES.minDaysAtLevel;
 }
 
-/** The day's cap is sent in hourly batches of ceil(cap / 8). */
-export function hourlyBatch(cap: number): number {
-  return Math.ceil(Math.max(cap, 0) / 8);
+/** The day's cap is sent in hourly batches of ceil(cap / window hours). */
+export function hourlyBatch(cap: number, hours: number = windowHours(PROGRAMME_WINDOW.defaultStart, PROGRAMME_WINDOW.defaultEnd)): number {
+  return Math.ceil(Math.max(cap, 0) / Math.max(hours, 1));
 }
 
-/** Programme email: least(identity gap, 8 h / cap) seconds between sends, plus jitter up to a third of it. */
-export function programmeGapSeconds(identityGapSeconds: number, cap: number): number {
-  return Math.min(identityGapSeconds, Math.floor(PROGRAMME_DAY_SECONDS / Math.max(cap, 1)));
+/** Programme email: least(identity gap, window / cap) seconds between sends, plus jitter up to a third of it. */
+export function programmeGapSeconds(
+  identityGapSeconds: number,
+  cap: number,
+  hours: number = windowHours(PROGRAMME_WINDOW.defaultStart, PROGRAMME_WINDOW.defaultEnd),
+): number {
+  return Math.min(identityGapSeconds, Math.floor((3600 * Math.max(hours, 1)) / Math.max(cap, 1)));
 }
 
 /** Programme email: at least a quarter of the hourly batch to one receiving domain an hour. */
-export function programmeDomainHourlyLimit(identityLimit: number, cap: number): number {
-  return Math.max(identityLimit, Math.ceil(hourlyBatch(cap) / 4));
+export function programmeDomainHourlyLimit(
+  identityLimit: number,
+  cap: number,
+  hours: number = windowHours(PROGRAMME_WINDOW.defaultStart, PROGRAMME_WINDOW.defaultEnd),
+): number {
+  return Math.max(identityLimit, Math.ceil(hourlyBatch(cap, hours) / 4));
 }
 
 /** Business days as words for the planner: "8 business days", "about 12 weeks", "about 11 months". */

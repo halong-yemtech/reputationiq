@@ -126,8 +126,14 @@ export interface ProgrammeOptions {
   audience?: { states?: string[]; industry_keys?: string[] };
   ceiling?: number;
   budgetMicros?: number;
-  /** Always open (0–24, every day, no holidays) unless given. */
-  window?: { start: number; end: number; days: number[]; skipHolidays: boolean };
+  /**
+   * The sending window. Programmes may only send on business-day mornings (Mon–Fri, holidays
+   * skipped, ending by 12:00: a table constraint), so "morning" uses the real rule. Any other
+   * window (default: always open, 0–24 every day, no holidays) is for tests about something
+   * else that run through the send gate, which checks the window against the real clock: it is
+   * set directly in this throwaway database, with the morning constraint lifted.
+   */
+  window?: "morning" | { start: number; end: number; days: number[]; skipHolidays: boolean };
   identityId?: string;
   templateId?: string;
   activate?: boolean;
@@ -136,6 +142,7 @@ export interface ProgrammeOptions {
 /** Creates a programme through the RPC, submits it, has the second approver approve it and activates it. */
 export async function createProgramme(w: World, o: ProgrammeOptions = {}): Promise<string> {
   const window = o.window ?? { start: 0, end: 24, days: [1, 2, 3, 4, 5, 6, 7], skipHolidays: false };
+  // Through the RPC with the programme's own (morning) defaults.
   const id = await one<string>(w.db, w.ownerId, "select public.upsert_email_campaign($1, null, $2::jsonb) as v", [
     w.orgId,
     JSON.stringify({
@@ -145,14 +152,18 @@ export async function createProgramme(w: World, o: ProgrammeOptions = {}): Promi
       audience: o.audience ?? {},
       daily_send_limit: o.ceiling ?? 2000,
       budget_micros: o.budgetMicros ?? 1_000_000_000,
-      send_window_start: window.start,
-      send_window_end: window.end,
-      send_days: window.days,
-      skip_public_holidays: window.skipHolidays,
       test_mode: true,
       steps: [{ template_id: o.templateId ?? w.templateId }],
     }),
   ]);
+  if (window !== "morning") {
+    // Test-only: lift the morning rule in this throwaway database, before approval.
+    await w.db.exec("alter table public.email_campaigns drop constraint if exists email_campaigns_programme_morning");
+    await w.db.query(
+      "update public.email_campaigns set send_window_start = $2, send_window_end = $3, send_days = $4::int[], skip_public_holidays = $5 where id = $1",
+      [id, window.start, window.end, window.days, window.skipHolidays],
+    );
+  }
   if (o.activate !== false) {
     await as(w.db, w.ownerId)("select public.set_email_campaign_status($1, 'submit', null)", [id]);
     await as(w.db, w.adminId)("select public.set_email_campaign_status($1, 'approve', null)", [id]);

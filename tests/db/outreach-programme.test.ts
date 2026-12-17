@@ -377,6 +377,177 @@ describe("the cycle queue, batches and windows (§3, §5.2)", () => {
   });
 });
 
+describe("business-day mornings only (owner rule 2026-12-17)", () => {
+  /** Upserts a programme through the RPC with the given window fields. */
+  const save = (w: World, extra: Record<string, unknown>) =>
+    as(w.db, w.ownerId)("select public.upsert_email_campaign($1, null, $2::jsonb)", [
+      w.orgId,
+      JSON.stringify({ kind: "programme", name: "Mornings", sending_identity_id: w.identityId, audience: {}, test_mode: true,
+                       steps: [{ template_id: w.templateId }], ...extra }),
+    ]);
+
+  it("creates programmes for weekday mornings and refuses any other window", async () => {
+    const w = await world();
+    const id = await one<string>(w.db, w.ownerId, "select public.upsert_email_campaign($1, null, $2::jsonb) as v", [
+      w.orgId,
+      JSON.stringify({ kind: "programme", name: "Defaults", sending_identity_id: w.identityId, audience: {}, test_mode: true,
+                       steps: [{ template_id: w.templateId }] }),
+    ]);
+    const row = await w.db.query<{ s: number; e: number; d: number[]; h: boolean }>(
+      "select send_window_start as s, send_window_end as e, send_days as d, skip_public_holidays as h from public.email_campaigns where id = $1",
+      [id],
+    );
+    expect(row.rows[0]).toEqual({ s: 9, e: 12, d: [1, 2, 3, 4, 5], h: true });
+    // An afternoon end, a weekend day or holidays switched off are refused with a reason.
+    expect((await expectSqlState(save(w, { send_window_start: 9, send_window_end: 17 }), "22023")).message).toMatch(/morning/);
+    expect((await expectSqlState(save(w, { send_window_start: 12, send_window_end: 12 }), "22023")).message).toMatch(/morning/);
+    expect((await expectSqlState(save(w, { send_days: [1, 2, 3, 4, 5, 6] }), "22023")).message).toMatch(/Monday to Friday/);
+    expect((await expectSqlState(save(w, { skip_public_holidays: false }), "22023")).message).toMatch(/public holiday/);
+    await save(w, { send_window_start: 8, send_window_end: 11 });
+    // The table refuses it too, whoever writes.
+    await expectSqlState(w.db.query("update public.email_campaigns set send_window_end = 13 where id = $1", [id]), "23514");
+    await expectSqlState(w.db.query("update public.email_campaigns set send_days = '{1,2,3,4,5,6}' where id = $1", [id]), "23514");
+    await expectSqlState(w.db.query("update public.email_campaigns set skip_public_holidays = false where id = $1", [id]), "23514");
+  });
+
+  it("takes each business only between 9:00 and 12:00 on a weekday in its own time zone", async () => {
+    const w = await world();
+    await insertBusinesses(w.db, w.orgId, [...plainBusinesses(20, "Sydney", "NSW"), ...plainBusinesses(20, "Perth", "WA")]);
+    const campaign = await createProgramme(w, { window: "morning" });
+    const byState = async () => {
+      const r = await w.db.query<{ state: string; n: number }>(
+        `select b.state, count(*)::int as n from public.campaign_enrolments e join public.businesses b on b.id = e.business_id
+         where e.campaign_id = $1 group by b.state`,
+        [campaign],
+      );
+      return Object.fromEntries(r.rows.map((x) => [x.state, x.n])) as Record<string, number>;
+    };
+    // Tuesday 2 February 2027. Sydney is UTC+11, Perth UTC+8 (three hours behind).
+    await schedule(w.db, at("02", "08:59"));
+    expect(await byState()).toEqual({});
+    for (const t of ["09:00", "09:30", "10:15", "11:40", "11:59"]) await schedule(w.db, at("02", t));
+    const morning = await byState();
+    expect(morning.NSW).toBeGreaterThan(0);
+    expect(morning.WA ?? 0, "06:00-08:59 in Perth: closed").toBe(0);
+    // 12:00 to 15:00 Sydney is 9:00 to 12:00 in Perth: only Perth businesses are taken.
+    for (const t of ["12:00", "12:30", "13:45", "14:59"]) await schedule(w.db, at("02", t));
+    const afternoon = await byState();
+    expect(afternoon.NSW).toBe(morning.NSW);
+    expect(afternoon.WA).toBeGreaterThan(0);
+    // After 12:00 in Perth nothing more; nor on Saturday or Sunday morning.
+    for (const t of ["15:00", "16:30", "19:00"]) await schedule(w.db, at("02", t));
+    for (const day of ["06", "07"]) for (const t of ["09:30", "10:30", "13:30"]) await schedule(w.db, at(day, t));
+    expect(await byState()).toEqual(afternoon);
+    // Every enrolment happened on a weekday between 9:00 and 12:00 in the business's own time zone.
+    const outside = await w.db.query<{ n: number }>(
+      `select count(*)::int as n from public.campaign_enrolments e join public.businesses b on b.id = e.business_id
+       where e.campaign_id = $1
+         and (extract(isodow from e.enrolled_at at time zone private.state_timezone(b.state, 'Australia/Sydney')) > 5
+              or (e.enrolled_at at time zone private.state_timezone(b.state, 'Australia/Sydney'))::time < '09:00'
+              or (e.enrolled_at at time zone private.state_timezone(b.state, 'Australia/Sydney'))::time >= '12:00')`,
+      [campaign],
+    );
+    expect(outside.rows[0]!.n).toBe(0);
+    // The hourly batch follows the 3-hour window: ceil(50 / 3).
+    const plan = await w.db.query<{ p: { cap: number; window_hours: number; hourly_batch: number } }>(
+      "select private.outreach_plan($1, $2::timestamptz) as p",
+      [campaign, at("02", "09:30")],
+    );
+    expect(plan.rows[0]!.p).toMatchObject({ cap: 50, window_hours: 3, hourly_batch: 17 });
+  });
+
+  it("never takes a business on a public holiday in its own state", async () => {
+    const w = await world();
+    await insertBusinesses(w.db, w.orgId, [
+      ...plainBusinesses(10, "Melbourne", "VIC"),
+      ...plainBusinesses(10, "Brisbane", "QLD"),
+      ...plainBusinesses(10, "Sydney", "NSW"),
+    ]);
+    const campaign = await createProgramme(w, { window: "morning" });
+    const taken = async (fromUtc: string, toUtc: string) => {
+      const r = await w.db.query<{ state: string; n: number }>(
+        `select b.state, count(*)::int as n from public.campaign_enrolments e join public.businesses b on b.id = e.business_id
+         where e.campaign_id = $1 and e.enrolled_at >= $2::timestamptz and e.enrolled_at < $3::timestamptz group by b.state`,
+        [campaign, fromUtc, toUtc],
+      );
+      return Object.fromEntries(r.rows.map((x) => [x.state, x.n])) as Record<string, number>;
+    };
+    const morning = async (date: string, offset: string) => {
+      for (const t of ["09:05", "09:40", "10:20", "11:10", "11:50"]) await schedule(w.db, `${date}T${t}:00${offset}`);
+    };
+    // Australia Day, Tuesday 26 January 2027: national, nobody.
+    await morning("2027-01-26", "+11:00");
+    expect(await taken("2027-01-25T13:00:00Z", "2027-01-26T13:00:00Z")).toEqual({});
+    // Royal Queensland Show (Brisbane), Wednesday 11 August 2027: Queensland skipped, the others emailed.
+    await morning("2027-08-11", "+10:00");
+    const ekka = await taken("2027-08-10T14:00:00Z", "2027-08-11T14:00:00Z");
+    expect(ekka.QLD ?? 0).toBe(0);
+    expect((ekka.NSW ?? 0) + (ekka.VIC ?? 0)).toBeGreaterThan(0);
+    // Melbourne Cup, Tuesday 2 November 2027: Victoria skipped.
+    await morning("2027-11-02", "+11:00");
+    const cup = await taken("2027-11-01T13:00:00Z", "2027-11-02T13:00:00Z");
+    expect(cup.VIC ?? 0).toBe(0);
+    expect((cup.NSW ?? 0) + (cup.QLD ?? 0)).toBeGreaterThan(0);
+  });
+
+  it("knows every state's public holidays by rule, 2026 to 2030, on weekdays only", async () => {
+    const w = await world();
+    const has = async (date: string, state: string | null) =>
+      (await w.db.query<{ n: number }>(
+        "select count(*)::int as n from public.public_holidays where organisation_id is null and holiday_date = $1::date and state is not distinct from $2",
+        [date, state],
+      )).rows[0]!.n > 0;
+    const expected: [string, string | null][] = [
+      ["2026-11-03", "VIC"], // Melbourne Cup
+      ["2027-01-26", null], // Australia Day
+      ["2027-02-08", "TAS"], // Royal Hobart Regatta
+      ["2027-03-01", "WA"], // Labour Day
+      ["2027-03-08", "VIC"], // Labour Day
+      ["2027-03-08", "SA"], // Adelaide Cup
+      ["2027-03-08", "ACT"], // Canberra Day
+      ["2027-03-08", "TAS"], // Eight Hours Day
+      ["2027-03-26", null], // Good Friday
+      ["2027-03-29", null], // Easter Monday
+      ["2027-04-26", null], // Anzac Day (Sunday 25th) observed
+      ["2027-05-03", "QLD"], // Labour Day
+      ["2027-05-03", "NT"], // May Day
+      ["2027-05-31", "ACT"], // Reconciliation Day (Monday on or after 27 May)
+      ["2027-06-07", "WA"], // Western Australia Day
+      ["2027-06-14", "NSW"], // King's Birthday
+      ["2027-06-14", "VIC"],
+      ["2027-08-02", "NT"], // Picnic Day
+      ["2027-08-11", "QLD"], // Royal Queensland Show
+      ["2027-09-24", "VIC"], // Friday before the AFL Grand Final
+      ["2027-09-27", "WA"], // King's Birthday
+      ["2027-10-04", "NSW"], // Labour Day
+      ["2027-10-04", "QLD"], // King's Birthday
+      ["2027-11-01", "TAS"], // Recreation Day
+      ["2027-11-02", "VIC"], // Melbourne Cup
+      ["2027-12-27", null], // Christmas Day (Saturday) observed
+      ["2027-12-28", null], // Boxing Day (Sunday) observed
+      ["2028-01-03", null], // New Year's Day (Saturday) observed
+      ["2028-04-14", null], // Good Friday 2028
+      ["2028-04-17", null], // Easter Monday 2028
+      ["2030-12-25", null], // Christmas 2030 (Wednesday)
+    ];
+    for (const [date, state] of expected) expect(await has(date, state), `${date} ${state ?? "national"}`).toBe(true);
+    const easter = await w.db.query<{ y: number; d: string }>(
+      "select y, to_char(private.easter_sunday(y), 'YYYY-MM-DD') as d from generate_series(2025, 2030) y order by y",
+    );
+    expect(easter.rows.map((r) => r.d)).toEqual(["2025-04-20", "2026-04-05", "2027-03-28", "2028-04-16", "2029-04-01", "2030-04-21"]);
+    const weekend = await w.db.query<{ n: number }>(
+      "select count(*)::int as n from public.public_holidays where organisation_id is null and extract(isodow from holiday_date) > 5",
+    );
+    expect(weekend.rows[0]!.n).toBe(0);
+    // The yearly job is idempotent.
+    const before = (await w.db.query<{ n: number }>("select count(*)::int as n from public.public_holidays")).rows[0]!.n;
+    await w.db.query("select private.public_holidays_yearly()");
+    await w.db.query("select private.seed_public_holidays(2027)");
+    const after = (await w.db.query<{ n: number }>("select count(*)::int as n from public.public_holidays")).rows[0]!.n;
+    expect(after).toBe(before);
+  });
+});
+
 describe("the ramp (§5.1)", () => {
   it("starts at 50, goes up after 3 healthy business days, holds, and goes down on bounces, with a log row per day", async () => {
     const w = await world();
@@ -466,10 +637,10 @@ describe("the day's cap (§5.1)", () => {
         [id, at("02", "10:00")],
       )).rows[0]!.r;
     const ramp = await createProgramme(w, { name: "Ramp", activate: false });
-    expect(await cap(ramp)).toMatchObject({ cap: 50, limited_by: "ramp", hourly_batch: 7 });
+    expect(await cap(ramp)).toMatchObject({ cap: 50, limited_by: "ramp", hourly_batch: hourlyBatch(50, 24) }); // the 24-hour test window
     const ceiling = await createProgramme(w, { name: "Ceiling", ceiling: 60, activate: false });
     await w.db.query("update public.email_campaigns set ramp_level = 15 where id = $1", [ceiling]);
-    expect(await cap(ceiling)).toMatchObject({ cap: 60, limited_by: "ceiling", hourly_batch: 8 });
+    expect(await cap(ceiling)).toMatchObject({ cap: 60, limited_by: "ceiling", hourly_batch: hourlyBatch(60, 24) });
     const narrow = await one<string>(w.db, w.ownerId, "select public.upsert_sending_identity($1, null, $2::jsonb) as v", [
       w.orgId,
       JSON.stringify({
@@ -605,14 +776,16 @@ describe("templates follow the latest approved version (§7)", () => {
     const campaign = await createProgramme(w);
     await w.db.query("update public.email_campaigns set ramp_level = 15 where id = $1", [campaign]);
     const hashBefore = (await campaignRow(w.db, campaign)).approval_hash;
-    await schedule(w.db, at("02", "10:00")); // 250 an hour spread over 60 minutes: 5 now
+    // 2,000 a day over the 24-hour test window: 84 an hour, spread over the minutes left (2 now).
+    await schedule(w.db, at("02", "10:00"));
     const v2 = await approveNewVersion(w.db, w.ownerId, w.adminId, w.templateId, "Version 2 for {{business_name}}");
     await schedule(w.db, at("02", "10:01"));
+    await schedule(w.db, at("02", "10:02"));
     const versions = await w.db.query<{ template_version_id: string; n: number }>(
       "select template_version_id, count(*)::int as n from public.email_messages where campaign_id = $1 group by 1",
       [campaign],
     );
-    expect(Object.fromEntries(versions.rows.map((r) => [r.template_version_id, r.n]))).toEqual({ [w.versionId]: 5, [v2]: 1 });
+    expect(Object.fromEntries(versions.rows.map((r) => [r.template_version_id, r.n]))).toEqual({ [w.versionId]: 2, [v2]: 4 });
     // A new version of the same template needs no new approval.
     const c = await campaignRow(w.db, campaign);
     expect(c.status).toBe("active");
@@ -977,8 +1150,10 @@ describe("TypeScript mirrors", () => {
     // Reaching 2,000 a day takes 42 business days when every step is healthy.
     expect(businessDaysToCeiling(2000)).toBe(42);
     expect(projectCycleDays(26_175, 1, 0, 2000, null)).toBe(42);
-    expect(hourlyBatch(2000)).toBe(250);
-    expect(programmeGapSeconds(90, 2000)).toBe(14);
-    expect(programmeDomainHourlyLimit(20, 2000)).toBe(63);
+    // The default programme window is 9:00 to 12:00: three hourly batches.
+    expect(hourlyBatch(2000)).toBe(667);
+    expect(programmeGapSeconds(90, 2000)).toBe(5);
+    expect(programmeDomainHourlyLimit(20, 2000)).toBe(167);
+    expect(hourlyBatch(2000, 8)).toBe(250);
   });
 });

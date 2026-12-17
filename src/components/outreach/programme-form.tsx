@@ -12,7 +12,6 @@ import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import type { ProgrammePreview } from "@/lib/data/queries";
@@ -205,18 +204,9 @@ export function ProgrammeForm({
         </Field>
       </fieldset>
 
-      <Controller
-        control={form.control}
-        name="skipPublicHolidays"
-        render={({ field }) => (
-          <Field orientation="horizontal">
-            <Switch id="pg-holidays" checked={field.value ?? true} onCheckedChange={field.onChange} />
-            <FieldLabel htmlFor="pg-holidays">Skip public holidays in the business&apos;s state</FieldLabel>
-          </Field>
-        )}
-      />
       <p className="text-xs text-foreground-light">
-        Sent Monday to Friday, 9 am to 5 pm in each business&apos;s own time zone, in hourly batches of an eighth of the day&apos;s cap.
+        Sent on business-day mornings only: Monday to Friday, 9:00 to 12:00 in each business&apos;s own time zone, never on a
+        public holiday in its state, in three hourly batches of a third of the day&apos;s cap.
       </p>
 
       <section className="space-y-3 rounded-lg border bg-surface-100 p-4" aria-labelledby="pg-plan">

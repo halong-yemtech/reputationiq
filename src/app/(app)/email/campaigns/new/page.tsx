@@ -70,7 +70,6 @@ export default async function NewCampaignPage(props: PageProps<"/email/campaigns
               industryKeys: [],
               ceiling: DEFAULT_PROGRAMME_CEILING,
               budgetAud: "500",
-              skipPublicHolidays: true,
             }}
           />
         </SectionCard>

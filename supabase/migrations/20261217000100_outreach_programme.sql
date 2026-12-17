@@ -24,7 +24,8 @@
 --                 on the programme's own email of the last 7 days
 --                 (outreach_ramp_log). The day's cap is the lowest of the ramp
 --                 level, the ceiling (daily_send_limit) and the identity's cap.
---   Batches       an hourly batch of ceil(cap / 8), enrolled a few per minute.
+--   Batches       an hourly batch of ceil(cap / window hours), enrolled a few per minute;
+--                 programme email goes out on business-day mornings only (window ends by 12:00).
 --   Pacing        for programme email the gap between sends is
 --                 least(identity gap, 8 h / cap) with jitter up to a third of
 --                 it; the receiving-domain limit is at least a quarter of the
@@ -68,6 +69,15 @@ alter table public.email_campaigns
   add column queue_appended_on date,
   -- Programmes are test-only until the go-live gates are met (OUTREACH_PROGRAMME.md §10, gate 4).
   add constraint email_campaigns_programme_test_only check (kind <> 'programme' or test_mode);
+-- Programme email goes out only on business-day mornings in the business's own time zone:
+-- Monday to Friday, never on a public holiday in its state, and the window ends by 12:00
+-- (owner decision 2026-12-17).
+alter table public.email_campaigns
+  add constraint email_campaigns_programme_morning check (
+    kind <> 'programme'
+    or (send_window_end <= 12 and send_window_start < send_window_end
+        and send_days <@ array[1, 2, 3, 4, 5] and skip_public_holidays)
+  );
 
 comment on column public.email_campaigns.kind is 'sequence: qualified leads, up to 5 steps. programme: every business on the list, one email per cycle (OUTREACH_PROGRAMME.md).';
 
@@ -795,8 +805,11 @@ declare
   v_identity int;
   v_cap int;
   v_limited text;
+  v_hours int;
 begin
   select * into v_c from public.email_campaigns c where c.id = p_campaign_id;
+  -- The day is spread over the sending window (e.g. 9:00 to 12:00 is 3 hours).
+  v_hours := greatest(v_c.send_window_end - v_c.send_window_start, 1);
   select o.execution_mode, coalesce(nullif(o.timezone, ''), 'Australia/Sydney') into v_mode, v_tz
   from public.organisations o where o.id = v_c.organisation_id;
   select * into v_si from public.sending_identities s where s.id = v_c.sending_identity_id;
@@ -817,11 +830,11 @@ begin
     else 'ramp' end;
   return jsonb_build_object(
     'level', v_c.ramp_level, 'level_cap', v_level_cap, 'ceiling', v_c.daily_send_limit, 'identity_cap', v_identity,
-    'cap', v_cap, 'limited_by', v_limited, 'hourly_batch', ceil(v_cap / 8.0)::int);
+    'cap', v_cap, 'limited_by', v_limited, 'window_hours', v_hours, 'hourly_batch', ceil(v_cap::numeric / v_hours)::int);
 end;
 $$;
 
--- How many businesses to take now: the hourly batch is ceil(cap / 8), spread over the
+-- How many businesses to take now: the hourly batch is ceil(cap / window hours), spread over the
 -- minutes left in the hour, and never more than today's cap.
 create function private.outreach_plan(p_campaign_id uuid, p_now timestamptz default now())
 returns jsonb
@@ -1732,10 +1745,10 @@ begin
     end if;
     -- Pacing: a minimum gap between emails from the identity, plus jitter, so the
     -- day's mail goes out evenly rather than in bursts. A programme's gap fits its
-    -- day's cap into 8 hours, with jitter up to a third of the gap.
+    -- day's cap into its sending window, with jitter up to a third of the gap.
     v_gap := v_si.min_gap_seconds;
     if v_programme then
-      v_gap := least(v_gap, floor(28800.0 / greatest(v_day_cap, 1))::int);
+      v_gap := least(v_gap, floor(3600.0 * (v_day ->> 'window_hours')::int / greatest(v_day_cap, 1))::int);
       v_jitter := floor(random() * (greatest(v_gap, 3) / 3.0))::int;
     else
       v_jitter := floor(random() * 30)::int;
@@ -1753,7 +1766,7 @@ begin
     -- programme, at least a quarter of its hourly batch: many businesses share Gmail).
     v_domain_limit := v_si.per_domain_hourly_limit;
     if v_programme then
-      v_domain_limit := greatest(v_domain_limit, ceil(ceil(v_day_cap / 8.0) / 4.0)::int);
+      v_domain_limit := greatest(v_domain_limit, ceil((v_day ->> 'hourly_batch')::int / 4.0)::int);
     end if;
     select count(*) into v_count from public.email_messages m
     where m.sending_identity_id = v_si.id and m.sent_at > now() - interval '1 hour'
@@ -2142,6 +2155,19 @@ begin
       raise exception 'Programmes send only to the test inbox until the go-live gates are met (legal basis decided, sending domain warmed, tracking decided and a migration that allows real programmes; docs/OUTREACH_PROGRAMME.md §10).'
         using errcode = '23514';
     end if;
+    -- Business-day mornings only (also a table constraint).
+    if coalesce((p_campaign ->> 'send_window_end')::int, 12) > 12
+       or coalesce((p_campaign ->> 'send_window_start')::int, 9) >= coalesce((p_campaign ->> 'send_window_end')::int, 12) then
+      raise exception 'Programme email goes out in the morning: the sending window must end by 12:00 and start before it ends.'
+        using errcode = '22023';
+    end if;
+    if p_campaign ? 'send_days' and exists (
+         select 1 from jsonb_array_elements_text(p_campaign -> 'send_days') d(x) where d.x::int not between 1 and 5) then
+      raise exception 'Programme email goes out on working days only: Monday to Friday.' using errcode = '22023';
+    end if;
+    if p_campaign ? 'skip_public_holidays' and not (p_campaign ->> 'skip_public_holidays')::boolean then
+      raise exception 'Programme email never goes out on a public holiday in the business''s state.' using errcode = '22023';
+    end if;
     if v_audience ? 'min_score' and v_audience -> 'min_score' <> 'null'::jsonb then
       raise exception 'A programme has no minimum score: it reaches every active business in its audience.' using errcode = '22023';
     end if;
@@ -2163,7 +2189,9 @@ begin
         -- A programme is not limited by a number of businesses.
         case when v_kind = 'programme' then 100000 else coalesce((p_campaign ->> 'max_recipients')::int, 100) end,
         coalesce((p_campaign ->> 'budget_micros')::bigint, 1000000),
-        coalesce((p_campaign ->> 'send_window_start')::int, 9), coalesce((p_campaign ->> 'send_window_end')::int, 17),
+        coalesce((p_campaign ->> 'send_window_start')::int, 9),
+        -- Programme email goes out in the morning (owner decision 2026-12-17).
+        coalesce((p_campaign ->> 'send_window_end')::int, case when v_kind = 'programme' then 12 else 17 end),
         coalesce((select array_agg(x::int order by x::int) from jsonb_array_elements_text(p_campaign -> 'send_days') x),
                  array[1, 2, 3, 4, 5]),
         coalesce((select s.is_synthetic from public.sending_identities s where s.id = v_identity), false), v_user,

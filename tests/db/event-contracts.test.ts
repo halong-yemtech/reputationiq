@@ -186,7 +186,7 @@ beforeAll(async () => {
   await as3("select public.request_email_lookup($1)", [leadBusiness]);
   // compliance.test_inbox_changed; email.holidays_changed (added, removed)
   await as3("select public.set_test_inbox($1, 'owner3@example.com', false, 'Test inbox for the owner''s checks')", [p3.orgId]);
-  const holiday = await one<string>("select public.add_public_holiday($1, '2027-03-08', 'VIC', 'Labour Day') as v", [p3.orgId]);
+  const holiday = await one<string>("select public.add_public_holiday($1, '2027-09-15', 'VIC', 'Bendigo Show Day') as v", [p3.orgId]);
   await as3("select public.remove_public_holiday($1)", [holiday]);
   // order.page_changed; order.received (anonymous, as the website); order.item_decided; order.status_changed (declined)
   await as3("select public.set_order_page($1, true, 'https://www.example.com.au', 'Order page on for the contract scenario')", [p3.orgId]);

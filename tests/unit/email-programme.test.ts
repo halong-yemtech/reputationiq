@@ -102,12 +102,16 @@ describe("ramp helpers", () => {
   });
 
   it("derives batches and pacing from the day's cap", () => {
-    expect(hourlyBatch(50)).toBe(7);
-    expect(hourlyBatch(2000)).toBe(250);
+    // Default window 9:00-12:00 (3 hours).
+    expect(hourlyBatch(50)).toBe(17);
+    expect(hourlyBatch(2000)).toBe(667);
+    expect(hourlyBatch(2000, 8)).toBe(250);
     expect(programmeGapSeconds(90, 50)).toBe(90);
-    expect(programmeGapSeconds(90, 2000)).toBe(14);
+    expect(programmeGapSeconds(90, 2000)).toBe(5);
+    expect(programmeGapSeconds(90, 2000, 8)).toBe(14);
     expect(programmeDomainHourlyLimit(20, 50)).toBe(20);
-    expect(programmeDomainHourlyLimit(20, 2000)).toBe(63);
+    expect(programmeDomainHourlyLimit(20, 2000)).toBe(167);
+    expect(programmeDomainHourlyLimit(20, 2000, 8)).toBe(63);
   });
 });
 

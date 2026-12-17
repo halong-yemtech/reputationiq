@@ -9,6 +9,7 @@ import { scoringConfigSchema } from "@/lib/intelligence/scoring";
 import { audToCents, audToMicros } from "@/lib/money";
 import { isValidAbn } from "@/lib/identity/abn";
 import { EXCLUSION_KINDS } from "@/lib/email/programme";
+import { PROGRAMME_WINDOW } from "@/lib/email/ramp";
 
 /**
  * Input schemas shared by forms (React Hook Form + zodResolver) and Server
@@ -814,7 +815,6 @@ export const outreachProgrammeFormSchema = z.object({
   industryKeys: z.array(z.enum(INDUSTRY_KEYS)).default([]),
   ceiling: audSchema.min(1, "At least 1 a day.").max(5000, "At most 5,000 a day."),
   budgetAud: z.string().trim().refine((v) => audToMicros(v) !== null, "Enter an amount such as 500."),
-  skipPublicHolidays: z.boolean().default(true),
 });
 export type OutreachProgrammeFormValues = z.input<typeof outreachProgrammeFormSchema>;
 
@@ -827,7 +827,12 @@ export function outreachProgrammePayload(v: z.output<typeof outreachProgrammeFor
     audience: { states: v.states, industry_keys: v.industryKeys },
     daily_send_limit: v.ceiling,
     budget_micros: audToMicros(v.budgetAud),
-    skip_public_holidays: v.skipPublicHolidays,
+    // Business-day mornings only (owner rule 2026-12-17; a database constraint): Monday to Friday,
+    // 9:00 to 12:00 in each business's own time zone, public holidays in its state skipped.
+    send_window_start: PROGRAMME_WINDOW.defaultStart,
+    send_window_end: PROGRAMME_WINDOW.defaultEnd,
+    send_days: [...PROGRAMME_WINDOW.days],
+    skip_public_holidays: true,
     // Programmes are test-only until the go-live gates are met (OUTREACH_PROGRAMME.md §10); the database refuses anything else.
     test_mode: true,
     steps: [{ template_id: v.templateId }],

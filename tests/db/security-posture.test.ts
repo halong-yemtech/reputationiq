@@ -313,6 +313,7 @@ describe("database security posture", () => {
       { jobname: "riq-email-scheduler", schedule: "* * * * *" },
       { jobname: "riq-intelligence-hourly", schedule: "23 * * * *" },
       { jobname: "riq-maintenance", schedule: "17 3 * * *" },
+      { jobname: "riq-public-holidays-yearly", schedule: "17 3 2 1 *" },
       { jobname: "riq-reap-job-leases", schedule: "* * * * *" },
       { jobname: "riq-review-scheduler", schedule: "* * * * *" },
       { jobname: "riq-trigger-worker", schedule: "10 seconds" },

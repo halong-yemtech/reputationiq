@@ -369,7 +369,6 @@ async function ProgrammePage({
             industryKeys: (c.audience.industry_keys ?? []) as never,
             ceiling: c.daily_send_limit,
             budgetAud: microsToAudInput(c.budget_micros),
-            skipPublicHolidays: c.skip_public_holidays,
           }}
         />
       </SectionCard>
