@@ -16,11 +16,10 @@ import { requireOrganisation } from "@/server/auth/session";
  * App shell: the sidebar (search, every section and all its items), then a
  * top bar (breadcrumbs, execution mode, theme, account) and the current
  * item's pages as tabs above the page.
- * Layouts persist across navigations, so this renders once per visit. The
- * `@drawer` slot shows record pages over the current page when they are
- * reached by a link (intercepting routes; see src/lib/navigation/drawer-routes.ts).
+ * Layouts persist across navigations, so this renders once per visit.
+ * Records (a business, an invoice, a campaign) open on their own page.
  */
-export default async function AppLayout({ children, drawer }: LayoutProps<"/">) {
+export default async function AppLayout({ children }: LayoutProps<"/">) {
   const session = await requireOrganisation();
   const org = session.active;
   const decision = resolveExecutionMode(org.execution_mode, liveSideEffectsFlag());
@@ -64,8 +63,6 @@ export default async function AppLayout({ children, drawer }: LayoutProps<"/">) 
           </main>
         </div>
       </div>
-      {/* Record pages reached by a link open here, over the current page (RouteDrawer). */}
-      {drawer}
       <CommandPalette permissions={org.permissions} />
       <Suspense>
         <NavigationProgress />

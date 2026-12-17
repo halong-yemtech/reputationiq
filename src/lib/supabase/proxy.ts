@@ -8,18 +8,8 @@ import { supabaseServerFetch } from "./server-fetch";
  * valid session exists. Used by src/proxy.ts for optimistic redirects only;
  * authorisation is enforced by the data access layer and the database.
  */
-export async function updateSession(
-  request: NextRequest,
-  options: { dropRequestHeaders?: readonly string[] } = {},
-): Promise<{ response: NextResponse; userId: string | null }> {
-  // Forwarded request headers, minus any the caller asks to drop (read after cookies change).
-  const forward = () => {
-    if (!options.dropRequestHeaders?.length) return { request };
-    const headers = new Headers(request.headers);
-    for (const name of options.dropRequestHeaders) headers.delete(name);
-    return { request: { headers } };
-  };
-  let response = NextResponse.next(forward());
+export async function updateSession(request: NextRequest): Promise<{ response: NextResponse; userId: string | null }> {
+  let response = NextResponse.next({ request });
   const env = publicEnv();
   const supabase = createServerClient(env.NEXT_PUBLIC_SUPABASE_URL, env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, {
     global: { fetch: supabaseServerFetch },
@@ -29,7 +19,7 @@ export async function updateSession(
       },
       setAll(cookiesToSet, headers) {
         for (const { name, value } of cookiesToSet) request.cookies.set(name, value);
-        response = NextResponse.next(forward());
+        response = NextResponse.next({ request });
         for (const { name, value, options } of cookiesToSet) response.cookies.set(name, value, options);
         for (const [key, value] of Object.entries(headers)) response.headers.set(key, value);
       },
