@@ -6,9 +6,8 @@ import { AccessDenied } from "@/components/common/access-denied";
 import { SectionCard } from "@/components/common/detail";
 import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader } from "@/components/common/page-header";
+import { SearchTypeahead } from "@/components/search/search-typeahead";
 import { StatusBadge, humanise, toneForStatus } from "@/components/common/status-badge";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { ORDER_STATUS_LABELS } from "@/lib/data/orders";
 import { QueryError, searchResultsSchema, type SearchResults } from "@/lib/data/queries";
 import { industryName } from "@/lib/discovery/reference";
@@ -74,15 +73,8 @@ export default async function SearchPage(props: PageProps<"/search">) {
         title="Search"
         description="Find a customer by business or person's name, email, phone, order number (ORD…), invoice number (INV…), payment reference or Google's reference."
       />
-      <form method="get" role="search" className="flex max-w-2xl items-center gap-2">
-        <label htmlFor="search-q" className="sr-only">
-          Search
-        </label>
-        <Input id="search-q" name="q" type="search" defaultValue={q} placeholder="Name, email, phone, ORD2026-105, INV-2026-001…" maxLength={100} />
-        <Button type="submit">
-          <SearchIcon /> Search
-        </Button>
-      </form>
+      {/* Matches appear under the box as you type; Enter or Search shows them all below. */}
+      <SearchTypeahead key={q} initialQuery={q} />
 
       {error ? (
         <p className="text-sm text-destructive">{error}</p>
