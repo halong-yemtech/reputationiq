@@ -36,19 +36,17 @@ Review (`review_order_items.status`): `pending` → `approved` or `declined` →
 
 ## 4. Staff pages
 
-| Section | Pages |
+| Section | Menu items, with their tabs |
 | --- | --- |
-| Today | Today's figures against the same weekday last week, and what needs doing |
-| Analytics | Figures by day, week and month (`get_sales_stats`) |
-| Search | Name, email, phone, order and invoice numbers, payment and Google references |
-| Cases | To do, Reported, To invoice, Closed, All |
-| Google authorisations | Each order's authority and terms acceptance, with the printable authorisation on the website |
+| Today | Today (today's figures against the same weekday last week, and what needs doing), Analytics (figures by day, week and month, `get_sales_stats`) |
+| Search | Search (name, email, phone, order and invoice numbers, payment and Google references), All businesses; the customer file opens from both |
+| Cases | Cases (To do, Reported, To invoice, Closed, All), Google authorisations (each order's authority and terms acceptance, with the printable authorisation on the website) |
 | Call list | Visitors who did not order: To call, Callbacks, Done, All; priority by stage |
-| Finance | Invoices, Follow-up calls, Bank payments, Match payments, Collection export |
-| Sales | Offers, Campaigns (with Templates and the Email queue), Replies, Find leads (with Imports and All businesses), Leads, Order link, New reviews |
-| Settings | Staff, Email (with Deliverability), Banking, Integrations, Compliance, Automation (with System health and Exceptions), Audit logs |
+| Finance | Invoices (invoices, Follow-up calls, Collection export); Payments (Bank payments, Match payments) |
+| Sales | Find leads (discovery, Imports, Data providers); Leads (leads, New reviews, Order link); Campaigns (campaigns, Offers, Templates, Email queue); Replies |
+| Settings | Staff (staff, Audit logs); Email (email settings, Deliverability, Compliance); Banking; Automation (control centre, System health, Exceptions) |
 
-The sidebar lists only these sections and pages, always open. A page in brackets supports the one before it and opens from a button there; the sidebar then shows that page as the current one.
+The sidebar shows only these sections and items, always open; an item's tabs are shown above its pages.
 
 The customer file (`/businesses/{id}`) holds the order selector, the order's progress, the reviews ordered, the reports to Google, the documents, the contact and marketing details, invoices and payment, and the history of calls, notes and emails.
 

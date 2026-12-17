@@ -128,8 +128,6 @@ export function businessMatchRule(a: MatchSide, b: MatchSide): MatchRule | null 
   return null;
 }
 
-export const MATCH_WEIGHTS = { name: 0.5, phone: 0.2, domain: 0.15, abn: 0.15, postcode: 0.1, street: 0.05 } as const;
-
 /** Weighted similarity in [0, 1] with 3 decimals; 0 when ABNs conflict. */
 export function businessMatchScore(a: MatchSide, b: MatchSide): number {
   if (conflictingAbn(a, b)) return 0;
@@ -143,10 +141,6 @@ export function businessMatchScore(a: MatchSide, b: MatchSide): number {
     (same(normaliseStreet(a.street), normaliseStreet(b.street)) ? 500 : 0);
   return Math.round(Math.min(10_000, units) / 10) / 1000;
 }
-
-/** Default thresholds (settings identity.auto_match_threshold / identity.review_threshold). */
-export const DEFAULT_AUTO_MATCH_THRESHOLD = 0.9;
-export const DEFAULT_REVIEW_THRESHOLD = 0.6;
 
 export function isValidAcn(value: string | null | undefined): boolean {
   const d = (value ?? "").replace(/\s/g, "");

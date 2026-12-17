@@ -72,13 +72,3 @@ export const PROBABILITY_STAGE_KEYS = PROBABILITY_STAGES.map((s) => s.key) as Pr
 
 export const SEGMENT_TYPES = ["organisation", "industry", "state"] as const;
 export type SegmentType = (typeof SEGMENT_TYPES)[number];
-
-const BY_KEY = new Map<string, (typeof PROBABILITY_STAGES)[number]>(PROBABILITY_STAGES.map((s) => [s.key, s]));
-
-export function stageInfo(key: string) {
-  return BY_KEY.get(key);
-}
-
-export function isProbabilityStage(value: string): value is ProbabilityStage {
-  return BY_KEY.has(value);
-}

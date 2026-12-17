@@ -9,13 +9,11 @@ import {
   MailIcon,
   MousePointerClickIcon,
   SettingsIcon,
-  ShieldCheckIcon,
   ShoppingCartIcon,
   TriangleAlertIcon,
   WebhookIcon,
 } from "lucide-react";
 import type { Metadata } from "next";
-import Link from "next/link";
 import { AccessDenied } from "@/components/common/access-denied";
 import { DataTable, type DataRow } from "@/components/common/data-table";
 import { DetailGrid, DetailItem, SectionCard } from "@/components/common/detail";
@@ -33,7 +31,6 @@ import {
 } from "@/components/outreach/admin-forms";
 import { OrderPageForm } from "@/components/orders/order-page-form";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { fetchOrderPageSettings, fetchOutreachPolicy, fetchPublicHolidays, fetchSendingIdentities } from "@/lib/data/queries";
 import { formatDateValue } from "@/lib/format-value";
@@ -177,19 +174,7 @@ export default async function EmailSettingsPage() {
       <PageHeader
         title="Email Settings"
         description="Sending identities, the test inbox, tracking and the public holidays sending skips. Outreach is in phase 1: campaigns are test campaigns and email only the test inbox."
-        actions={
-          <>
-            {/* Deliverability (warm-up, pacing, DNS) opens from here, not the sidebar. */}
-            {can(org, "campaigns.read") ? (
-              <Button variant="outline" asChild>
-                <Link href="/email/deliverability">
-                  <ShieldCheckIcon /> Deliverability
-                </Link>
-              </Button>
-            ) : null}
-            <IdentityDialog organisationId={org.organisation_id} />
-          </>
-        }
+        actions={<IdentityDialog organisationId={org.organisation_id} />}
       >
         <StatCardGrid>
           <StatCard label="Sending identities" value={n(identities.length)} icon={AtSignIcon} hint={`${n(suspended)} suspended`} />

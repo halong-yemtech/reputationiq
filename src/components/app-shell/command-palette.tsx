@@ -12,7 +12,7 @@ import type { SearchResults } from "@/lib/data/queries";
 import { industryName } from "@/lib/discovery/reference";
 import { formatAudCents } from "@/lib/money";
 import { searchRecords } from "@/server/actions/search";
-import { visibleNavigation, type NavItem } from "./navigation";
+import { visibleNavigation, type NavItem, type NavTab } from "./navigation";
 
 const OPEN_EVENT = "riq:command-palette";
 
@@ -75,9 +75,12 @@ export function CommandPalette({ permissions }: { permissions: string[] }) {
 
   const text = query.trim();
   const records = text.length >= 2 && results?.query === text ? results.data : EMPTY;
+  // Every page the member can open: each menu item's tabs, under the item's name.
   const pages = visibleNavigation(permissions)
-    .flatMap((group) => group.items.filter((i) => i.href).map((item) => ({ group: group.title, item })))
-    .filter(({ group, item }) => !text || `${item.title} ${group}`.toLowerCase().includes(text.toLowerCase()))
+    .flatMap((group) =>
+      group.items.flatMap((item) => item.tabs.map((tab) => ({ group: tab.title === item.title ? group.title : item.title, item, tab }))),
+    )
+    .filter(({ group, tab }) => !text || `${tab.title} ${group}`.toLowerCase().includes(text.toLowerCase()))
     .slice(0, text ? 8 : 12);
 
   const go = (href: string) => {
@@ -158,8 +161,8 @@ export function CommandPalette({ permissions }: { permissions: string[] }) {
             ) : null}
             {pages.length > 0 ? (
               <Group heading={text ? "Pages" : "Go to"}>
-                {pages.map(({ group, item }) => (
-                  <PageItem key={`${group}-${item.title}`} group={group} item={item} onSelect={() => go(item.href!)} />
+                {pages.map(({ group, item, tab }) => (
+                  <PageItem key={tab.href} group={group} item={item} tab={tab} onSelect={() => go(tab.href)} />
                 ))}
               </Group>
             ) : null}
@@ -217,16 +220,16 @@ function Item({
   );
 }
 
-function PageItem({ group, item, onSelect }: { group: string; item: NavItem; onSelect: () => void }) {
+function PageItem({ group, item, tab, onSelect }: { group: string; item: NavItem; tab: NavTab; onSelect: () => void }) {
   const Icon = item.icon;
   return (
     <Command.Item
-      value={`p-${item.href}`}
+      value={`p-${tab.href}`}
       onSelect={onSelect}
       className="flex cursor-pointer items-center gap-3 rounded-md px-2 py-2 text-[13px] data-[selected=true]:bg-accent"
     >
       <Icon className="size-4 shrink-0 text-foreground-lighter" aria-hidden />
-      <span className="truncate text-foreground">{item.title}</span>
+      <span className="truncate text-foreground">{tab.title}</span>
       <span className="ml-auto truncate text-xs text-foreground-lighter">{group}</span>
     </Command.Item>
   );

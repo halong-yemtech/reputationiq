@@ -184,10 +184,6 @@ export function classificationLabel(value: string | null | undefined): string {
   return (value && CLASSIFICATION_INFO[value as Classification]?.label) || value || "Not assessed";
 }
 
-export function isClassification(value: string): value is Classification {
-  return (CLASSIFICATIONS as readonly string[]).includes(value);
-}
-
 /** Precedence when several rules match: the most serious, most evident first. */
 export const CLASSIFICATION_PRECEDENCE: readonly Classification[] = [
   "threatening_content",

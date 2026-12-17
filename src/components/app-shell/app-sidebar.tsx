@@ -17,16 +17,17 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { cn } from "@/lib/utils";
 import { BrandMark } from "./brand-mark";
 import { openCommandPalette } from "./command-palette";
-import { activeItem, NAV_AREAS, sectionHref, visibleNavigation, type NavGroup, type NavItem } from "./navigation";
+import { activeItem, itemHref, NAV_AREAS, sectionHref, visibleNavigation, type NavGroup, type NavItem } from "./navigation";
 
 export const SIDEBAR_COOKIE = "riq_sidebar";
 
 /**
  * Primary navigation. One row per section, grouped under short area headings
  * with Settings at the foot. Every section is always open and lists all of
- * its pages, so nothing is hidden. The handle on the sidebar's right edge
- * collapses it to an icon rail whose icons open a menu of all the section's
- * pages; the width is kept in a cookie so the server renders it.
+ * its items, so nothing is hidden; an item's pages are tabs on the page. The
+ * handle on the sidebar's right edge collapses it to an icon rail whose icons
+ * open a menu of the section's items; the width is kept in a cookie so the
+ * server renders it.
  */
 export function AppSidebar({
   permissions,
@@ -124,7 +125,7 @@ function DoubleArrow({ className }: { className?: string }) {
   );
 }
 
-/** Every section and all its pages; shared by the desktop sidebar and the mobile drawer. */
+/** Every section and all its items; shared by the desktop sidebar and the mobile drawer. */
 export function SidebarNavigation({
   permissions,
   collapsed = false,
@@ -245,8 +246,8 @@ function SectionRow({
 }) {
   const Icon = group.icon;
   const href = sectionHref(group);
-  // A section of one page is a plain link; its page is the section.
-  const nested = group.items.filter((i) => i.href).length > 1;
+  // A section of one item is a plain link; its item is the section.
+  const nested = group.items.length > 1;
 
   return (
     <li>
@@ -287,22 +288,12 @@ function SectionRow({
 }
 
 function PageLink({ item, active, onNavigate }: { item: NavItem; active: boolean; onNavigate?: () => void }) {
-  if (!item.href) {
-    return (
-      <li title={`Planned for phase ${item.phase}`} className="flex h-7 items-center gap-2 rounded-md px-2 text-[13px] text-foreground-muted">
-        <span className="flex-1 truncate">{item.title}</span>
-        <span className="text-[10px]">
-          <span className="sr-only">planned for phase </span>P{item.phase}
-        </span>
-      </li>
-    );
-  }
   return (
     <li className="relative">
       {/* The guide line turns brand beside the current page. */}
       {active ? <span aria-hidden className="absolute inset-y-1 -left-[9px] w-0.5 rounded-full bg-brand" /> : null}
       <Link
-        href={item.href}
+        href={itemHref(item)}
         onClick={onNavigate}
         aria-current={active ? "page" : undefined}
         className={cn(
@@ -321,17 +312,12 @@ function CollapsedSection({ group, active, currentItem }: { group: NavGroup; act
   const item = (i: NavItem) => {
     const ItemIcon = i.icon;
     const current = active && i === currentItem;
-    return i.href ? (
+    return (
       <DropdownMenuItem key={i.title} asChild>
-        <Link href={i.href} aria-current={current ? "page" : undefined} className={cn(current && "font-medium text-foreground")}>
+        <Link href={itemHref(i)} aria-current={current ? "page" : undefined} className={cn(current && "font-medium text-foreground")}>
           <ItemIcon aria-hidden className={cn(current ? "text-brand" : "text-foreground-lighter")} />
           {i.title}
         </Link>
-      </DropdownMenuItem>
-    ) : (
-      <DropdownMenuItem key={i.title} disabled>
-        <ItemIcon aria-hidden />
-        {i.title}
       </DropdownMenuItem>
     );
   };

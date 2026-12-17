@@ -793,12 +793,6 @@ export function describeEventType(type: string): string {
   return action ? `${cap} · ${action.replace(/_/g, " ")}` : cap;
 }
 
-/** Leading domains of the catalogue's event types ("email", "payment", ...), for filters. */
-export const EVENT_DOMAINS: string[] = [...new Set(EVENT_TYPES.map((t) => t.split(".")[0]!))].sort();
-
-/** Entity types the catalogue's events are about, for filters. */
-export const EVENT_ENTITY_TYPES: string[] = [...new Set(Object.values(EVENT_CATALOG).map((e) => e.entityType as string))].sort();
-
 /** "organisation" reads as "Company" in the single-company app; other domains are humanised. */
 export function describeDomain(domain: string): string {
   if (domain === "organisation") return "Company";

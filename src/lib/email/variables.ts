@@ -30,9 +30,6 @@ export const TEMPLATE_CATEGORY_LABELS: Record<TemplateCategory, string> = {
   thank_you: "Thank-you message",
 };
 
-/** Categories a campaign sequence can use in Phase 4. */
-export const SEQUENCE_CATEGORIES: readonly TemplateCategory[] = ["initial_outreach", "follow_up"];
-
 interface VariableInfo {
   label: string;
   /** Where the value comes from at send time (never AI output or inbound mail). */

@@ -107,39 +107,7 @@ export async function fetchOpenDeadLetters(client: SupabaseClient, orgId: string
   return z.array(deadLetterRowSchema).parse(data);
 }
 
-export const ACTIVITY_PAGE_SIZE = 50;
 export type ActivityRow = z.infer<typeof activityEventSchema>;
-
-/** Activity filters; each one maps to an indexed column or the event type's leading domain. */
-export interface ActivityFilters {
-  domain?: string;
-  entity_type?: string;
-  actor_type?: string;
-  dir?: "asc" | "desc";
-}
-
-/** LIKE pattern text with its wildcards escaped, so a filter value only ever matches itself. */
-const likeLiteral = (value: string) => value.replace(/[\\%_]/g, "\\$&");
-
-export async function fetchActivity(
-  client: SupabaseClient,
-  orgId: string,
-  cursorSeq?: number,
-  filters: ActivityFilters = {},
-): Promise<ActivityRow[]> {
-  const ascending = filters.dir === "asc";
-  let query = client
-    .from("domain_events")
-    .select(ACTIVITY_COLUMNS)
-    .eq("organisation_id", orgId)
-    .order("seq", { ascending })
-    .limit(ACTIVITY_PAGE_SIZE);
-  if (filters.domain) query = query.like("event_type", `${likeLiteral(filters.domain)}.%`);
-  if (filters.entity_type) query = query.eq("entity_type", filters.entity_type);
-  if (filters.actor_type) query = query.eq("actor_type", filters.actor_type);
-  if (cursorSeq !== undefined) query = ascending ? query.gt("seq", cursorSeq) : query.lt("seq", cursorSeq);
-  return z.array(activityEventSchema).parse(check("domain_events", await query));
-}
 
 export const exceptionRowSchema = z.object({
   id: z.uuid(),
