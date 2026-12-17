@@ -16,6 +16,7 @@ import { EmptyState } from "@/components/common/empty-state";
 import { StarRating } from "@/components/common/star-rating";
 import { StatusBadge, humanise, toneForStatus } from "@/components/common/status-badge";
 import { formatIsoDate } from "@/components/finance/format";
+import { AuthorisationBadge } from "@/components/orders/authorisation-badge";
 import {
   ItemStatusBadge,
   NextStepBadge,
@@ -85,6 +86,7 @@ export function OrderSummaryCard({
           <OrderStatusBadge status={order.status} />
           {open ? <NextStepBadge step={step} /> : null}
           {order.is_test ? <TestBadge /> : null}
+          <AuthorisationBadge order={order} />
         </span>
       }
       actions={

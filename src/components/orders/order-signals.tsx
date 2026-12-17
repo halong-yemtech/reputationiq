@@ -12,7 +12,7 @@ import { getOrderSignal, type OrderSignal } from "@/server/actions/orders";
 /** How often the count is re-read when no live event arrives (the fallback if realtime drops). */
 const POLL_MS = 60_000;
 /** Pages whose lists show orders: they refresh when an order arrives or changes. */
-const ORDER_PAGES = ["/cases", "/today", "/authorizations", "/businesses", "/call-list", "/analytics"];
+const ORDER_PAGES = ["/cases", "/today", "/businesses", "/call-list", "/analytics"];
 
 const NewOrdersContext = createContext(0);
 

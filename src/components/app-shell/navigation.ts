@@ -96,7 +96,7 @@ export const NAVIGATION: NavGroup[] = [
     title: "Orders",
     icon: FolderOpenIcon,
     badge: "new_orders",
-    tabs: [{ ...tab("Orders", "/cases", "orders.read"), badge: "new_orders" }, tab("Google authorisations", "/authorizations", "orders.read")],
+    tabs: [{ ...tab("Orders", "/cases", "orders.read"), badge: "new_orders" }],
   }),
   single("call-list", "work", {
     title: "Call list",
