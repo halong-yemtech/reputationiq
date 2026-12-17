@@ -14,7 +14,7 @@ if (!process.env.CI) {
     git(["rev-parse", "--git-dir"]);
     git(["config", "core.hooksPath", ".githooks"]);
     git(["config", "commit.template", ".gitmessage"]);
-    console.log("Git hooks enabled (.githooks) with the commit template .gitmessage. Rules: docs/GIT_WORKFLOW.md");
+    console.log("Git hooks enabled (.githooks) with the commit template .gitmessage.");
   } catch {
     // Not a git checkout (for example a packaged copy): nothing to enable.
   }

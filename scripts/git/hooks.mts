@@ -44,7 +44,7 @@ function gitOrNull(args: string[]): string | null {
 function fail(title: string, violations: Violation[]): never {
   console.error(`\n✖ ${title}\n`);
   for (const v of violations) console.error(`  • ${v.message}`);
-  console.error("\nRules: docs/GIT_WORKFLOW.md\n");
+  console.error("");
   process.exit(1);
 }
 
