@@ -60,7 +60,7 @@ No variable can be supplied by an AI draft or copied from an inbound message.
 
 ### 2.4 Protecting approved claims
 
-`locked_claims` lists the approved commercial statements (for example service description, success-fee basis, "no fee unless removal is verified"). AI-composed replies (`NEGOTIATION_ENGINE.md`) may only use approved template blocks plus validated free text. The validator rejects free text that contradicts or restates a locked claim with different wording about price, guarantees, terms or outcomes.
+`locked_claims` lists the approved commercial statements (for example service description, success-fee basis, "no fee unless removal is verified"). AI-composed replies, and the validator that checked their free text against these claims, were removed on 2026-12-16.
 
 ### 2.5 Preview, test sends and A/B tests
 
@@ -212,8 +212,10 @@ Unmatched messages go to the inbox's "unmatched" view. Duplicates are detected b
 
 ### 6.2 After matching
 
+Since 2026-12-16 nothing replies automatically: inbound mail is classified by deterministic rules (`src/lib/email/inbound-rules.ts`) and a person answers in Replies. The AI steps below describe the removed reply module.
+
 1. **Cancel scheduled marketing follow-ups** for the business. This step is deterministic and happens before classification.
-2. **Classify** (Claude, structured output; `NEGOTIATION_ENGINE.md` §4) into exactly one category: interested, asking for price, requesting more information, ready to proceed, negotiating, counteroffer, not interested, unsubscribe, complaint, automatic reply, out of office, payment confirmation, evidence submission, existing customer enquiry, unknown, potential security threat.
+2. **Classify** into exactly one category: interested, asking for price, requesting more information, ready to proceed, negotiating, counteroffer, not interested, unsubscribe, complaint, automatic reply, out of office, payment confirmation, evidence submission, existing customer enquiry, unknown, potential security threat.
 3. **Update CRM status** through the relevant state machines. Unsubscribe and complaint suppress immediately. Not interested stops outreach.
 4. **Propose the next action** and **execute it only if authorised** by the autonomy mode, kill switches, takeover state and validators. Otherwise create a human task.
 5. **Notify a human** for escalations, complaints, threats, legal issues and security threats.
@@ -228,7 +230,7 @@ Special cases:
 
 - Inbound text is passed to the model inside clearly delimited data blocks with an instruction that it is untrusted customer content. The system prompt and policy come only from our configuration.
 - The model's output is constrained to a schema with enumerated categories. It has **no tools** that change settings, prices, payment details, permissions or consent.
-- Every proposed action is validated by deterministic code (`NEGOTIATION_ENGINE.md` §5) before execution.
+- Every proposed action is validated by deterministic code before execution.
 - Links in inbound mail are never fetched automatically, and attachments are never executed or rendered as HTML in the app.
 
 ## 7. Simulation
