@@ -1631,8 +1631,25 @@ export async function fetchApprovedSequenceVersions(client: SupabaseClient, orgI
     .filter((v) => v.template.category === "initial_outreach" || v.template.category === "follow_up");
 }
 
-export const EMAIL_CAMPAIGN_COLUMNS =
+/** Columns every deployed database has (before the outreach programme migration). */
+export const LEGACY_EMAIL_CAMPAIGN_COLUMNS =
   "id, name, description, status, sending_identity_id, audience, daily_send_limit, max_recipients, budget_micros, send_window_start, send_window_end, send_days, skip_public_holidays, test_mode, approval_hash, submitted_by, submitted_at, approved_by, approved_at, activated_at, pause_reason, status_note, is_synthetic, created_by, created_at, updated_at";
+/** With the outreach programme (20261217000100): kind, cycle and ramp position. */
+export const EMAIL_CAMPAIGN_COLUMNS = `${LEGACY_EMAIL_CAMPAIGN_COLUMNS}, kind, current_cycle, ramp_level`;
+
+/**
+ * True when a query failed because the database does not have a column or function yet
+ * (a migration not applied to this database): the caller falls back or shows the feature
+ * as unavailable instead of failing the page.
+ */
+export function isMissingSchema(error: unknown): boolean {
+  if (!(error instanceof QueryError)) return false;
+  return (
+    ["42703", "42883", "PGRST202", "PGRST204", "42P01"].includes(error.code ?? "") ||
+    /does not exist|could not find the function|schema cache/i.test(error.message)
+  );
+}
+
 export const emailCampaignRowSchema = z.object({
   id: z.uuid(),
   name: z.string(),
@@ -1664,14 +1681,26 @@ export const emailCampaignRowSchema = z.object({
   created_by: z.uuid().nullable(),
   created_at: z.string(),
   updated_at: z.string(),
+  // Outreach programme (20261217000100); defaults when the database predates it.
+  kind: z.enum(["sequence", "programme"]).default("sequence"),
+  current_cycle: z.number().int().default(0),
+  ramp_level: z.number().int().default(1),
 });
 export type EmailCampaignRow = z.infer<typeof emailCampaignRowSchema>;
 
 export async function fetchEmailCampaigns(client: SupabaseClient, orgId: string): Promise<EmailCampaignRow[]> {
-  const data = check(
-    "email_campaigns",
-    await client.from("email_campaigns").select(EMAIL_CAMPAIGN_COLUMNS).eq("organisation_id", orgId).order("created_at", { ascending: false }),
-  );
+  const run = async (columns: string) =>
+    check(
+      "email_campaigns",
+      await client.from("email_campaigns").select(columns).eq("organisation_id", orgId).order("created_at", { ascending: false }),
+    );
+  let data: unknown;
+  try {
+    data = await run(EMAIL_CAMPAIGN_COLUMNS);
+  } catch (error) {
+    if (!isMissingSchema(error)) throw error;
+    data = await run(LEGACY_EMAIL_CAMPAIGN_COLUMNS);
+  }
   return z.array(emailCampaignRowSchema).parse(data);
 }
 
@@ -1695,10 +1724,15 @@ export const enrolmentRowSchema = z.object({
   business: z.object({ display_name: z.string() }).nullable(),
 });
 export async function fetchEmailCampaign(client: SupabaseClient, orgId: string, id: string) {
-  const c = check(
-    "email_campaigns",
-    await client.from("email_campaigns").select(EMAIL_CAMPAIGN_COLUMNS).eq("organisation_id", orgId).eq("id", id).maybeSingle(),
-  );
+  const one = async (columns: string) =>
+    check("email_campaigns", await client.from("email_campaigns").select(columns).eq("organisation_id", orgId).eq("id", id).maybeSingle());
+  let c: unknown;
+  try {
+    c = await one(EMAIL_CAMPAIGN_COLUMNS);
+  } catch (error) {
+    if (!isMissingSchema(error)) throw error;
+    c = await one(LEGACY_EMAIL_CAMPAIGN_COLUMNS);
+  }
   if (!c) return null;
   const [steps, enrolments] = await Promise.all([
     client
@@ -1719,6 +1753,152 @@ export async function fetchEmailCampaign(client: SupabaseClient, orgId: string, 
     enrolments: z.array(enrolmentRowSchema).parse(check("campaign_enrolments", enrolments)),
   };
 }
+
+/* -------------------------------------------------------------------------- */
+/* Outreach programme (docs/OUTREACH_PROGRAMME.md; 20261217000100).           */
+/* -------------------------------------------------------------------------- */
+
+const count = z.number().int();
+const funnelCounts = {
+  enrolled: count,
+  sent: count,
+  delivered: count,
+  bounced: count,
+  complained: count,
+  opened: count,
+  clicked: count,
+  visited: count,
+  replied: count,
+  ordered: count,
+};
+
+export const rampLogRowSchema = z.object({
+  day: z.string(),
+  previous_level: count,
+  level: count,
+  level_cap: count,
+  day_cap: count,
+  limited_by: z.string(),
+  sent: count,
+  delivered: count,
+  hard_bounced: count,
+  complained: count,
+  bounce_bp: count,
+  complaint_bp: count,
+  decision: z.enum(["start", "up", "down", "hold"]),
+  reason: z.string(),
+});
+export type RampLogRow = z.infer<typeof rampLogRowSchema>;
+
+export const outreachProgrammeSchema = z.object({
+  campaign_id: z.uuid(),
+  status: z.string(),
+  test_mode: z.boolean(),
+  cycle: z.object({
+    current: count,
+    started_at: z.string().nullable(),
+    completed_at: z.string().nullable(),
+    next_cycle_on: z.string().nullable(),
+  }),
+  template: z.object({
+    template_id: z.uuid().nullable(),
+    name: z.string().nullable(),
+    latest_version_id: z.uuid().nullable(),
+    latest_version: count.nullable(),
+  }),
+  queue: z.object({
+    total: count,
+    pending: count,
+    enrolled: count,
+    skipped: count,
+    by_reason: z.array(z.object({ reason: z.string(), count })),
+  }),
+  today: z.object({
+    date: z.string(),
+    is_business_day: z.boolean(),
+    level: count,
+    level_cap: count,
+    ceiling: count,
+    identity_cap: count.nullable(),
+    cap: count,
+    limited_by: z.string(),
+    hourly_batch: count,
+    enrolled: count,
+    enrolled_this_hour: count,
+    sent: count,
+  }),
+  ramp: z.object({
+    level: count,
+    levels: z.array(count),
+    level_since: z.string().nullable(),
+    evaluated_today: z.boolean(),
+    next_evaluation_on: z.string(),
+    log: z.array(rampLogRowSchema),
+  }),
+  health: z.object({
+    sent: count,
+    delivered: count,
+    hard_bounced: count,
+    complained: count,
+    bounce_bp: count,
+    complaint_bp: count,
+  }),
+  budget: z.object({ budget_micros: numeric, cycle_spent_micros: numeric }),
+  test_inbox: z.object({ live: z.boolean(), live_today: count, live_cap: count }),
+  funnel: z.object({
+    by_cycle: z.array(z.object({ cycle: count, queued: count, skipped: count, ...funnelCounts })),
+    by_version: z.array(z.object({ template_version_id: z.uuid(), version: count, status: z.string(), ...funnelCounts })),
+  }),
+  projection: z.object({ remaining: count, business_days: count }),
+});
+export type OutreachProgramme = z.infer<typeof outreachProgrammeSchema>;
+
+/** The programme page's data, or `null` when this database does not have the programme migration yet. */
+export async function fetchOutreachProgramme(client: SupabaseClient, campaignId: string): Promise<OutreachProgramme | null> {
+  try {
+    const data = check("get_outreach_programme", await client.rpc("get_outreach_programme", { p_campaign_id: campaignId }));
+    return outreachProgrammeSchema.parse(data);
+  } catch (error) {
+    if (isMissingSchema(error)) return null;
+    throw error;
+  }
+}
+
+export const exclusionRuleRowSchema = z.object({
+  id: z.uuid(),
+  kind: z.enum(["industry", "name_keyword", "domain", "domain_suffix", "chain"]),
+  value: z.string(),
+  reason_key: z.string(),
+  label: z.string(),
+  active: z.boolean(),
+  match_count: count.nullable(),
+  counted_at: z.string().nullable(),
+  created_at: z.string(),
+  updated_at: z.string(),
+});
+export type ExclusionRuleRow = z.infer<typeof exclusionRuleRowSchema>;
+
+/** The organisation's exclusion rules, or `null` when this database does not have them yet. */
+export async function fetchOutreachExclusionRules(client: SupabaseClient, orgId: string): Promise<ExclusionRuleRow[] | null> {
+  try {
+    const data = check("list_outreach_exclusion_rules", await client.rpc("list_outreach_exclusion_rules", { p_organisation_id: orgId }));
+    return z.array(exclusionRuleRowSchema).parse(data);
+  } catch (error) {
+    if (isMissingSchema(error)) return null;
+    throw error;
+  }
+}
+
+export const programmePreviewSchema = z.object({
+  audience: count,
+  eligible: count,
+  skipped: z.array(z.object({ reason: z.string(), count })),
+  ceiling: count,
+  identity_cap: count.nullable(),
+  first_day_cap: count,
+  projected_business_days: count,
+});
+export type ProgrammePreview = z.infer<typeof programmePreviewSchema>;
 
 export const audiencePreviewSchema = z.object({
   matching_leads: z.number().int(),

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { outcomeKey, simulateOutcome, simulationSettingsSchema } from "@/lib/email/simulation";
+import { outcomeKey, SIMULATED_CLICK_URL, simulateOutcome, simulationSettingsSchema } from "@/lib/email/simulation";
 import { normaliseWebhookEvent, type EmailWebhookEvent } from "@/lib/email/webhook";
 import { PermanentError } from "../errors";
 import { defineHandler } from "../types";
@@ -75,6 +75,26 @@ export const emailSimulateEventsHandler = defineHandler({
         : { status: "delivered" as const }),
       occurred_at: now,
     });
+    // Opens and clicks (campaign email): counts and first times on the message, never a status.
+    if (outcome.opened) {
+      await ingest({
+        type: "delivery",
+        event_id: `sim:${c.message_id}:opened`,
+        provider_message_id: c.provider_message_id,
+        status: "opened",
+        occurred_at: now,
+      });
+    }
+    if (outcome.clicked) {
+      await ingest({
+        type: "delivery",
+        event_id: `sim:${c.message_id}:clicked`,
+        provider_message_id: c.provider_message_id,
+        status: "clicked",
+        occurred_at: now,
+        url: SIMULATED_CLICK_URL,
+      });
+    }
     if (outcome.complaint) {
       await ingest({
         type: "delivery",
@@ -104,6 +124,14 @@ export const emailSimulateEventsHandler = defineHandler({
         },
       });
     }
-    return { result: { delivery: outcome.delivery.status, complaint: outcome.complaint, replied: Boolean(outcome.reply) } };
+    return {
+      result: {
+        delivery: outcome.delivery.status,
+        complaint: outcome.complaint,
+        opened: outcome.opened,
+        clicked: outcome.clicked,
+        replied: Boolean(outcome.reply),
+      },
+    };
   },
 });

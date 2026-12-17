@@ -2,6 +2,8 @@
 
 How ReputationIQ contacts target businesses by email: who is contacted, what is sent and when, what is tracked, and how the rollout is staged. Owner decisions of 2026-12-16. Engine details are in `EMAIL_ENGINE.md`; the legal summary is in `COMPLIANCE.md`.
 
+**Since 2026-12-17:** besides these sequences to qualified leads, the **outreach programme** emails every business on the list once per cycle, at a volume that ramps from 50 to 2,000 a day while delivery is healthy, skipping law firms, major enterprises and anyone who replied or ordered. It is built for testing only (test inbox and simulation); see `OUTREACH_PROGRAMME.md`, which adds a legal-basis decision to the go-live gates below.
+
 ## 1. Where we start
 
 | Fact (2026-12-16) | Consequence |
