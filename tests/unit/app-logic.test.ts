@@ -6,7 +6,6 @@ import {
   sectionForPath,
   sectionHref,
   sectionPhase,
-  splitSection,
   visibleNavigation,
 } from "@/components/app-shell/navigation";
 import { toUserMessage } from "@/lib/errors/database-errors";
@@ -131,13 +130,12 @@ describe("navigation", () => {
     }
   });
 
-  it("keeps the sidebar short: a few essential pages per section, every page reachable once", () => {
+  it("keeps the sidebar short: a few pages per section, every page listed once", () => {
     for (const group of NAVIGATION) {
-      const essential = group.items.filter((i) => i.essential);
-      expect(essential.length, group.title).toBeGreaterThan(0);
-      expect(essential.length, group.title).toBeLessThanOrEqual(4);
+      expect(group.items.length, group.title).toBeGreaterThan(0);
+      expect(group.items.length, group.title).toBeLessThanOrEqual(7);
     }
-    const hrefs = NAVIGATION.flatMap((g) => g.items.map((i) => i.href)).filter(Boolean);
+    const hrefs = NAVIGATION.flatMap((g) => g.items.flatMap((i) => [i.href, ...(i.related ?? [])])).filter(Boolean);
     expect(new Set(hrefs).size).toBe(hrefs.length);
     // Saved views of one list are the page's own tabs, not navigation items.
     expect(hrefs.some((h) => h!.includes("?"))).toBe(false);
@@ -184,16 +182,11 @@ describe("navigation", () => {
     expect(NAVIGATION.map(sectionPhase).filter((p) => p !== undefined)).toEqual([]);
   });
 
-  it("splits a section into essential pages and the rest, always showing the current page", () => {
+  it("shows the page a supporting page was opened from", () => {
     const sales = NAVIGATION.find((g) => g.key === "sales")!;
-    const { primary, more } = splitSection(sales);
-    expect(primary.map((i) => i.title)).toEqual(["Offers", "Campaigns", "Replies", "Find leads"]);
-    expect(more.map((i) => i.title)).toContain("Order link");
-    const imports = sales.items.find((i) => i.title === "Imports")!;
-    const withCurrent = splitSection(sales, imports);
-    expect(withCurrent.primary).toContain(imports);
-    expect(withCurrent.more).not.toContain(imports);
-    expect(activeItem([sales], "/data-sources/abc")?.item).toBe(imports);
+    expect(activeItem([sales], "/data-sources/abc")?.item.title).toBe("Find leads");
+    expect(activeItem([sales], "/email/templates/abc")?.item.title).toBe("Campaigns");
+    expect(activeItem(NAVIGATION, "/businesses/abc")?.item.title).toBe("Search");
   });
 
   it("finds leads and runs campaigns from the Sales section", () => {
@@ -203,7 +196,7 @@ describe("navigation", () => {
     expect(sales([])).toBeUndefined();
     const groups = visibleNavigation(["discovery.read", "businesses.read", "providers.manage", "campaigns.read"]);
     expect(sectionForPath(groups, "/discovery/runs/abc")?.key).toBe("sales");
-    expect(sectionForPath(groups, "/businesses/duplicates")?.key).toBe("sales");
+    expect(sectionForPath(groups, "/businesses/duplicates")?.key).toBe("search");
     expect(sectionForPath(groups, "/email/campaigns/new")?.key).toBe("sales");
     expect(sectionForPath(groups, "/admin/integrations/new")?.key).toBe("settings");
   });

@@ -13,7 +13,7 @@ import { resolveExecutionMode } from "@/lib/safety/live-mode";
 import { requireOrganisation } from "@/server/auth/session";
 
 /**
- * App shell: the sidebar (search, sections and their essential pages), then a
+ * App shell: the sidebar (search, every section and all its pages), then a
  * top bar (breadcrumbs, execution mode, theme, account) and the section bar
  * (every page of the open section as a tab) above the page.
  * Layouts persist across navigations, so this renders once per visit. The

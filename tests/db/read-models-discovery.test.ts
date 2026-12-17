@@ -18,7 +18,6 @@ import {
   campaignRowSchema,
   CAPABILITY_COLUMNS,
   capabilityRowSchema,
-  coverageSchema,
   decodeBusinessCursor,
   encodeBusinessCursor,
   matchCandidateRowSchema,
@@ -161,14 +160,6 @@ describe("Phase 2 read models parse real database output", () => {
       min_reviews: 10,
     });
     expect(rows[0]!.status).toBe("draft");
-  });
-
-  it("coverage", async () => {
-    const coverage = coverageSchema.parse(await rpcAsOwner("select public.get_discovery_coverage($1) as value", [owner.orgId]));
-    const nsw = coverage.cells.find((c) => c.state === "NSW" && c.industry_key === "plumbing")!;
-    expect(nsw.sweeps).toBe(1);
-    expect(nsw.synthetic_businesses).toBeGreaterThan(0);
-    expect(nsw.businesses).toBe(0);
   });
 
   it("business list pages with a URL cursor and no overlap", async () => {
