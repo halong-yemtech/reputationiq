@@ -45,8 +45,10 @@ Review (`review_order_items.status`): `pending` → `approved` or `declined` →
 | Google authorisations | Each order's authority and terms acceptance, with the printable authorisation on the website |
 | Call list | Visitors who did not order: To call, Callbacks, Done, All; priority by stage |
 | Finance | Invoices, Follow-up calls, Bank payments, Match payments, Collection export |
-| Sales | Offers, Campaigns, Replies, Find leads, Leads, Order link, New reviews, Businesses, Discovery runs, Coverage, Imports, Templates, Email queue, Delivery, Deliverability |
-| Settings | Staff, Email, Banking, Automation, Integrations, Compliance, System health, Exceptions, Audit logs, Permissions |
+| Sales | Offers, Campaigns (with Templates and the Email queue), Replies, Find leads (with Imports and All businesses), Leads, Order link, New reviews |
+| Settings | Staff, Email (with Deliverability), Banking, Integrations, Compliance, Automation (with System health and Exceptions), Audit logs |
+
+The sidebar lists only these sections and pages, always open. A page in brackets supports the one before it and opens from a button there; the sidebar then shows that page as the current one.
 
 The customer file (`/businesses/{id}`) holds the order selector, the order's progress, the reviews ordered, the reports to Google, the documents, the contact and marketing details, invoices and payment, and the history of calls, notes and emails.
 

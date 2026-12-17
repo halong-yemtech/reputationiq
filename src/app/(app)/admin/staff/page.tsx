@@ -1,11 +1,9 @@
-import { KeyRoundIcon, ShieldCheckIcon, UserCheckIcon, UserXIcon, UsersIcon } from "lucide-react";
+import { ShieldCheckIcon, UserCheckIcon, UserXIcon, UsersIcon } from "lucide-react";
 import type { Metadata } from "next";
-import Link from "next/link";
 import { StaffManager } from "@/components/admin/staff-manager";
 import { AccessDenied } from "@/components/common/access-denied";
 import { PageHeader } from "@/components/common/page-header";
 import { StatCard, StatCardGrid } from "@/components/common/stat-card";
-import { Button } from "@/components/ui/button";
 import { isRoleKey } from "@/lib/auth/permissions";
 import { fetchMembers } from "@/lib/data/queries";
 import { createClient } from "@/lib/supabase/server";
@@ -30,13 +28,6 @@ export default async function StaffPage() {
       <PageHeader
         title="Staff"
         description="Who can access ReputationIQ and what they can do."
-        actions={
-          <Button variant="outline" asChild>
-            <Link href="/admin/permissions">
-              <KeyRoundIcon /> Roles and permissions
-            </Link>
-          </Button>
-        }
       >
         <StatCardGrid>
           <StatCard label="Members" value={n(members.length)} icon={UsersIcon} tone="brand" hint="Everyone with a membership" />

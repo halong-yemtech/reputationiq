@@ -1,16 +1,15 @@
 "use client";
 
-import { ChevronRightIcon, SearchIcon } from "lucide-react";
+import { SearchIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { useState, useSyncExternalStore } from "react";
+import { useState } from "react";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Kbd } from "@/components/ui/kbd";
@@ -18,55 +17,16 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { cn } from "@/lib/utils";
 import { BrandMark } from "./brand-mark";
 import { openCommandPalette } from "./command-palette";
-import {
-  activeItem,
-  NAV_AREAS,
-  sectionHref,
-  splitSection,
-  visibleNavigation,
-  type NavGroup,
-  type NavItem,
-} from "./navigation";
+import { activeItem, NAV_AREAS, sectionHref, visibleNavigation, type NavGroup, type NavItem } from "./navigation";
 
 export const SIDEBAR_COOKIE = "riq_sidebar";
 
-const OPEN_KEY = "riq.nav.sections";
-const OPEN_EVENT = "riq:nav-open";
-
-function subscribeOpenSections(onChange: () => void) {
-  window.addEventListener("storage", onChange);
-  window.addEventListener(OPEN_EVENT, onChange);
-  return () => {
-    window.removeEventListener("storage", onChange);
-    window.removeEventListener(OPEN_EVENT, onChange);
-  };
-}
-
-function readOpenSectionsRaw(): string | null {
-  try {
-    return window.localStorage.getItem(OPEN_KEY);
-  } catch {
-    return null;
-  }
-}
-
-function parseOpenSections(raw: string | null): string[] {
-  try {
-    const parsed: unknown = raw ? JSON.parse(raw) : null;
-    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === "string") : [];
-  } catch {
-    return [];
-  }
-}
-
 /**
  * Primary navigation. One row per section, grouped under short area headings
- * (Grow, Revenue, Insight) with Automation and Settings at the foot. The open
- * section lists only its essential pages; the section bar above the page has
- * the rest. Other sections can be peeked open with their chevron (remembered
- * in this browser). The handle on the sidebar's right edge collapses it to
- * an icon rail whose icons open a menu of the section's pages; the width is
- * kept in a cookie so the server renders it.
+ * with Settings at the foot. Every section is always open and lists all of
+ * its pages, so nothing is hidden. The handle on the sidebar's right edge
+ * collapses it to an icon rail whose icons open a menu of all the section's
+ * pages; the width is kept in a cookie so the server renders it.
  */
 export function AppSidebar({
   permissions,
@@ -164,7 +124,7 @@ function DoubleArrow({ className }: { className?: string }) {
   );
 }
 
-/** Sections and their essential pages; shared by the desktop sidebar and the mobile drawer. */
+/** Every section and all its pages; shared by the desktop sidebar and the mobile drawer. */
 export function SidebarNavigation({
   permissions,
   collapsed = false,
@@ -178,20 +138,6 @@ export function SidebarNavigation({
   const search = useSearchParams();
   const groups = visibleNavigation(permissions);
   const current = activeItem(groups, pathname, search.toString());
-
-  // Sections the member peeked open (kept in this browser); the current
-  // section is always open. The server renders only the current one open.
-  const peeked = parseOpenSections(useSyncExternalStore(subscribeOpenSections, readOpenSectionsRaw, () => null));
-  const isOpen = (key: string) => key === current?.group.key || peeked.includes(key);
-  const togglePeek = (key: string) => {
-    const next = peeked.includes(key) ? peeked.filter((k) => k !== key) : [...peeked, key];
-    try {
-      window.localStorage.setItem(OPEN_KEY, JSON.stringify(next));
-    } catch {
-      // Private browsing: nothing is remembered.
-    }
-    window.dispatchEvent(new Event(OPEN_EVENT));
-  };
 
   const areas = NAV_AREAS.map((area) => ({ ...area, groups: groups.filter((g) => g.area === area.key) })).filter(
     (a) => a.groups.length > 0,
@@ -238,9 +184,7 @@ export function SidebarNavigation({
                 key={group.key}
                 group={group}
                 active={group.key === current?.group.key}
-                open={isOpen(group.key)}
                 currentItem={current?.item}
-                onTogglePeek={() => togglePeek(group.key)}
                 onNavigate={onNavigate}
               />
             ))}
@@ -291,26 +235,18 @@ function SearchButton({ collapsed, onOpen }: { collapsed: boolean; onOpen?: () =
 function SectionRow({
   group,
   active,
-  open,
   currentItem,
-  onTogglePeek,
   onNavigate,
 }: {
   group: NavGroup;
   active: boolean;
-  open: boolean;
   currentItem?: NavItem;
-  onTogglePeek: () => void;
   onNavigate?: () => void;
 }) {
   const Icon = group.icon;
   const href = sectionHref(group);
-  const pages = group.items.filter((i) => i.href);
-  const { primary } = splitSection(group, active ? currentItem : undefined);
   // A section of one page is a plain link; its page is the section.
-  const nested = pages.length > 1;
-  const showChildren = nested && open;
-  const childrenId = `nav-${group.key}`;
+  const nested = group.items.filter((i) => i.href).length > 1;
 
   return (
     <li>
@@ -338,25 +274,10 @@ function SectionRow({
             <span className="truncate">{group.title}</span>
           </span>
         )}
-        {nested && !active ? (
-          <button
-            type="button"
-            onClick={onTogglePeek}
-            aria-expanded={open}
-            aria-controls={childrenId}
-            aria-label={`${open ? "Hide" : "Show"} ${group.title} pages`}
-            className={cn(
-              "absolute right-1 flex size-6 items-center justify-center rounded text-foreground-lighter transition-[opacity,color] outline-none hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/50",
-              open ? "opacity-100" : "opacity-0 group-hover/row:opacity-100",
-            )}
-          >
-            <ChevronRightIcon aria-hidden className={cn("size-3.5 transition-transform duration-150", open && "rotate-90")} />
-          </button>
-        ) : null}
       </div>
-      {showChildren ? (
-        <ul id={childrenId} className="relative mt-px mb-1 ml-[17px] space-y-px border-l pl-2">
-          {primary.map((item) => (
+      {nested ? (
+        <ul aria-label={`${group.title} pages`} className="relative mt-px mb-1 ml-[17px] space-y-px border-l pl-2">
+          {group.items.map((item) => (
             <PageLink key={item.title} item={item} active={active && item === currentItem} onNavigate={onNavigate} />
           ))}
         </ul>
@@ -397,7 +318,6 @@ function PageLink({ item, active, onNavigate }: { item: NavItem; active: boolean
 
 function CollapsedSection({ group, active, currentItem }: { group: NavGroup; active: boolean; currentItem?: NavItem }) {
   const Icon = group.icon;
-  const { primary, more } = splitSection(group, active ? currentItem : undefined);
   const item = (i: NavItem) => {
     const ItemIcon = i.icon;
     const current = active && i === currentItem;
@@ -434,14 +354,7 @@ function CollapsedSection({ group, active, currentItem }: { group: NavGroup; act
       </Tooltip>
       <DropdownMenuContent side="right" align="start" className="w-56">
         <DropdownMenuLabel className="text-xs text-foreground-lighter">{group.title}</DropdownMenuLabel>
-        <DropdownMenuGroup>{primary.map(item)}</DropdownMenuGroup>
-        {more.length > 0 ? (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuLabel className="text-[11px] font-normal text-foreground-muted">More</DropdownMenuLabel>
-            <DropdownMenuGroup>{more.map(item)}</DropdownMenuGroup>
-          </>
-        ) : null}
+        <DropdownMenuGroup>{group.items.map(item)}</DropdownMenuGroup>
       </DropdownMenuContent>
     </DropdownMenu>
   );

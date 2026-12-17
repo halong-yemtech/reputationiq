@@ -1,4 +1,4 @@
-import { CalendarClockIcon, MailIcon, MegaphoneIcon, SendIcon, XIcon } from "lucide-react";
+import { CalendarClockIcon, MegaphoneIcon, SendIcon, XIcon } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -74,11 +74,6 @@ export default async function EmailQueuePage(props: PageProps<"/email/queue">) {
             <Suspense key={`${status}:${campaignId ?? ""}`} fallback={null}>
               <ListAnalysis list="email_messages" noun="emails" orgId={org.organisation_id} filtered={filtering} filters={{ status, campaign_id: campaignId }} />
             </Suspense>
-            <Button variant="outline" asChild>
-              <Link href="/email/delivery">
-                <MailIcon /> Delivery monitoring
-              </Link>
-            </Button>
           </>
         }
       >

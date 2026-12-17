@@ -1,9 +1,8 @@
 import {
-  ArrowRightIcon,
   Building2Icon,
   CalendarClockIcon,
+  DatabaseIcon,
   LoaderCircleIcon,
-  MapPinnedIcon,
   PlugZapIcon,
   PlusIcon,
   RadarIcon,
@@ -142,11 +141,21 @@ export default async function DiscoveryPage() {
         description="Campaigns sweep states and industries through a data provider, one page per job, with checkpoints, budgets and duplicate prevention. Nothing is contacted from here."
         actions={
           <>
-            <Button variant="outline" asChild>
-              <Link href="/coverage">
-                <MapPinnedIcon /> Coverage
-              </Link>
-            </Button>
+            {/* Imports and the list of every business found open from here, not the sidebar. */}
+            {can(org, "businesses.read") ? (
+              <>
+                <Button variant="outline" asChild>
+                  <Link href="/data-sources">
+                    <DatabaseIcon /> Imports
+                  </Link>
+                </Button>
+                <Button variant="outline" asChild>
+                  <Link href="/businesses">
+                    <Building2Icon /> All businesses
+                  </Link>
+                </Button>
+              </>
+            ) : null}
             {newCampaign}
           </>
         }
@@ -165,7 +174,6 @@ export default async function DiscoveryPage() {
             icon={LoaderCircleIcon}
             tone={inProgress > 0 ? "info" : "default"}
             hint={latest}
-            href="/acquisition-jobs?filter=active"
           />
           <StatCard
             label="Runs needing attention"
@@ -173,7 +181,6 @@ export default async function DiscoveryPage() {
             icon={TriangleAlertIcon}
             tone={attention > 0 ? "warning" : "default"}
             hint="Paused or failed"
-            href="/acquisition-jobs?filter=attention"
           />
           <StatCard
             label="New businesses found"
@@ -251,13 +258,6 @@ export default async function DiscoveryPage() {
         <SectionHeading
           title="Recent runs"
           description="Cost is what the provider charged for finished requests. Every run in simulation mode uses synthetic data."
-          actions={
-            <Button variant="ghost" size="sm" asChild>
-              <Link href="/acquisition-jobs">
-                All runs <ArrowRightIcon />
-              </Link>
-            </Button>
-          }
         />
         <RunsTable runs={runs} campaignNames={campaignNames} canManage={canManage} />
       </section>

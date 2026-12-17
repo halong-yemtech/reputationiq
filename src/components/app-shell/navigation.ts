@@ -1,25 +1,17 @@
 import {
-  ActivityIcon,
   ArrowLeftRightIcon,
   AtSignIcon,
   BanknoteIcon,
   BlocksIcon,
-  Building2Icon,
   CalendarCheckIcon,
   ChartColumnIcon,
   CrosshairIcon,
-  DatabaseIcon,
   FileDownIcon,
   FileSignatureIcon,
   FolderOpenIcon,
-  HeartPulseIcon,
   InboxIcon,
-  KeyRoundIcon,
   LandmarkIcon,
-  LayoutTemplateIcon,
   Link2Icon,
-  MapPinnedIcon,
-  MailCheckIcon,
   MegaphoneIcon,
   PhoneCallIcon,
   PhoneIcon,
@@ -27,12 +19,10 @@ import {
   ReceiptTextIcon,
   ScrollTextIcon,
   SearchIcon,
-  SendIcon,
   SettingsIcon,
   ShieldCheckIcon,
   StarIcon,
   TagIcon,
-  TriangleAlertIcon,
   UsersIcon,
   VaultIcon,
   WorkflowIcon,
@@ -44,14 +34,15 @@ import type { Permission } from "@/lib/auth/permissions";
  * Navigation, following the order flow: what needs doing today and how sales
  * are going; finding a customer, their cases, Google authorisations and the
  * call list; money in (Finance) and new business (Sales); settings at the foot.
+ * Only the pages the flow needs are here, and the sidebar shows all of them.
  *
  * - **Areas** group the sidebar's rows, separated by a rule; `system` is pinned
  *   to the foot.
- * - **Sections** are the sidebar's rows. A section opens on its first page.
- * - **Pages** belong to one section. `essential` pages are listed under the
- *   open section in the sidebar; every page of the section is a tab in the
- *   section bar above the page (the rest under "More"), and every page is in
- *   the command palette. Nothing is reachable only by URL.
+ * - **Sections** are the sidebar's rows, always open. A section opens on its
+ *   first page; its pages are also the tabs above the page.
+ * - **Pages** belong to one section. A page that supports another (templates
+ *   for campaigns, imports for finding leads) is not listed: it opens from that
+ *   page, which names it in `related` so the sidebar still shows where you are.
  *
  * `permission` hides items the member cannot use. Saved views of one list
  * (the case and call list tabs) are the page's own tabs, not navigation items.
@@ -62,8 +53,8 @@ export interface NavItem {
   icon: LucideIcon;
   permission?: Permission;
   phase?: number;
-  /** Listed under the section in the sidebar; the rest are in the section bar's "More". */
-  essential?: boolean;
+  /** Paths of the pages opened from this one; on them this item is the current page. */
+  related?: readonly string[];
 }
 
 export type NavArea = "main" | "work" | "revenue" | "system";
@@ -91,44 +82,43 @@ export const NAVIGATION: NavGroup[] = [
     title: "Today",
     icon: CalendarCheckIcon,
     area: "main",
-    items: [{ title: "Today", href: "/today", icon: CalendarCheckIcon, permission: "orders.read", essential: true }],
+    items: [{ title: "Today", href: "/today", icon: CalendarCheckIcon, permission: "orders.read" }],
   },
   {
     key: "analytics",
     title: "Analytics",
     icon: ChartColumnIcon,
     area: "main",
-    items: [{ title: "Analytics", href: "/analytics", icon: ChartColumnIcon, permission: "analytics.read", essential: true }],
+    items: [{ title: "Analytics", href: "/analytics", icon: ChartColumnIcon, permission: "analytics.read" }],
   },
   {
     key: "search",
     title: "Search",
     icon: SearchIcon,
     area: "work",
-    items: [{ title: "Search", href: "/search", icon: SearchIcon, permission: "businesses.read", essential: true }],
+    // Search opens the customer file (/businesses/{id}); the list of every business opens from Find leads.
+    items: [{ title: "Search", href: "/search", icon: SearchIcon, permission: "businesses.read", related: ["/businesses"] }],
   },
   {
     key: "cases",
     title: "Cases",
     icon: FolderOpenIcon,
     area: "work",
-    items: [{ title: "Cases", href: "/cases", icon: FolderOpenIcon, permission: "orders.read", essential: true }],
+    items: [{ title: "Cases", href: "/cases", icon: FolderOpenIcon, permission: "orders.read" }],
   },
   {
     key: "authorizations",
     title: "Google authorisations",
     icon: FileSignatureIcon,
     area: "work",
-    items: [
-      { title: "Google authorisations", href: "/authorizations", icon: FileSignatureIcon, permission: "orders.read", essential: true },
-    ],
+    items: [{ title: "Google authorisations", href: "/authorizations", icon: FileSignatureIcon, permission: "orders.read" }],
   },
   {
     key: "call-list",
     title: "Call list",
     icon: PhoneIcon,
     area: "work",
-    items: [{ title: "Call list", href: "/call-list", icon: PhoneIcon, permission: "opportunities.read", essential: true }],
+    items: [{ title: "Call list", href: "/call-list", icon: PhoneIcon, permission: "opportunities.read" }],
   },
   {
     key: "finance",
@@ -136,10 +126,10 @@ export const NAVIGATION: NavGroup[] = [
     icon: BanknoteIcon,
     area: "revenue",
     items: [
-      { title: "Invoices", href: "/invoices", icon: ReceiptTextIcon, permission: "invoices.read", essential: true },
-      { title: "Follow-up calls", href: "/finance/follow-up", icon: PhoneCallIcon, permission: "invoices.read", essential: true },
-      { title: "Bank payments", href: "/payments", icon: LandmarkIcon, permission: "payments.read", essential: true },
-      { title: "Match payments", href: "/reconciliation", icon: ArrowLeftRightIcon, permission: "payments.read", essential: true },
+      { title: "Invoices", href: "/invoices", icon: ReceiptTextIcon, permission: "invoices.read" },
+      { title: "Follow-up calls", href: "/finance/follow-up", icon: PhoneCallIcon, permission: "invoices.read" },
+      { title: "Bank payments", href: "/payments", icon: LandmarkIcon, permission: "payments.read" },
+      { title: "Match payments", href: "/reconciliation", icon: ArrowLeftRightIcon, permission: "payments.read" },
       { title: "Collection export", href: "/finance/collection", icon: FileDownIcon, permission: "invoices.read" },
     ],
   },
@@ -149,21 +139,19 @@ export const NAVIGATION: NavGroup[] = [
     icon: MegaphoneIcon,
     area: "revenue",
     items: [
-      { title: "Offers", href: "/sales", icon: TagIcon, permission: "opportunities.read", essential: true },
-      { title: "Campaigns", href: "/email/campaigns", icon: MegaphoneIcon, permission: "campaigns.read", essential: true },
-      { title: "Replies", href: "/inbox", icon: InboxIcon, permission: "inbox.read", essential: true },
-      { title: "Find leads", href: "/discovery", icon: RadarIcon, permission: "discovery.read", essential: true },
+      { title: "Offers", href: "/sales", icon: TagIcon, permission: "opportunities.read" },
+      {
+        title: "Campaigns",
+        href: "/email/campaigns",
+        icon: MegaphoneIcon,
+        permission: "campaigns.read",
+        related: ["/email/templates", "/email/queue"],
+      },
+      { title: "Replies", href: "/inbox", icon: InboxIcon, permission: "inbox.read" },
+      { title: "Find leads", href: "/discovery", icon: RadarIcon, permission: "discovery.read", related: ["/data-sources"] },
       { title: "Leads", href: "/opportunities", icon: CrosshairIcon, permission: "opportunities.read" },
       { title: "Order link", href: "/sales/order-link", icon: Link2Icon, permission: "opportunities.read" },
       { title: "New reviews", href: "/sales/new-reviews", icon: StarIcon, permission: "reviews.read" },
-      { title: "Businesses", href: "/businesses", icon: Building2Icon, permission: "businesses.read" },
-      { title: "Discovery runs", href: "/acquisition-jobs", icon: ActivityIcon, permission: "discovery.read" },
-      { title: "Coverage", href: "/coverage", icon: MapPinnedIcon, permission: "discovery.read" },
-      { title: "Imports", href: "/data-sources", icon: DatabaseIcon, permission: "businesses.read" },
-      { title: "Templates", href: "/email/templates", icon: LayoutTemplateIcon, permission: "templates.read" },
-      { title: "Email queue", href: "/email/queue", icon: SendIcon, permission: "campaigns.read" },
-      { title: "Delivery", href: "/email/delivery", icon: MailCheckIcon, permission: "campaigns.read" },
-      { title: "Deliverability", href: "/email/deliverability", icon: ShieldCheckIcon, permission: "campaigns.read" },
     ],
   },
   {
@@ -172,16 +160,19 @@ export const NAVIGATION: NavGroup[] = [
     icon: SettingsIcon,
     area: "system",
     items: [
-      { title: "Staff", href: "/admin/staff", icon: UsersIcon, permission: "members.read", essential: true },
-      { title: "Email", href: "/admin/email", icon: AtSignIcon, permission: "email.settings", essential: true },
-      { title: "Banking", href: "/admin/banking", icon: VaultIcon, permission: "banking.manage", essential: true },
-      { title: "Automation", href: "/automation", icon: WorkflowIcon, permission: "automation.read", essential: true },
+      { title: "Staff", href: "/admin/staff", icon: UsersIcon, permission: "members.read" },
+      { title: "Email", href: "/admin/email", icon: AtSignIcon, permission: "email.settings", related: ["/email/deliverability"] },
+      { title: "Banking", href: "/admin/banking", icon: VaultIcon, permission: "banking.manage" },
       { title: "Integrations", href: "/admin/integrations", icon: BlocksIcon, permission: "providers.manage" },
       { title: "Compliance", href: "/admin/compliance", icon: ShieldCheckIcon, permission: "contacts.read" },
-      { title: "System health", href: "/admin/system-health", icon: HeartPulseIcon, permission: "automation.read" },
-      { title: "Exceptions", href: "/exceptions", icon: TriangleAlertIcon, permission: "exceptions.read" },
+      {
+        title: "Automation",
+        href: "/automation",
+        icon: WorkflowIcon,
+        permission: "automation.read",
+        related: ["/admin/system-health", "/exceptions"],
+      },
       { title: "Audit logs", href: "/admin/audit-logs", icon: ScrollTextIcon, permission: "audit.read" },
-      { title: "Permissions", href: "/admin/permissions", icon: KeyRoundIcon, permission: "members.read" },
     ],
   },
 ];
@@ -199,21 +190,24 @@ export function isActiveHref(pathname: string, href: string): boolean {
   return pathname === path || pathname.startsWith(`${path}/`);
 }
 
-/** The most specific item for a URL: the longest matching path wins (a query-string item wins over its base page). */
+/** The most specific item for a URL, its own page or a related one: the longest matching path wins (a query-string item wins over its base page). */
 export function activeItem(groups: readonly NavGroup[], pathname: string, search = ""): { group: NavGroup; item: NavItem } | undefined {
   const params = new URLSearchParams(search);
   let best: { group: NavGroup; item: NavItem; score: number } | undefined;
   for (const group of groups) {
     for (const item of group.items) {
-      if (!item.href || !isActiveHref(pathname, item.href)) continue;
-      const [path, query] = item.href.split("?");
-      let score = path!.length * 10;
-      if (query) {
-        const want = new URLSearchParams(query);
-        if ([...want].every(([k, v]) => params.get(k) === v)) score += 5;
-        else continue;
+      if (!item.href) continue;
+      for (const href of [item.href, ...(item.related ?? [])]) {
+        if (!isActiveHref(pathname, href)) continue;
+        const [path, query] = href.split("?");
+        let score = path!.length * 10;
+        if (query) {
+          const want = new URLSearchParams(query);
+          if ([...want].every(([k, v]) => params.get(k) === v)) score += 5;
+          else continue;
+        }
+        if (!best || score > best.score) best = { group, item, score };
       }
-      if (!best || score > best.score) best = { group, item, score };
     }
   }
   return best ? { group: best.group, item: best.item } : undefined;
@@ -233,17 +227,4 @@ export function sectionHref(group: NavGroup): string | undefined {
 export function sectionPhase(group: NavGroup): number | undefined {
   const phases = group.items.flatMap((i) => (i.phase ? [i.phase] : []));
   return phases.length > 0 ? Math.min(...phases) : undefined;
-}
-
-/**
- * A section's pages split for display: `primary` are the essential pages
- * (plus the current page if it is not one, so it is always visible), `more`
- * the rest in their order.
- */
-export function splitSection(group: NavGroup, current?: NavItem): { primary: NavItem[]; more: NavItem[] } {
-  const primary = group.items.filter((i) => i.essential || i === current);
-  const more = group.items.filter((i) => !primary.includes(i));
-  // A section with no essential page shows its first page.
-  if (primary.length === 0 && more.length > 0) return { primary: [more[0]!], more: more.slice(1) };
-  return { primary, more };
 }

@@ -1,4 +1,4 @@
-import { ClockIcon, MegaphoneIcon, PauseCircleIcon, PlusIcon, SendIcon, SendHorizontalIcon } from "lucide-react";
+import { ClockIcon, LayoutTemplateIcon, MegaphoneIcon, PauseCircleIcon, PlusIcon, SendIcon, SendHorizontalIcon } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { AccessDenied } from "@/components/common/access-denied";
@@ -72,13 +72,28 @@ export default async function CampaignsPage() {
         title="Campaigns"
         description="Outreach sequences to qualified, compliance-eligible leads with recorded consent. The first activation needs an administrator's approval; any material change needs it again."
         actions={
-          canManage ? (
-            <Button asChild>
-              <Link href="/email/campaigns/new">
-                <PlusIcon /> New campaign
+          <>
+            {/* Templates and the email queue belong to campaigns: they open from here, not the sidebar. */}
+            {can(org, "templates.read") ? (
+              <Button variant="outline" asChild>
+                <Link href="/email/templates">
+                  <LayoutTemplateIcon /> Templates
+                </Link>
+              </Button>
+            ) : null}
+            <Button variant="outline" asChild>
+              <Link href="/email/queue">
+                <SendHorizontalIcon /> Email queue
               </Link>
             </Button>
-          ) : null
+            {canManage ? (
+              <Button asChild>
+                <Link href="/email/campaigns/new">
+                  <PlusIcon /> New campaign
+                </Link>
+              </Button>
+            ) : null}
+          </>
         }
       >
         <StatCardGrid>
