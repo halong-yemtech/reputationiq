@@ -40,11 +40,15 @@ export interface NavTab {
   title: string;
   href: string;
   permission?: Permission;
+  /** A live count shown beside it: "new_orders" = website orders waiting to be checked. */
+  badge?: "new_orders";
 }
 
 export interface NavItem {
   title: string;
   icon: LucideIcon;
+  /** A live count shown beside it in the sidebar (see NavTab.badge). */
+  badge?: "new_orders";
   /** The item's pages, in order; never empty. */
   tabs: NavTab[];
 }
@@ -87,10 +91,12 @@ export const NAVIGATION: NavGroup[] = [
     icon: SearchIcon,
     tabs: [tab("Search", "/search", "businesses.read"), tab("All businesses", "/businesses", "businesses.read")],
   }),
+  // Website orders, from the order page to Google's decision and the invoice (address /cases).
   single("cases", "work", {
-    title: "Cases",
+    title: "Orders",
     icon: FolderOpenIcon,
-    tabs: [tab("Cases", "/cases", "orders.read"), tab("Google authorisations", "/authorizations", "orders.read")],
+    badge: "new_orders",
+    tabs: [{ ...tab("Orders", "/cases", "orders.read"), badge: "new_orders" }, tab("Google authorisations", "/authorizations", "orders.read")],
   }),
   single("call-list", "work", {
     title: "Call list",

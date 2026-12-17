@@ -25,7 +25,7 @@ import { createClient } from "@/lib/supabase/server";
 import { GOOGLE_REPORT_CHANNEL_LABELS } from "@/lib/validation/schemas";
 import { can, requireOrganisation } from "@/server/auth/session";
 
-export const metadata: Metadata = { title: "Cases" };
+export const metadata: Metadata = { title: "Orders" };
 
 /*
  * Cases are website orders as staff work them: check the ordered reviews,
@@ -115,7 +115,7 @@ export default async function CasesPage(props: PageProps<"/cases">) {
   return (
     <>
       <PageHeader
-        title="Cases"
+        title="Orders"
         description="Website orders as you work them: check each ordered review, report the approved ones to Google yourself, record Google's decision, then invoice the removed reviews."
       >
         <StatCardGrid>

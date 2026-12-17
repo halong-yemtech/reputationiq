@@ -158,7 +158,7 @@ export default async function DataSourcesPage() {
             </CardTitle>
             <CardDescription>
               OpenStreetMap supplies the businesses; the ABN Bulk Extract adds ABNs to the ones already on record. Both are open
-              licences that require attribution, which is kept with every import. See docs/DATA_IMPORTS.md for how to export Perth.
+              licences that require attribution, which is kept with every import.
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -175,7 +175,7 @@ export default async function DataSourcesPage() {
             </CardTitle>
             <CardDescription>
               Listings and reviews scraped from Google Maps with scrape.ly, stored by the owner&apos;s decision of 2026-12-15 so the
-              proof of concept runs on real Perth businesses. See docs/DATA_IMPORTS.md §9.
+              proof of concept runs on real Perth businesses.
             </CardDescription>
           </CardHeader>
           <CardContent>

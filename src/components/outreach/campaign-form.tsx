@@ -99,7 +99,7 @@ export function CampaignForm({
         <FlaskConicalIcon />
         <AlertTitle>Test campaign (outreach phase 1)</AlertTitle>
         <AlertDescription>
-          Every email in this campaign goes to the test inbox set under Administration, Email, never to the business. The business&apos;s
+          Every email in this campaign goes to the test inbox set under Settings › Email, never to the business. The business&apos;s
           address is kept as the intended recipient, and replies, bounces and unsubscribes on test email change nothing for the business.
         </AlertDescription>
       </Alert>
@@ -276,7 +276,7 @@ export function CampaignForm({
             </Field>
           )}
         />
-        <FieldDescription>National days and the recipient&apos;s state days, as listed under Administration, Email.</FieldDescription>
+        <FieldDescription>National days and the recipient&apos;s state days, as listed under Settings › Email.</FieldDescription>
       </fieldset>
 
       <Field orientation="horizontal">

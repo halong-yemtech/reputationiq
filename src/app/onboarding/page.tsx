@@ -15,7 +15,7 @@ export default async function OnboardingPage() {
       description={
         <>
           You are signed in as {session.email}, but your account has not been given a role yet. Ask an owner or
-          administrator to add you under Administration → Staff, then sign in again.
+          administrator to add you under Settings › Staff, then sign in again.
         </>
       }
     >

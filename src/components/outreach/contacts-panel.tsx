@@ -570,7 +570,7 @@ export function ContactsPanel({
               !website
                 ? "This business has no website on record."
                 : !lookupsEnabled && !isSynthetic
-                  ? "Website lookups are off. An owner can turn them on under Admin, Compliance."
+                  ? "Website lookups are off. An owner can turn them on under Settings › Email › Compliance."
                   : null
             }
           />
@@ -580,7 +580,7 @@ export function ContactsPanel({
         <p className="text-xs text-foreground-lighter">
           Finding emails on the business&apos;s website is off. An owner can turn website lookups on under{" "}
           <Link href="/admin/compliance" className="text-brand-link">
-            Admin, Compliance
+            Settings › Email › Compliance
           </Link>
           .
         </p>

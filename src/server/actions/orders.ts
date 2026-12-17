@@ -1,7 +1,10 @@
 "use server";
 
 import { refresh } from "next/cache";
-import { fail, type ActionResult } from "@/lib/errors/action-result";
+import { fail, ok, type ActionResult } from "@/lib/errors/action-result";
+import { fetchNewOrderCount, fetchOrderSignal } from "@/lib/data/orders";
+import { createClient } from "@/lib/supabase/server";
+import { can, getSession } from "@/server/auth/session";
 import {
   businessNoteSchema,
   cancelOrderSchema,
@@ -119,4 +122,38 @@ export async function addBusinessNote(input: unknown): Promise<ActionResult<unkn
   const parsed = businessNoteSchema.safeParse(input);
   if (!parsed.success) return invalid(parsed.error);
   return done(await callAsUser("add_business_note", { p_business_id: parsed.data.businessId, p_body: parsed.data.body }));
+}
+
+export interface OrderSignal {
+  /** Orders waiting for their reviews to be checked. */
+  newOrders: number;
+  /** The order the signal is about, when one was asked for and may be read. */
+  order: { id: string; label: string; businessId: string; businessName: string | null; reviews: number; isTest: boolean } | null;
+}
+
+/**
+ * For the live new-order signal (sidebar count and toast): the number of orders waiting to be
+ * checked and, when given, one order's summary. Read with the member's own permissions; members
+ * who may not see orders get nothing.
+ */
+export async function getOrderSignal(orderId?: unknown): Promise<ActionResult<OrderSignal>> {
+  const org = (await getSession())?.active;
+  if (!org) return fail("Your session has expired. Please sign in again.");
+  if (!can(org, "orders.read")) return ok({ newOrders: 0, order: null });
+  const client = await createClient();
+  const id = typeof orderId === "string" && /^[0-9a-f-]{36}$/i.test(orderId) ? orderId : null;
+  try {
+    const [newOrders, row] = await Promise.all([
+      fetchNewOrderCount(client, org.organisation_id),
+      id ? fetchOrderSignal(client, org.organisation_id, id) : Promise.resolve(null),
+    ]);
+    return ok({
+      newOrders,
+      order: row
+        ? { id: row.id, label: row.order_label, businessId: row.business_id, businessName: row.business?.display_name ?? null, reviews: row.item_count, isTest: row.is_test }
+        : null,
+    });
+  } catch {
+    return fail("Could not read new orders. Try again.");
+  }
 }
