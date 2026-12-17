@@ -2,6 +2,7 @@
 
 import { refresh } from "next/cache";
 import { fail, ok, type ActionResult } from "@/lib/errors/action-result";
+import { fetchPendingGoogleEmailCount } from "@/lib/data/google-emails";
 import { fetchNewOrderCount, fetchOrderSignal } from "@/lib/data/orders";
 import { createClient } from "@/lib/supabase/server";
 import { can, getSession } from "@/server/auth/session";
@@ -127,28 +128,32 @@ export async function addBusinessNote(input: unknown): Promise<ActionResult<unkn
 export interface OrderSignal {
   /** Orders waiting for their reviews to be checked. */
   newOrders: number;
+  /** Google emails waiting for a person to confirm Google's decision (0 before that migration). */
+  googleEmails: number;
   /** The order the signal is about, when one was asked for and may be read. */
   order: { id: string; label: string; businessId: string; businessName: string | null; reviews: number; isTest: boolean } | null;
 }
 
 /**
  * For the live new-order signal (sidebar count and toast): the number of orders waiting to be
- * checked and, when given, one order's summary. Read with the member's own permissions; members
- * who may not see orders get nothing.
+ * checked, of Google emails waiting to be confirmed and, when given, one order's summary. Read with
+ * the member's own permissions; members who may not see orders get nothing.
  */
 export async function getOrderSignal(orderId?: unknown): Promise<ActionResult<OrderSignal>> {
   const org = (await getSession())?.active;
   if (!org) return fail("Your session has expired. Please sign in again.");
-  if (!can(org, "orders.read")) return ok({ newOrders: 0, order: null });
+  if (!can(org, "orders.read")) return ok({ newOrders: 0, googleEmails: 0, order: null });
   const client = await createClient();
   const id = typeof orderId === "string" && /^[0-9a-f-]{36}$/i.test(orderId) ? orderId : null;
   try {
-    const [newOrders, row] = await Promise.all([
+    const [newOrders, googleEmails, row] = await Promise.all([
       fetchNewOrderCount(client, org.organisation_id),
+      fetchPendingGoogleEmailCount(client, org.organisation_id),
       id ? fetchOrderSignal(client, org.organisation_id, id) : Promise.resolve(null),
     ]);
     return ok({
       newOrders,
+      googleEmails,
       order: row
         ? { id: row.id, label: row.order_label, businessId: row.business_id, businessName: row.business?.display_name ?? null, reviews: row.item_count, isTest: row.is_test }
         : null,

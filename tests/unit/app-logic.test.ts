@@ -138,7 +138,20 @@ describe("navigation", () => {
     expect(orders.flatMap((g) => g.items.flatMap((i) => i.tabs.map((t) => t.title)))).toEqual([
       "Today",
       "Orders",
+      "Google emails",
     ]);
+  });
+
+  it("shows the red counts on the Orders section and its Orders and Google emails tabs", () => {
+    const cases = NAVIGATION.find((g) => g.key === "cases")!;
+    expect(cases.items[0]!.badge).toBe("orders");
+    expect(cases.items[0]!.tabs.map((t) => [t.href, t.badge ?? null])).toEqual([
+      ["/cases", "new_orders"],
+      ["/cases/google-emails", "google_emails"],
+    ]);
+    // The Google emails tab, not the Orders tab, is the page shown at its address.
+    expect(activeItem(NAVIGATION, "/cases/google-emails")?.tab.title).toBe("Google emails");
+    expect(activeItem(NAVIGATION, "/cases")?.tab.title).toBe("Orders");
   });
 
   it("gives every section a unique key and icon for the rail", () => {

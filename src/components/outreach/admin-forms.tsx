@@ -40,6 +40,7 @@ import {
   setSendingIdentityStatus,
   setTestInbox,
 } from "@/server/actions/email";
+import { setGoogleInboundAddress } from "@/server/actions/google-emails";
 
 export function IdentityDialog({ organisationId, identity }: { organisationId: string; identity?: SendingIdentityRow }) {
   const [open, setOpen] = useState(false);
@@ -609,5 +610,59 @@ export function RemovePublicHolidayButton({ holidayId }: { holidayId: string }) 
     >
       <Trash2Icon /> Remove
     </Button>
+  );
+}
+
+/**
+ * The Google inbound address: the MailerSend inbound route's address that the
+ * owner's Gmail forwards Google's review-report emails to. Email to it is never
+ * a reply. A new address needs Gmail's forwarding confirmation again.
+ */
+export function GoogleInboundAddressForm({ organisationId, address }: { organisationId: string; address: string | null }) {
+  const [next, setNext] = useState(address ?? "");
+  const [error, setError] = useState<string>();
+  const [pending, start] = useTransition();
+  const normalised = next.trim().toLowerCase();
+  const changed = normalised !== (address ?? "");
+  return (
+    <form
+      className="space-y-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        start(async () => {
+          const r = await setGoogleInboundAddress({ organisationId, address: normalised });
+          if (r.ok) {
+            setError(undefined);
+            toast.success(normalised ? "Google inbound address saved." : "Google inbound address cleared.");
+          } else setError(r.fieldErrors?.address?.[0] ?? r.error);
+        });
+      }}
+    >
+      <Field data-invalid={Boolean(error)} className="max-w-xl">
+        <FieldLabel htmlFor="google-inbound-address">Google inbound address</FieldLabel>
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <Input
+            id="google-inbound-address"
+            type="email"
+            inputMode="email"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="abc123@inbound.mailersend.net"
+            className="font-mono"
+            value={next}
+            onChange={(e) => setNext(e.target.value)}
+            aria-invalid={Boolean(error)}
+          />
+          <Button type="submit" disabled={!changed} loading={pending} className="shrink-0">
+            <SaveIcon /> {pending ? "Saving…" : "Save"}
+          </Button>
+        </div>
+        <FieldDescription>
+          The address of the MailerSend inbound route that posts to the CRM. Email to it is only ever read as Google&apos;s, never as a reply.
+          Leave empty to stop.
+        </FieldDescription>
+        <FieldError errors={error ? [{ message: error }] : []} />
+      </Field>
+    </form>
   );
 }
