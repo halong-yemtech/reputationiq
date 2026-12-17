@@ -2085,7 +2085,7 @@ export async function fetchPublicHolidays(client: SupabaseClient, orgId: string,
       .gte("holiday_date", fromDate)
       .order("holiday_date")
       .order("state", { nullsFirst: true })
-      .limit(200),
+      .limit(500),
   );
   return z.array(publicHolidayRowSchema).parse(data);
 }

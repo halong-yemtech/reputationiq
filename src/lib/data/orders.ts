@@ -630,3 +630,40 @@ export function addDays(isoDate: string, days: number): string {
   d.setUTCDate(d.getUTCDate() + days);
   return d.toISOString().slice(0, 10);
 }
+
+/* -------------------------------------------------------------------------- */
+/* New-order signal: the sidebar's red count and the toast for a new order.    */
+/* -------------------------------------------------------------------------- */
+
+/** Orders waiting for a person to check their reviews (status `received`). */
+export async function fetchNewOrderCount(client: SupabaseClient, orgId: string): Promise<number> {
+  const r = await client
+    .from("review_orders")
+    .select("id", { count: "exact", head: true })
+    .eq("organisation_id", orgId)
+    .eq("status", "received");
+  if (r.error) throw new QueryError("review_orders", r.error.code, r.error.message);
+  return r.count ?? 0;
+}
+
+export const orderSignalSchema = z.object({
+  id: z.uuid(),
+  order_label: z.string(),
+  business_id: z.uuid(),
+  item_count: z.number().int(),
+  is_test: z.boolean(),
+  business: z.object({ display_name: z.string() }).nullable(),
+});
+export type OrderSignalRow = z.infer<typeof orderSignalSchema>;
+
+/** The few facts a new-order toast shows, read through RLS. */
+export async function fetchOrderSignal(client: SupabaseClient, orgId: string, orderId: string): Promise<OrderSignalRow | null> {
+  const r = await client
+    .from("review_orders")
+    .select("id, order_label, business_id, item_count, is_test, business:businesses(display_name)")
+    .eq("organisation_id", orgId)
+    .eq("id", orderId)
+    .maybeSingle();
+  if (r.error) throw new QueryError("review_orders", r.error.code, r.error.message);
+  return r.data ? orderSignalSchema.parse(r.data) : null;
+}

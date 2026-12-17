@@ -15,6 +15,7 @@ import {
 import { Kbd } from "@/components/ui/kbd";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { IntentLink } from "@/components/common/intent-link";
+import { NewOrdersBadge } from "@/components/orders/order-signals";
 import { cn } from "@/lib/utils";
 import { BrandMark } from "./brand-mark";
 import { openCommandPalette } from "./command-palette";
@@ -271,6 +272,7 @@ function SectionRow({
               className={cn("size-4 shrink-0", active ? "text-brand" : "text-foreground-lighter group-hover/row:text-foreground-light")}
             />
             <span className="truncate">{group.title}</span>
+            {!nested && group.items.some((i) => i.badge === "new_orders") ? <NewOrdersBadge className="ml-auto" /> : null}
           </IntentLink>
         ) : (
           <span className="flex h-8 flex-1 items-center gap-2.5 px-2 text-[13px] text-foreground-muted">
@@ -300,11 +302,12 @@ function PageLink({ item, active, onNavigate }: { item: NavItem; active: boolean
         onClick={onNavigate}
         aria-current={active ? "page" : undefined}
         className={cn(
-          "flex h-7 items-center rounded-md px-2 text-[13px] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+          "flex h-7 items-center gap-2 rounded-md px-2 text-[13px] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
           active ? "bg-sidebar-accent font-medium text-foreground" : "text-foreground-lighter hover:bg-sidebar-accent hover:text-foreground",
         )}
       >
         <span className="truncate">{item.title}</span>
+        {item.badge === "new_orders" ? <NewOrdersBadge className="ml-auto" /> : null}
       </IntentLink>
     </li>
   );
@@ -337,6 +340,9 @@ function CollapsedSection({ group, active, currentItem }: { group: NavGroup; act
           >
             {active ? <span aria-hidden className="absolute inset-y-2 -left-2 w-0.75 rounded-r-full bg-brand" /> : null}
             <Icon aria-hidden className={cn("size-[18px]", active && "text-brand")} />
+            {group.items.some((i) => i.badge === "new_orders") ? (
+              <NewOrdersBadge compact className="absolute -top-1 -right-1 ring-2 ring-sidebar" />
+            ) : null}
           </DropdownMenuTrigger>
         </TooltipTrigger>
         <TooltipContent side="right">{group.title}</TooltipContent>

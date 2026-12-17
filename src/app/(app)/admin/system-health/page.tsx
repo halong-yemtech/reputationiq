@@ -162,7 +162,7 @@ export default async function SystemHealthPage() {
           <AlertTitle>Worker trigger not configured</AlertTitle>
           <AlertDescription>
             Supabase Cron cannot reach the worker until the Vault secrets <code>riq_worker_url</code> and{" "}
-            <code>riq_worker_secret</code> exist. See docs/DEPLOYMENT.md. Locally, run <code>pnpm worker:dev</code>.
+            <code>riq_worker_secret</code> exist. Locally, run <code>pnpm worker:dev</code>.
           </AlertDescription>
         </Alert>
       ) : null}
