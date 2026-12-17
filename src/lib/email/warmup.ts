@@ -15,7 +15,3 @@ export const WARMUP_SCHEDULE: readonly { fromDay: number; toDay: number; cap: nu
 
 export const WARMUP_DAYS = WARMUP_SCHEDULE[WARMUP_SCHEDULE.length - 1]!.toDay;
 
-/** The warm-up cap for day N, or null once warm-up is over. */
-export function warmupCapForDay(day: number): number | null {
-  return WARMUP_SCHEDULE.find((s) => day <= s.toDay)?.cap ?? null;
-}

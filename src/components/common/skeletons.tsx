@@ -8,8 +8,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 
 export function PageHeaderSkeleton() {
   return (
-    <div className="flex items-start gap-3.5 rounded-2xl border bg-card px-5 pt-4.5 pb-4 shadow-card">
-      <Skeleton className="size-11 rounded-xl" />
+    <div className="flex items-start gap-3">
       <div className="space-y-2 pt-0.5">
         <Skeleton className="h-6 w-56" />
         <Skeleton className="h-4 w-96 max-w-[60vw]" />
@@ -20,17 +19,16 @@ export function PageHeaderSkeleton() {
 
 export function StatGridSkeleton({ count = 4 }: { count?: number }) {
   return (
-    <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
-      {Array.from({ length: count }, (_, i) => (
-        <div key={i} className="space-y-2.5 rounded-xl border bg-card p-3.5 shadow-card">
-          <div className="flex items-center gap-2">
-            <Skeleton className="size-6 rounded-md" />
+    <div className="overflow-hidden rounded-lg border bg-card shadow-card">
+      <div className="-mr-px -mb-px grid grid-cols-2 lg:grid-cols-4">
+        {Array.from({ length: count }, (_, i) => (
+          <div key={i} className="space-y-2.5 border-r border-b px-4 py-3.5">
             <Skeleton className="h-3 w-28" />
+            <Skeleton className="h-7 w-24" />
+            <Skeleton className="h-3 w-32" />
           </div>
-          <Skeleton className="h-7 w-24" />
-          <Skeleton className="h-3 w-32" />
-        </div>
-      ))}
+        ))}
+      </div>
     </div>
   );
 }
@@ -58,18 +56,15 @@ export function TableSkeleton({ rows = 10, columns = 6 }: { rows?: number; colum
 export function FillPageSkeleton({ rows = 12, columns = 8 }: { rows?: number; columns?: number }) {
   return (
     <div data-page-fill className="flex flex-col gap-3 page-fit:h-full page-fit:overflow-hidden" aria-busy="true" aria-label="Loading">
-      <div className="shrink-0 rounded-2xl border bg-card shadow-card">
-        <div className="flex items-center gap-3 px-4 pt-3.5 pb-3">
-          <Skeleton className="size-9 rounded-xl" />
+      <div className="shrink-0 space-y-4">
+        <div className="flex items-center gap-3">
           <div className="space-y-1.5">
             <Skeleton className="h-5 w-40" />
             <Skeleton className="h-3 w-64" />
           </div>
           <Skeleton className="ml-auto h-8 w-40 rounded-md" />
         </div>
-        <div className="px-3.5 pb-3.5">
-          <HeroTilesSkeleton count={5} hideFrom={4} pictures />
-        </div>
+        <HeroTilesSkeleton count={5} hideFrom={4} pictures />
       </div>
       <div className="min-h-0 flex-1 overflow-hidden rounded-xl border bg-card shadow-card">
         <div className="flex gap-4 border-b border-border-strong bg-surface-100 px-4 py-3">

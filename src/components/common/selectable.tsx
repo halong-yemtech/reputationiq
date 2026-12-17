@@ -9,14 +9,13 @@ import { cn } from "@/lib/utils";
  * Rows and cards that are marked as selected when clicked anywhere, and open
  * their record only from the record's own area: the element marked
  * `data-open-record` (the business cell: avatar, name and address), not from
- * other columns. The record opens in the detail drawer (the @drawer slot
- * intercepts the link), so the list stays put. The name link remains the
+ * other columns. The record opens on its own page. The name link remains the
  * keyboard and screen-reader way in.
  */
 
 const SelectionContext = createContext<{ selected: string | null; select: (id: string) => void } | null>(null);
 
-/** Remembers the last record opened from a list, so it stays marked after its drawer closes. */
+/** The record last clicked in a list, marked at once while its page opens. */
 export function SelectionScope({ children }: { children: ReactNode }) {
   const [selected, setSelected] = useState<string | null>(null);
   return <SelectionContext value={{ selected, select: setSelected }}>{children}</SelectionContext>;

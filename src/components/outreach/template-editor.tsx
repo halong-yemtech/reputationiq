@@ -337,7 +337,7 @@ export function TemplateEditor({
           <Textarea id="t-claims" rows={3} value={claims} onChange={(e) => setClaims(e.target.value)} />
           <FieldDescription>Approved commercial statements that AI replies may never reword (Phase 5).</FieldDescription>
         </Field>
-        <Button onClick={save} disabled={pending || !analysis.ok}>
+        <Button onClick={save} disabled={pending || !analysis.ok} loading={pending}>
           <SaveIcon /> {pending ? "Saving…" : "Save draft"}
         </Button>
       </div>

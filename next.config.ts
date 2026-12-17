@@ -22,18 +22,12 @@ const nextConfig: NextConfig = {
   experimental: {
     // Keep pages the member just saw in the client cache for 30 s, so going
     // back or switching between recent pages is instant. Every mutation calls
-    // refresh(), which clears it; live views poll on their own.
-    staleTimes: { dynamic: 30 },
+    // refresh(), which clears it; live views poll on their own. `static` covers
+    // pages loaded ahead of the click (IntentLink in the sidebar and page
+    // tabs): the same 30 s, so nothing shown is older than that.
+    staleTimes: { dynamic: 30, static: 30 },
     // Tree-shake large icon and chart libraries per page.
     optimizePackageImports: ["lucide-react", "recharts"],
-    // Off on purpose. The proxy removes the `next-url` header for the static
-    // pages beside drawer routes (src/lib/navigation/drawer-routes.ts) so they
-    // open as pages. With this check on, Next answered every client
-    // navigation or refresh of those pages with a 307 (the `_rsc` hash no
-    // longer matched the headers); the router then failed and fell back to a
-    // full reload after about 20 attempts. The check protects CDNs that cache
-    // by URL alone; every response here is private and not cached.
-    validateRSCRequestHeaders: false,
   },
   turbopack: {
     rules: {

@@ -7,7 +7,6 @@ import { audToCents, centsToAudInput, formatAudCents } from "@/lib/money";
 import {
   disqualifyOpportunitySchema,
   opportunityFiltersSchema,
-  requestReviewAnalysisBulkSchema,
   scoringModelSchema,
   updateLeadSchema,
   verifyAssessmentSchema,
@@ -76,14 +75,6 @@ describe("Phase 3 input schemas", () => {
     );
   });
 
-  it("bulk analysis is capped and its filters are checked", () => {
-    const base = { organisationId: ORG, minReviews: "1", onlyUnanalysed: true, limit: "50" };
-    expect(requestReviewAnalysisBulkSchema.safeParse(base).success).toBe(true);
-    expect(requestReviewAnalysisBulkSchema.safeParse({ ...base, limit: "201" }).success).toBe(false);
-    expect(requestReviewAnalysisBulkSchema.safeParse({ ...base, state: "XX" }).success).toBe(false);
-    expect(requestReviewAnalysisBulkSchema.safeParse({ ...base, minReviews: "-1" }).success).toBe(false);
-  });
-
   it("scoring models are validated with the shared config schema", () => {
     expect(scoringModelSchema.safeParse({ organisationId: ORG, name: "Model", config: DEFAULT_SCORING_CONFIG }).success).toBe(true);
     expect(scoringModelSchema.safeParse({ organisationId: ORG, name: "M", config: DEFAULT_SCORING_CONFIG }).success).toBe(false);
@@ -123,17 +114,17 @@ describe("review dataset labels", () => {
 });
 
 describe("Phase 3 navigation", () => {
-  it("links the review, opportunity, lead and probability pages behind their permissions", () => {
-    const items = new Map(NAVIGATION.flatMap((g) => g.items).map((i) => [i.title, i]));
-    expect(items.get("Leads")).toMatchObject({ href: "/opportunities", permission: "opportunities.read" });
-    expect(items.get("New reviews")).toMatchObject({ href: "/sales/new-reviews", permission: "reviews.read" });
-    expect(items.get("Analytics")).toMatchObject({ href: "/analytics", permission: "analytics.read" });
+  it("links the review, opportunity, lead and analytics pages behind their permissions", () => {
+    const tabs = new Map(NAVIGATION.flatMap((g) => g.items.flatMap((i) => i.tabs)).map((t) => [t.title, t]));
+    expect(tabs.get("Leads")).toMatchObject({ href: "/opportunities", permission: "opportunities.read" });
+    expect(tabs.get("New reviews")).toMatchObject({ href: "/sales/new-reviews", permission: "reviews.read" });
+    expect(tabs.get("Analytics")).toMatchObject({ href: "/analytics", permission: "analytics.read" });
   });
 
   it("keeps nested pages in their section", () => {
     const groups = visibleNavigation(["reviews.read", "opportunities.read", "analytics.read"]);
     expect(sectionForPath(groups, "/opportunities/0f5e1d1e-0000-4000-8000-000000000000")?.key).toBe("sales");
     expect(sectionForPath(groups, "/sales/new-reviews")?.key).toBe("sales");
-    expect(sectionForPath(groups, "/analytics")?.key).toBe("analytics");
+    expect(sectionForPath(groups, "/analytics")?.key).toBe("today");
   });
 });

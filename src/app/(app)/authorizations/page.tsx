@@ -71,7 +71,7 @@ export default async function AuthorizationsPage() {
           </div>
         ),
         business: (
-          <div className="max-w-64 min-w-0 whitespace-normal">
+          <div className="max-w-64 min-w-52 whitespace-normal">
             <Link href={`/businesses/${o.business_id}`} className="text-foreground hover:text-brand-link hover:underline">
               {o.business_name}
             </Link>

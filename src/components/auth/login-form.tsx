@@ -38,7 +38,7 @@ export function LoginForm({ next }: { next?: string }) {
           <FieldError errors={errors?.password?.map((message) => ({ message }))} />
         </Field>
         {next ? <input type="hidden" name="next" value={next} /> : null}
-        <Button type="submit" disabled={pending} className="w-full">
+        <Button type="submit" disabled={pending} loading={pending} className="w-full">
           {pending ? "Signing in…" : "Sign in"}
         </Button>
       </FieldGroup>

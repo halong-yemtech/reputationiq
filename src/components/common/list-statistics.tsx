@@ -25,7 +25,7 @@ import { AnalysisSheet } from "@/components/common/analysis-sheet";
 import { BarList, ChartCard, Sparkline, TrendChart } from "@/components/common/charts";
 import { HeroBaseline, HeroTile, HeroTiles, HeroTilesSkeleton, HeroTilesUnavailable } from "@/components/common/hero-tiles";
 import { StatGridSkeleton } from "@/components/common/skeletons";
-import { StatCard, StatCardGrid, type StatTone } from "@/components/common/stat-card";
+import { StatCard, StatCardGrid, type StatTone, toneWhen } from "@/components/common/stat-card";
 import { StatStrip, StatStripSkeleton } from "@/components/common/stat-strip";
 import { humanise } from "@/components/common/status-badge";
 import {
@@ -521,7 +521,7 @@ export async function ListStatistics({
             <HeroTile
               key={card.label}
               icon={card.icon}
-              tone={card.tone}
+              tone={toneWhen(card.tone, card.value(stats))}
               // "Matching" only when filters narrow the list.
               label={filtered ? text : text.replace(/^Matching (\w)/, (_, c: string) => c.toUpperCase())}
               aside={days ? "30 days" : undefined}
@@ -546,7 +546,7 @@ export async function ListStatistics({
           return {
             label: card.label.replace("{noun}", rows),
             icon: card.icon,
-            tone: card.tone,
+            tone: toneWhen(card.tone, card.value(stats)),
             value: formatValue(card.format ?? "count", card.value(stats)),
             hint: card.hint?.(stats) ?? undefined,
             chart: spark ? <Sparkline values={spark} /> : undefined,
@@ -573,7 +573,7 @@ export async function ListStatistics({
               key={card.label}
               label={card.label.replace("{noun}", rows)}
               icon={card.icon}
-              tone={card.tone}
+              tone={toneWhen(card.tone, card.value(stats))}
               value={formatValue(card.format ?? "count", card.value(stats))}
               hint={card.hint?.(stats) ?? (spark ? "Trend: last 30 days" : undefined)}
               chart={spark ? <Sparkline values={spark} /> : undefined}

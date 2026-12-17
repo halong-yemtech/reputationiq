@@ -123,7 +123,7 @@ function RescoreButton({ opportunityId }: { opportunityId: string }) {
   return (
     <Button
       variant="ghost"
-      disabled={pending}
+      disabled={pending} loading={pending}
       onClick={() =>
         startTransition(async () => {
           const result = await requestOpportunityRescore({ opportunityId });

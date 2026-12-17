@@ -98,7 +98,7 @@ function MemberRowActions({ member, roles, disabled }: { member: MemberRow; role
       <Button
         size="sm"
         variant="outline"
-        disabled={disabled || pending}
+        disabled={disabled || pending} loading={pending}
         onClick={() => save(member.role_key, member.status === "active" ? "suspended" : "active")}
       >
         {member.status === "active" ? <BanIcon /> : <RotateCcwIcon />}

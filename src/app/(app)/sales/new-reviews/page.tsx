@@ -61,7 +61,7 @@ export default async function NewReviewsPage() {
       hint: `${n(new Set(onCustomers.map((r) => r.business_id)).size)} customers to tell`,
     },
     { label: "Businesses", value: n(businesses.size), icon: UsersIcon, tone: "default", hint: "With at least one new review" },
-    { label: "May breach a policy", value: n(mayBreach), icon: FlagIcon, tone: "warning", hint: "By the automatic assessment; a person checks" },
+    { label: "May breach a policy", value: n(mayBreach), icon: FlagIcon, tone: mayBreach > 0 ? "warning" : "default", hint: "By the automatic assessment; a person checks" },
   ];
 
   const rows: DataRow[] = sorted.map((r) => {

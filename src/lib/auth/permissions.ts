@@ -150,7 +150,3 @@ export function permissionLabel(permission: string): string {
   return action ? `${name}: ${action.replaceAll("_", " ")}` : name;
 }
 
-/** Permission descriptions as stored in the database, in the app's single-company wording. */
-export function permissionDescription(description: string): string {
-  return description.replace(/\borganisation(s)?\b/gi, (_m, plural: string | undefined) => (plural ? "companies" : "company"));
-}

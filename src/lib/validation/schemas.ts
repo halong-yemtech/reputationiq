@@ -242,14 +242,6 @@ export const sortDirSchema = z.enum(["asc", "desc"]).optional().catch(undefined)
 
 const filterKey = z.string().max(60).regex(/^[a-z][a-z0-9_]*$/).optional().catch(undefined);
 
-/** Live activity: the event type's domain, the record type and who acted. */
-export const activityFiltersSchema = z.object({
-  domain: filterKey,
-  entity_type: filterKey,
-  actor_type: z.enum(ACTOR_TYPES).optional().catch(undefined),
-  dir: sortDirSchema,
-});
-
 /** Audit logs: the exact action, the record type and who acted. */
 export const auditFiltersSchema = z.object({
   action: z.string().max(120).regex(/^[a-z][a-z0-9_.:-]*$/).optional().catch(undefined),
@@ -479,17 +471,6 @@ export const requestReviewAnalysisSchema = z.object({
   ignoreFreshness: z.boolean().default(false),
 });
 
-export const REVIEW_ANALYSIS_BULK_MAX = 200;
-export const requestReviewAnalysisBulkSchema = z.object({
-  organisationId: z.uuid(),
-  state: z.enum(STATE_CODES).optional(),
-  industryKey: z.enum(INDUSTRY_KEYS).optional(),
-  minReviews: z.coerce.number().int("Use a whole number.").min(0).max(100_000),
-  onlyUnanalysed: z.boolean(),
-  limit: z.coerce.number().int("Use a whole number.").min(1).max(REVIEW_ANALYSIS_BULK_MAX, `At most ${REVIEW_ANALYSIS_BULK_MAX} at a time.`),
-});
-export type RequestReviewAnalysisBulkValues = z.input<typeof requestReviewAnalysisBulkSchema>;
-
 export const verifyAssessmentSchema = z
   .object({
     assessmentId: z.uuid(),
@@ -542,8 +523,6 @@ export const addOpportunityNoteSchema = z.object({
   body: z.string().trim().min(1, "Write a note.").max(2000, "Keep it under 2000 characters."),
 });
 
-export const organisationIdSchema = z.object({ organisationId: z.uuid() });
-
 export const scoringModelSchema = z.object({
   organisationId: z.uuid(),
   modelId: z.uuid().optional(),
@@ -553,16 +532,6 @@ export const scoringModelSchema = z.object({
 });
 
 export const activateScoringModelSchema = z.object({ modelId: z.uuid(), reason: decision });
-
-export const assessmentFiltersSchema = z.object({
-  queue: z.enum(["all", "verification"]).optional().catch(undefined),
-  classification: z.enum(CLASSIFICATIONS).optional().catch(undefined),
-  eligibility: z.enum(["potentially_eligible", "needs_review", "not_eligible"]).optional().catch(undefined),
-  verification: z.enum(["all", "unverified", "confirmed", "corrected"]).optional().catch(undefined),
-  synthetic: z.enum(["all", "synthetic", "real"]).optional().catch(undefined),
-  dir: sortDirSchema,
-  cursor: z.string().max(200).optional().catch(undefined),
-});
 
 export const opportunityFiltersSchema = z.object({
   status: z.enum(["open", "all", "identified", "assessed", "qualified", "disqualified"]).optional().catch(undefined),
@@ -642,7 +611,6 @@ export function consentEvidence(v: z.output<typeof recordConsentSchema>): { basi
 }
 
 export const consentDecisionSchema = z.object({ consentId: z.uuid(), note: z.string().trim().min(5).max(500) });
-export const contactIdSchema = z.object({ contactId: z.uuid() });
 export const updateContactSchema = z.object({
   contactId: z.uuid(),
   status: z.enum(["active", "invalid", "removed"]).optional(),
@@ -888,7 +856,6 @@ export const invoiceActionSchema = z
     message: "Give a reason of at least 5 characters.",
     path: ["reason"],
   });
-
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Choose a date.");
 

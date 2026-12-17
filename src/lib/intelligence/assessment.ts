@@ -74,5 +74,3 @@ export interface ReviewAssessor {
   assess(input: AssessmentInput, now: Date): ReviewAssessmentOutput;
 }
 
-export const ASSESSOR_KEY_PATTERN = /^[a-z][a-z0-9_]{1,39}$/;
-export const ASSESSOR_VERSION_PATTERN = /^\d+\.\d+\.\d+$/;

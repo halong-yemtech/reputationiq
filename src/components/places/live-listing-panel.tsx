@@ -40,7 +40,7 @@ export function LiveListingPanel({ compact = false, ...target }: LiveListingTarg
         <p className="text-foreground-light">
           The live rating and up to five of the most relevant reviews, fetched now and not stored. Each load is one provider call.
         </p>
-        <Button variant="outline" size="sm" onClick={load} disabled={pending}>
+        <Button variant="outline" size="sm" onClick={load} disabled={pending} loading={pending}>
           {pending ? <Spinner /> : <RadioTowerIcon />} {pending ? "Loading…" : "Show live listing"}
         </Button>
         {error ? (
@@ -81,7 +81,7 @@ function ListingView({
           <Button variant="ghost" size="sm" onClick={() => setHints((v) => !v)} aria-pressed={hints}>
             <ShieldAlertIcon /> {hints ? "Hide policy hints" : "Policy hints"}
           </Button>
-          <Button variant="ghost" size="sm" onClick={onReload} disabled={pending} title="Fetch again (one more provider call)">
+          <Button variant="ghost" size="sm" onClick={onReload} disabled={pending} loading={pending} title="Fetch again (one more provider call)">
             {pending ? <Spinner /> : <RefreshCwIcon />} Reload
           </Button>
         </div>

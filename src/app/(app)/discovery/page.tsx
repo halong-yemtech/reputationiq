@@ -1,7 +1,6 @@
 import {
   Building2Icon,
   CalendarClockIcon,
-  DatabaseIcon,
   LoaderCircleIcon,
   PlugZapIcon,
   PlusIcon,
@@ -139,26 +138,7 @@ export default async function DiscoveryPage() {
       <PageHeader
         title="Business Discovery"
         description="Campaigns sweep states and industries through a data provider, one page per job, with checkpoints, budgets and duplicate prevention. Nothing is contacted from here."
-        actions={
-          <>
-            {/* Imports and the list of every business found open from here, not the sidebar. */}
-            {can(org, "businesses.read") ? (
-              <>
-                <Button variant="outline" asChild>
-                  <Link href="/data-sources">
-                    <DatabaseIcon /> Imports
-                  </Link>
-                </Button>
-                <Button variant="outline" asChild>
-                  <Link href="/businesses">
-                    <Building2Icon /> All businesses
-                  </Link>
-                </Button>
-              </>
-            ) : null}
-            {newCampaign}
-          </>
-        }
+        actions={newCampaign}
       >
         <StatCardGrid>
           <StatCard

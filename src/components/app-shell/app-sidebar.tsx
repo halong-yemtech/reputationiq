@@ -14,19 +14,21 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Kbd } from "@/components/ui/kbd";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { IntentLink } from "@/components/common/intent-link";
 import { cn } from "@/lib/utils";
 import { BrandMark } from "./brand-mark";
 import { openCommandPalette } from "./command-palette";
-import { activeItem, NAV_AREAS, sectionHref, visibleNavigation, type NavGroup, type NavItem } from "./navigation";
+import { activeItem, itemHref, NAV_AREAS, sectionHref, visibleNavigation, type NavGroup, type NavItem } from "./navigation";
 
 export const SIDEBAR_COOKIE = "riq_sidebar";
 
 /**
  * Primary navigation. One row per section, grouped under short area headings
  * with Settings at the foot. Every section is always open and lists all of
- * its pages, so nothing is hidden. The handle on the sidebar's right edge
- * collapses it to an icon rail whose icons open a menu of all the section's
- * pages; the width is kept in a cookie so the server renders it.
+ * its items, so nothing is hidden; an item's pages are tabs on the page. The
+ * handle on the sidebar's right edge collapses it to an icon rail whose icons
+ * open a menu of the section's items; the width is kept in a cookie so the
+ * server renders it.
  */
 export function AppSidebar({
   permissions,
@@ -82,9 +84,11 @@ function CollapseHandle({ collapsed, onToggle }: { collapsed: boolean; onToggle:
           aria-label={label}
           aria-expanded={!collapsed}
           className={cn(
-            "group/handle absolute top-[6.625rem] -right-[9px] z-20 flex size-[18px] items-center justify-center rounded-full border border-brand bg-sidebar text-brand shadow-card",
-            "outline-none [transition:background-color_150ms_ease-out,color_150ms_ease-out,scale_450ms_var(--ease-spring)] after:absolute after:-inset-1.5 after:content-[''] motion-reduce:transition-none",
-            "hover:scale-110 hover:bg-brand hover:text-brand-button-foreground active:scale-90 focus-visible:ring-2 focus-visible:ring-ring/50",
+            // Quiet until the sidebar is hovered or the handle has keyboard focus; level with the logo row.
+            "group/handle absolute top-[1.125rem] -right-[10px] z-20 flex size-5 items-center justify-center rounded-full border border-border-strong bg-sidebar text-foreground-light shadow-card",
+            "opacity-0 group-hover/sidebar:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100",
+            "outline-none [transition:opacity_150ms_ease-out,background-color_150ms_ease-out,color_150ms_ease-out,scale_450ms_var(--ease-spring)] after:absolute after:-inset-1.5 after:content-[''] motion-reduce:transition-none",
+            "hover:scale-110 hover:bg-sidebar-accent hover:text-foreground active:scale-90 focus-visible:ring-2 focus-visible:ring-ring/50",
           )}
         >
           <DoubleArrow
@@ -124,7 +128,7 @@ function DoubleArrow({ className }: { className?: string }) {
   );
 }
 
-/** Every section and all its pages; shared by the desktop sidebar and the mobile drawer. */
+/** Every section and all its items; shared by the desktop sidebar and the mobile drawer. */
 export function SidebarNavigation({
   permissions,
   collapsed = false,
@@ -245,14 +249,14 @@ function SectionRow({
 }) {
   const Icon = group.icon;
   const href = sectionHref(group);
-  // A section of one page is a plain link; its page is the section.
-  const nested = group.items.filter((i) => i.href).length > 1;
+  // A section of one item is a plain link; its item is the section.
+  const nested = group.items.length > 1;
 
   return (
     <li>
       <div className="group/row relative flex items-center">
         {href ? (
-          <Link
+          <IntentLink
             href={href}
             onClick={onNavigate}
             aria-current={active && !nested ? "page" : undefined}
@@ -267,7 +271,7 @@ function SectionRow({
               className={cn("size-4 shrink-0", active ? "text-brand" : "text-foreground-lighter group-hover/row:text-foreground-light")}
             />
             <span className="truncate">{group.title}</span>
-          </Link>
+          </IntentLink>
         ) : (
           <span className="flex h-8 flex-1 items-center gap-2.5 px-2 text-[13px] text-foreground-muted">
             <Icon aria-hidden className="size-4 shrink-0" />
@@ -287,22 +291,12 @@ function SectionRow({
 }
 
 function PageLink({ item, active, onNavigate }: { item: NavItem; active: boolean; onNavigate?: () => void }) {
-  if (!item.href) {
-    return (
-      <li title={`Planned for phase ${item.phase}`} className="flex h-7 items-center gap-2 rounded-md px-2 text-[13px] text-foreground-muted">
-        <span className="flex-1 truncate">{item.title}</span>
-        <span className="text-[10px]">
-          <span className="sr-only">planned for phase </span>P{item.phase}
-        </span>
-      </li>
-    );
-  }
   return (
     <li className="relative">
       {/* The guide line turns brand beside the current page. */}
       {active ? <span aria-hidden className="absolute inset-y-1 -left-[9px] w-0.5 rounded-full bg-brand" /> : null}
-      <Link
-        href={item.href}
+      <IntentLink
+        href={itemHref(item)}
         onClick={onNavigate}
         aria-current={active ? "page" : undefined}
         className={cn(
@@ -311,7 +305,7 @@ function PageLink({ item, active, onNavigate }: { item: NavItem; active: boolean
         )}
       >
         <span className="truncate">{item.title}</span>
-      </Link>
+      </IntentLink>
     </li>
   );
 }
@@ -321,17 +315,12 @@ function CollapsedSection({ group, active, currentItem }: { group: NavGroup; act
   const item = (i: NavItem) => {
     const ItemIcon = i.icon;
     const current = active && i === currentItem;
-    return i.href ? (
+    return (
       <DropdownMenuItem key={i.title} asChild>
-        <Link href={i.href} aria-current={current ? "page" : undefined} className={cn(current && "font-medium text-foreground")}>
+        <Link href={itemHref(i)} aria-current={current ? "page" : undefined} className={cn(current && "font-medium text-foreground")}>
           <ItemIcon aria-hidden className={cn(current ? "text-brand" : "text-foreground-lighter")} />
           {i.title}
         </Link>
-      </DropdownMenuItem>
-    ) : (
-      <DropdownMenuItem key={i.title} disabled>
-        <ItemIcon aria-hidden />
-        {i.title}
       </DropdownMenuItem>
     );
   };

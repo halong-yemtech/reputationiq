@@ -517,7 +517,7 @@ function TableView({ list, empty, access, stageFilter }: { list: BusinessList; e
 
 function HeadLabel({ icon: Icon, children }: { icon: LucideIcon; children: ReactNode }) {
   return (
-    <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-wide uppercase">
+    <span className="inline-flex items-center gap-1.5 text-xs font-medium">
       <Icon className="size-3.5 opacity-70" aria-hidden />
       {children}
     </span>

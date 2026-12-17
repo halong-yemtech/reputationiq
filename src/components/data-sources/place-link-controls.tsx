@@ -180,7 +180,7 @@ export function ConfirmPlaceButton({ businessId }: { businessId: string }) {
     <Button
       size="sm"
       variant="outline"
-      disabled={pending}
+      disabled={pending} loading={pending}
       onClick={() =>
         startTransition(async () => {
           const res = await resolvePlaceLink({ businessId, decision: "confirm" });
