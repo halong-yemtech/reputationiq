@@ -56,7 +56,7 @@ export function FindMissingEmailsButton({ organisationId, enabled }: { organisat
           <AlertDialogDescription>
             {enabled
               ? `Reads the websites of up to ${BATCH} businesses that have a website but no email address (robots.txt, the home page and up to three contact or about pages each). Found addresses are saved without consent: none can be emailed until consent is recorded.`
-              : "Website lookups are off, so only test businesses would get a simulated result. An owner can turn lookups on under Admin, Compliance."}
+              : "Website lookups are off, so only test businesses would get a simulated result. An owner can turn lookups on under Settings › Email › Compliance."}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
