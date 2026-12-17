@@ -65,12 +65,12 @@ export function PlaceLinkSection({
           <div className="flex flex-wrap gap-2">
             {status === "uncertain" ? (
               <>
-                <Button size="sm" onClick={confirm} disabled={pending}>
+                <Button size="sm" onClick={confirm} disabled={pending} loading={pending}>
                   <CheckIcon /> Confirm match
                 </Button>
                 <ReasonDialog
                   trigger={
-                    <Button size="sm" variant="outline" disabled={pending}>
+                    <Button size="sm" variant="outline" disabled={pending} loading={pending}>
                       <XIcon /> Reject
                     </Button>
                   }
@@ -86,12 +86,12 @@ export function PlaceLinkSection({
               </>
             ) : status === "queued" ? null : status === "linked" ? (
               <>
-                <Button size="sm" variant="ghost" onClick={() => request(true)} disabled={pending} title="Search again and replace the place ID if a better match is found">
+                <Button size="sm" variant="ghost" onClick={() => request(true)} disabled={pending} loading={pending} title="Search again and replace the place ID if a better match is found">
                   <SearchIcon /> Re-check
                 </Button>
                 <ReasonDialog
                   trigger={
-                    <Button size="sm" variant="ghost" disabled={pending || !link}>
+                    <Button size="sm" variant="ghost" disabled={pending || !link} loading={pending}>
                       <XIcon /> Unlink
                     </Button>
                   }
@@ -106,7 +106,7 @@ export function PlaceLinkSection({
                 />
               </>
             ) : (
-              <Button size="sm" variant="outline" onClick={() => request(false)} disabled={pending}>
+              <Button size="sm" variant="outline" onClick={() => request(false)} disabled={pending} loading={pending}>
                 <SearchIcon /> {status === "none" ? "Find Google listing" : "Look up again"}
               </Button>
             )}

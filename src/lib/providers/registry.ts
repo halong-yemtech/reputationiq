@@ -52,10 +52,6 @@ export function registerLiveAdapter(host: string, factory: LiveAdapterFactory): 
   liveAdapters.set(host, factory);
 }
 
-export function liveAdapterHosts(): string[] {
-  return [...liveAdapters.keys()];
-}
-
 export type ProviderResolver = (runtime: ProviderRuntime, mode: ExecutionMode, live?: LiveResolveOptions) => BusinessDataProvider;
 
 export const resolveBusinessDataProvider: ProviderResolver = (runtime, mode, live) => {

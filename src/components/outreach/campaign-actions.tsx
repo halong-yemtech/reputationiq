@@ -48,7 +48,7 @@ export function CampaignActions({
   const quick = (action: Action, label: string, Icon: LucideIcon, variant: "default" | "outline" = "default") => (
     <Button
       variant={variant}
-      disabled={pending}
+      disabled={pending} loading={pending}
       onClick={() =>
         start(async () => {
           const r = await run(action);

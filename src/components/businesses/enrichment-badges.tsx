@@ -14,12 +14,13 @@ export interface EnrichmentItem {
   detail: string;
 }
 
-// Shape as well as colour: solid tile when found, tinted when partial, dashed outline when missing, dotted when hidden.
+// Shape as well as colour, kept light so a row of them is secondary to the name:
+// brand-tinted with a brand icon when found, half-tint when partial, dashed outline when missing, dotted when hidden.
 const TILE: Record<EnrichmentLevel, string> = {
-  full: "border-brand-button-border bg-brand-button text-brand-button-foreground",
-  partial: "border-brand-button-border bg-brand-button/25 text-foreground",
-  missing: "border-dashed border-border-strong text-foreground-lighter/70",
-  unknown: "border-dotted border-border-strong text-foreground-lighter/50",
+  full: "border-brand-link/25 bg-brand-link/10 text-brand-link",
+  partial: "border-brand-link/20 bg-[linear-gradient(135deg,color-mix(in_srgb,var(--brand-link)_12%,transparent)_50%,transparent_50%)] text-brand-link",
+  missing: "border-dashed border-border-strong text-foreground-muted",
+  unknown: "border-dotted border-border-strong text-foreground-muted/70",
 };
 
 /**

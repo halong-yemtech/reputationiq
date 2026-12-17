@@ -56,7 +56,7 @@ export function SelfTestPanel({
             ))}
           </SelectContent>
         </Select>
-        <Button onClick={run} disabled={!canRun || pending} title={canRun ? undefined : "Requires jobs.manage"}>
+        <Button onClick={run} disabled={!canRun || pending} loading={pending} title={canRun ? undefined : "Requires jobs.manage"}>
           {pending ? <Spinner className="text-current" /> : <FlaskConicalIcon />} {pending ? "Requesting…" : "Run self-test"}
         </Button>
       </div>

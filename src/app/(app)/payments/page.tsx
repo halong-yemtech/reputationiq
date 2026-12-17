@@ -21,7 +21,6 @@ import { StatusBadge, humanise, toneForStatus } from "@/components/common/status
 import { formatIsoDate } from "@/components/finance/format";
 import { ManualPaymentForm, StatementImportForm } from "@/components/finance/payments";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
 import { fetchBankImports, fetchBankTransactions, fetchOpenInvoiceChoices } from "@/lib/data/queries";
 import { formatAudCents } from "@/lib/money";
 import { createClient } from "@/lib/supabase/server";
@@ -122,13 +121,6 @@ export default async function PaymentsPage() {
       <PageHeader
         title="Bank Transfers"
         description="Payments arrive by bank transfer only. Import the bank statement and each line is matched by its invoice payment reference; anything uncertain goes to reconciliation for a person to decide. An email saying a payment was made is never treated as payment."
-        actions={
-          <Button variant="outline" asChild>
-            <Link href="/reconciliation">
-              <ArrowLeftRightIcon /> Reconciliation
-            </Link>
-          </Button>
-        }
       >
         <StatCardGrid>
           <StatCard

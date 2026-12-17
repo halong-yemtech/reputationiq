@@ -8,7 +8,6 @@ import {
   disqualifyOpportunitySchema,
   fieldErrors,
   opportunityIdSchema,
-  organisationIdSchema,
   qualifyOpportunitySchema,
   reopenOpportunitySchema,
   scoringModelSchema,
@@ -89,14 +88,6 @@ export async function requestOpportunityRescore(input: unknown): Promise<ActionR
   const parsed = opportunityIdSchema.safeParse(input);
   if (!parsed.success) return fail("The rescore request was not valid.");
   const result = await callAsUser("request_opportunity_rescore", { p_opportunity_id: parsed.data.opportunityId });
-  if (result.ok) refresh();
-  return result;
-}
-
-export async function requestStatisticsRefresh(input: unknown): Promise<ActionResult<unknown>> {
-  const parsed = organisationIdSchema.safeParse(input);
-  if (!parsed.success) return fail("The refresh request was not valid.");
-  const result = await callAsUser("request_statistics_refresh", { p_organisation_id: parsed.data.organisationId });
   if (result.ok) refresh();
   return result;
 }

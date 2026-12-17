@@ -255,7 +255,7 @@ export function ClearListFilters({ params: names }: { params: string[] }) {
       size="sm"
       className="text-foreground-lighter"
       onClick={() => apply(Object.fromEntries(names.map((n) => [n, null])))}
-      disabled={pending}
+      disabled={pending} loading={pending}
     >
       {pending ? <Spinner /> : <XIcon />} Clear filters
     </Button>

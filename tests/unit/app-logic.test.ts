@@ -5,8 +5,6 @@ import {
   NAVIGATION,
   sectionForPath,
   sectionHref,
-  sectionPhase,
-  splitSection,
   visibleNavigation,
 } from "@/components/app-shell/navigation";
 import { toUserMessage } from "@/lib/errors/database-errors";
@@ -110,50 +108,38 @@ describe("input schemas", () => {
 
 describe("navigation", () => {
   it("follows the order flow: today, customers, business, settings", () => {
-    expect(NAVIGATION.map((g) => g.title)).toEqual([
-      "Today",
-      "Analytics",
-      "Search",
-      "Cases",
-      "Google authorisations",
-      "Call list",
-      "Finance",
-      "Sales",
-      "Settings",
-    ]);
+    expect(NAVIGATION.map((g) => g.title)).toEqual(["Today", "Search", "Cases", "Call list", "Finance", "Sales", "Settings"]);
     const areas = NAV_AREAS.map((a) => a.key);
     // Sections appear in area order, so the sidebar can render them in one pass.
     const order = NAVIGATION.map((g) => areas.indexOf(g.area));
     expect(order.every((v, i) => v >= 0 && (i === 0 || v >= order[i - 1]!))).toBe(true);
-    for (const item of NAVIGATION.flatMap((g) => g.items)) {
-      expect(item.href, item.title).toBeDefined();
-      expect(item.permission, item.title).toBeDefined();
-    }
+    for (const t of NAVIGATION.flatMap((g) => g.items.flatMap((i) => i.tabs))) expect(t.permission, t.title).toBeDefined();
   });
 
-  it("keeps the sidebar short: a few essential pages per section, every page reachable once", () => {
+  it("keeps the sidebar to a few items, each page in one place", () => {
     for (const group of NAVIGATION) {
-      const essential = group.items.filter((i) => i.essential);
-      expect(essential.length, group.title).toBeGreaterThan(0);
-      expect(essential.length, group.title).toBeLessThanOrEqual(4);
+      expect(group.items.length, group.title).toBeGreaterThan(0);
+      expect(group.items.length, group.title).toBeLessThanOrEqual(4);
+      for (const item of group.items) expect(item.tabs.length, item.title).toBeGreaterThan(0);
     }
-    const hrefs = NAVIGATION.flatMap((g) => g.items.map((i) => i.href)).filter(Boolean);
+    const hrefs = NAVIGATION.flatMap((g) => g.items.flatMap((i) => i.tabs.map((t) => t.href)));
     expect(new Set(hrefs).size).toBe(hrefs.length);
-    // Saved views of one list are the page's own tabs, not navigation items.
-    expect(hrefs.some((h) => h!.includes("?"))).toBe(false);
+    // Saved views of one list are the page's own tabs, not navigation.
+    expect(hrefs.some((h) => h.includes("?"))).toBe(false);
   });
 
-  it("hides linked items the member cannot use", () => {
+  it("hides tabs, items and sections the member cannot use", () => {
     const viewer = visibleNavigation(["members.read", "businesses.read"]);
     const items = viewer.flatMap((g) => g.items.map((i) => i.title));
-    expect(items).toContain("Search");
-    expect(items).toContain("Staff");
-    expect(items).not.toContain("Today");
-    expect(items).not.toContain("Invoices");
-    expect(items).not.toContain("Audit logs");
-    expect(visibleNavigation(["orders.read"]).flatMap((g) => g.items.map((i) => i.title))).toEqual(
-      expect.arrayContaining(["Today", "Cases", "Google authorisations"]),
-    );
+    // Imports need only businesses.read, so Find leads shows with that one tab.
+    expect(items).toEqual(["Search", "Find leads", "Staff"]);
+    expect(viewer.flatMap((g) => g.items.flatMap((i) => i.tabs.map((t) => t.title)))).not.toContain("Audit logs");
+    const orders = visibleNavigation(["orders.read"]);
+    expect(orders.flatMap((g) => g.items.flatMap((i) => i.tabs.map((t) => t.title)))).toEqual([
+      "Today",
+      "Cases",
+      "Google authorisations",
+    ]);
   });
 
   it("gives every section a unique key and icon for the rail", () => {
@@ -162,49 +148,41 @@ describe("navigation", () => {
     for (const group of NAVIGATION) expect(group.icon, group.title).toBeDefined();
   });
 
-  it("resolves the current section from the path, most specific page first", () => {
+  it("resolves the section, item and tab from the path, most specific page first", () => {
     const groups = visibleNavigation(["automation.read", "members.read", "audit.read", "invoices.read", "opportunities.read", "campaigns.read"]);
     expect(sectionForPath(groups, "/automation")?.key).toBe("settings");
-    expect(sectionForPath(groups, "/admin/system-health")?.key).toBe("settings");
+    expect(activeItem(groups, "/admin/system-health")?.item.title).toBe("Automation");
     expect(sectionForPath(groups, "/admin/staff/123")?.key).toBe("settings");
+    expect(activeItem(groups, "/admin/audit-logs")?.item.title).toBe("Staff");
     expect(sectionForPath(groups, "/invoices/abc")?.key).toBe("finance");
-    expect(sectionForPath(groups, "/finance/follow-up")?.key).toBe("finance");
-    expect(sectionForPath(groups, "/sales/order-link")?.key).toBe("sales");
-    expect(sectionForPath(groups, "/email/campaigns/abc")?.key).toBe("sales");
+    expect(activeItem(groups, "/finance/follow-up")?.item.title).toBe("Invoices");
+    expect(activeItem(groups, "/sales/order-link")?.item.title).toBe("Leads");
+    expect(activeItem(groups, "/sales")?.tab.title).toBe("Offers");
+    expect(activeItem(groups, "/email/campaigns/abc")?.tab.title).toBe("Campaigns");
     expect(sectionForPath(groups, "/automationx")).toBeUndefined();
     expect(sectionForPath(groups, "/login")).toBeUndefined();
   });
 
-  it("sends a section click to the first page the member can open", () => {
+  it("opens a section or item on the first page the member can use", () => {
     const finance = (perms: string[]) => visibleNavigation(perms).find((g) => g.key === "finance");
     expect(sectionHref(finance(["invoices.read", "payments.read"])!)).toBe("/invoices");
     expect(sectionHref(finance(["payments.read"])!)).toBe("/payments");
-    // Every section is built: without finance permissions the Finance section is hidden, not shown as planned.
     expect(finance(["members.read"])).toBeUndefined();
-    expect(NAVIGATION.map(sectionPhase).filter((p) => p !== undefined)).toEqual([]);
-  });
-
-  it("splits a section into essential pages and the rest, always showing the current page", () => {
-    const sales = NAVIGATION.find((g) => g.key === "sales")!;
-    const { primary, more } = splitSection(sales);
-    expect(primary.map((i) => i.title)).toEqual(["Offers", "Campaigns", "Replies", "Find leads"]);
-    expect(more.map((i) => i.title)).toContain("Order link");
-    const imports = sales.items.find((i) => i.title === "Imports")!;
-    const withCurrent = splitSection(sales, imports);
-    expect(withCurrent.primary).toContain(imports);
-    expect(withCurrent.more).not.toContain(imports);
-    expect(activeItem([sales], "/data-sources/abc")?.item).toBe(imports);
+    const today = (perms: string[]) => visibleNavigation(perms).find((g) => g.key === "today");
+    expect(sectionHref(today(["analytics.read"])!)).toBe("/analytics");
   });
 
   it("finds leads and runs campaigns from the Sales section", () => {
     const sales = (perms: string[]) => visibleNavigation(perms).find((g) => g.key === "sales");
-    expect(sectionHref(sales(["opportunities.read", "campaigns.read"])!)).toBe("/sales");
+    expect(sectionHref(sales(["opportunities.read", "campaigns.read"])!)).toBe("/opportunities");
     expect(sectionHref(sales(["discovery.read"])!)).toBe("/discovery");
     expect(sales([])).toBeUndefined();
-    const groups = visibleNavigation(["discovery.read", "businesses.read", "providers.manage", "campaigns.read"]);
-    expect(sectionForPath(groups, "/discovery/runs/abc")?.key).toBe("sales");
-    expect(sectionForPath(groups, "/businesses/duplicates")?.key).toBe("sales");
-    expect(sectionForPath(groups, "/email/campaigns/new")?.key).toBe("sales");
-    expect(sectionForPath(groups, "/admin/integrations/new")?.key).toBe("settings");
+    const groups = visibleNavigation(["discovery.read", "businesses.read", "providers.manage", "campaigns.read", "templates.read"]);
+    expect(activeItem(groups, "/discovery/runs/abc")?.item.title).toBe("Find leads");
+    expect(activeItem(groups, "/data-sources")?.item.title).toBe("Find leads");
+    expect(activeItem(groups, "/admin/integrations/new")?.item.title).toBe("Find leads");
+    expect(activeItem(groups, "/email/templates/abc")?.item.title).toBe("Campaigns");
+    expect(activeItem(groups, "/businesses/abc")?.item.title).toBe("Search");
+    expect(activeItem(groups, "/businesses/duplicates")?.tab.title).toBe("All businesses");
   });
 });

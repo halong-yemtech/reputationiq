@@ -179,7 +179,7 @@ export function IdentityStatusActions({ identity }: { identity: SendingIdentityR
       {identity.status !== "approved" && identity.status !== "retired" ? (
         <Button
           size="sm"
-          disabled={pending}
+          disabled={pending} loading={pending}
           onClick={() =>
             start(async () => {
               const r = await set("approved");
@@ -598,7 +598,7 @@ export function RemovePublicHolidayButton({ holidayId }: { holidayId: string }) 
     <Button
       size="sm"
       variant="ghost"
-      disabled={pending}
+      disabled={pending} loading={pending}
       onClick={() =>
         start(async () => {
           const r = await removePublicHoliday({ holidayId });

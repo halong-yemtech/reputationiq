@@ -8,6 +8,8 @@ import { CLASSIFICATIONS } from "@/lib/intelligence/classification";
 import { scoringConfigSchema } from "@/lib/intelligence/scoring";
 import { audToCents, audToMicros } from "@/lib/money";
 import { isValidAbn } from "@/lib/identity/abn";
+import { EXCLUSION_KINDS } from "@/lib/email/programme";
+import { PROGRAMME_WINDOW } from "@/lib/email/ramp";
 
 /**
  * Input schemas shared by forms (React Hook Form + zodResolver) and Server
@@ -242,14 +244,6 @@ export const sortDirSchema = z.enum(["asc", "desc"]).optional().catch(undefined)
 
 const filterKey = z.string().max(60).regex(/^[a-z][a-z0-9_]*$/).optional().catch(undefined);
 
-/** Live activity: the event type's domain, the record type and who acted. */
-export const activityFiltersSchema = z.object({
-  domain: filterKey,
-  entity_type: filterKey,
-  actor_type: z.enum(ACTOR_TYPES).optional().catch(undefined),
-  dir: sortDirSchema,
-});
-
 /** Audit logs: the exact action, the record type and who acted. */
 export const auditFiltersSchema = z.object({
   action: z.string().max(120).regex(/^[a-z][a-z0-9_.:-]*$/).optional().catch(undefined),
@@ -479,17 +473,6 @@ export const requestReviewAnalysisSchema = z.object({
   ignoreFreshness: z.boolean().default(false),
 });
 
-export const REVIEW_ANALYSIS_BULK_MAX = 200;
-export const requestReviewAnalysisBulkSchema = z.object({
-  organisationId: z.uuid(),
-  state: z.enum(STATE_CODES).optional(),
-  industryKey: z.enum(INDUSTRY_KEYS).optional(),
-  minReviews: z.coerce.number().int("Use a whole number.").min(0).max(100_000),
-  onlyUnanalysed: z.boolean(),
-  limit: z.coerce.number().int("Use a whole number.").min(1).max(REVIEW_ANALYSIS_BULK_MAX, `At most ${REVIEW_ANALYSIS_BULK_MAX} at a time.`),
-});
-export type RequestReviewAnalysisBulkValues = z.input<typeof requestReviewAnalysisBulkSchema>;
-
 export const verifyAssessmentSchema = z
   .object({
     assessmentId: z.uuid(),
@@ -542,8 +525,6 @@ export const addOpportunityNoteSchema = z.object({
   body: z.string().trim().min(1, "Write a note.").max(2000, "Keep it under 2000 characters."),
 });
 
-export const organisationIdSchema = z.object({ organisationId: z.uuid() });
-
 export const scoringModelSchema = z.object({
   organisationId: z.uuid(),
   modelId: z.uuid().optional(),
@@ -553,16 +534,6 @@ export const scoringModelSchema = z.object({
 });
 
 export const activateScoringModelSchema = z.object({ modelId: z.uuid(), reason: decision });
-
-export const assessmentFiltersSchema = z.object({
-  queue: z.enum(["all", "verification"]).optional().catch(undefined),
-  classification: z.enum(CLASSIFICATIONS).optional().catch(undefined),
-  eligibility: z.enum(["potentially_eligible", "needs_review", "not_eligible"]).optional().catch(undefined),
-  verification: z.enum(["all", "unverified", "confirmed", "corrected"]).optional().catch(undefined),
-  synthetic: z.enum(["all", "synthetic", "real"]).optional().catch(undefined),
-  dir: sortDirSchema,
-  cursor: z.string().max(200).optional().catch(undefined),
-});
 
 export const opportunityFiltersSchema = z.object({
   status: z.enum(["open", "all", "identified", "assessed", "qualified", "disqualified"]).optional().catch(undefined),
@@ -642,7 +613,6 @@ export function consentEvidence(v: z.output<typeof recordConsentSchema>): { basi
 }
 
 export const consentDecisionSchema = z.object({ consentId: z.uuid(), note: z.string().trim().min(5).max(500) });
-export const contactIdSchema = z.object({ contactId: z.uuid() });
 export const updateContactSchema = z.object({
   contactId: z.uuid(),
   status: z.enum(["active", "invalid", "removed"]).optional(),
@@ -833,6 +803,69 @@ export function emailCampaignPayload(v: z.output<typeof emailCampaignFormSchema>
   };
 }
 
+/* Outreach programme (docs/OUTREACH_PROGRAMME.md): one email per business per cycle, test inbox only. */
+export const outreachProgrammeFormSchema = z.object({
+  organisationId: z.uuid(),
+  campaignId: z.uuid().optional(),
+  name: z.string().trim().min(3, "At least 3 characters.").max(120),
+  description: z.string().trim().max(1000).optional(),
+  sendingIdentityId: z.uuid("Choose a sending identity."),
+  templateId: z.uuid("Choose a template with an approved version."),
+  states: z.array(z.enum(STATE_CODES)).default([]),
+  industryKeys: z.array(z.enum(INDUSTRY_KEYS)).default([]),
+  ceiling: audSchema.min(1, "At least 1 a day.").max(5000, "At most 5,000 a day."),
+  budgetAud: z.string().trim().refine((v) => audToMicros(v) !== null, "Enter an amount such as 500."),
+});
+export type OutreachProgrammeFormValues = z.input<typeof outreachProgrammeFormSchema>;
+
+export function outreachProgrammePayload(v: z.output<typeof outreachProgrammeFormSchema>): Record<string, unknown> {
+  return {
+    kind: "programme",
+    name: v.name,
+    description: v.description || null,
+    sending_identity_id: v.sendingIdentityId,
+    audience: { states: v.states, industry_keys: v.industryKeys },
+    daily_send_limit: v.ceiling,
+    budget_micros: audToMicros(v.budgetAud),
+    // Business-day mornings only (owner rule 2026-12-17; a database constraint): Monday to Friday,
+    // 9:00 to 12:00 in each business's own time zone, public holidays in its state skipped.
+    send_window_start: PROGRAMME_WINDOW.defaultStart,
+    send_window_end: PROGRAMME_WINDOW.defaultEnd,
+    send_days: [...PROGRAMME_WINDOW.days],
+    skip_public_holidays: true,
+    // Programmes are test-only until the go-live gates are met (OUTREACH_PROGRAMME.md §10); the database refuses anything else.
+    test_mode: true,
+    steps: [{ template_id: v.templateId }],
+  };
+}
+
+export const programmePreviewInputSchema = z.object({
+  organisationId: z.uuid(),
+  sendingIdentityId: z.uuid().optional(),
+  states: z.array(z.enum(STATE_CODES)).default([]),
+  industryKeys: z.array(z.enum(INDUSTRY_KEYS)).default([]),
+  ceiling: audSchema.min(1).max(5000),
+});
+
+export const exclusionRuleSchema = z.object({
+  organisationId: z.uuid(),
+  kind: z.enum(EXCLUSION_KINDS),
+  value: z.string().trim().min(1, "Enter what the rule matches.").max(120),
+  reasonKey: z
+    .string()
+    .trim()
+    .regex(/^[a-z][a-z_]{1,39}$/, "A short key in lower case, such as law_firm or enterprise."),
+  label: z.string().trim().min(2, "At least 2 characters.").max(120),
+});
+export type ExclusionRuleValues = z.input<typeof exclusionRuleSchema>;
+
+export const exclusionRuleActiveSchema = z
+  .object({ ruleId: z.uuid(), active: z.boolean(), reason: optionalNote })
+  .refine((v) => v.active || (v.reason?.length ?? 0) >= REASON_MIN, {
+    path: ["reason"],
+    message: `Explain why these businesses may now be emailed (at least ${REASON_MIN} characters).`,
+  });
+
 export const campaignActionSchema = z.object({
   campaignId: z.uuid(),
   action: z.enum(["submit", "approve", "reject", "activate", "pause", "resume", "cancel"]),
@@ -888,7 +921,6 @@ export const invoiceActionSchema = z
     message: "Give a reason of at least 5 characters.",
     path: ["reason"],
   });
-
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Choose a date.");
 

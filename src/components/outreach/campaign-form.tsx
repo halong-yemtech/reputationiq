@@ -32,7 +32,8 @@ export interface CampaignFormOptions {
   versions: { id: string; label: string; category: string }[];
 }
 
-function MultiToggle<T extends string | number>({
+/** Toggle buttons for a multi-select (states, industries, days). */
+export function MultiToggle<T extends string | number>({
   options,
   value,
   onChange,

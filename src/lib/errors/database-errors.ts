@@ -38,6 +38,3 @@ export function toUserMessage(error: DatabaseErrorLike | null | undefined): stri
   return message;
 }
 
-export function isPermissionError(error: DatabaseErrorLike | null | undefined): boolean {
-  return error?.code === "42501";
-}

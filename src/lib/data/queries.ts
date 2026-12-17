@@ -107,39 +107,7 @@ export async function fetchOpenDeadLetters(client: SupabaseClient, orgId: string
   return z.array(deadLetterRowSchema).parse(data);
 }
 
-export const ACTIVITY_PAGE_SIZE = 50;
 export type ActivityRow = z.infer<typeof activityEventSchema>;
-
-/** Activity filters; each one maps to an indexed column or the event type's leading domain. */
-export interface ActivityFilters {
-  domain?: string;
-  entity_type?: string;
-  actor_type?: string;
-  dir?: "asc" | "desc";
-}
-
-/** LIKE pattern text with its wildcards escaped, so a filter value only ever matches itself. */
-const likeLiteral = (value: string) => value.replace(/[\\%_]/g, "\\$&");
-
-export async function fetchActivity(
-  client: SupabaseClient,
-  orgId: string,
-  cursorSeq?: number,
-  filters: ActivityFilters = {},
-): Promise<ActivityRow[]> {
-  const ascending = filters.dir === "asc";
-  let query = client
-    .from("domain_events")
-    .select(ACTIVITY_COLUMNS)
-    .eq("organisation_id", orgId)
-    .order("seq", { ascending })
-    .limit(ACTIVITY_PAGE_SIZE);
-  if (filters.domain) query = query.like("event_type", `${likeLiteral(filters.domain)}.%`);
-  if (filters.entity_type) query = query.eq("entity_type", filters.entity_type);
-  if (filters.actor_type) query = query.eq("actor_type", filters.actor_type);
-  if (cursorSeq !== undefined) query = ascending ? query.gt("seq", cursorSeq) : query.lt("seq", cursorSeq);
-  return z.array(activityEventSchema).parse(check("domain_events", await query));
-}
 
 export const exceptionRowSchema = z.object({
   id: z.uuid(),
@@ -288,28 +256,6 @@ export type SystemHealth = z.infer<typeof systemHealthSchema>;
 export async function fetchSystemHealth(client: SupabaseClient, orgId: string): Promise<SystemHealth> {
   const data = check("get_system_health", await client.rpc("get_system_health", { p_organisation_id: orgId }));
   return systemHealthSchema.parse(data);
-}
-
-export const rolePermissionMatrixSchema = z.object({
-  roles: z.array(z.object({ key: z.string(), name: z.string(), description: z.string(), rank: z.number() })),
-  permissions: z.array(
-    z.object({ key: z.string(), category: z.string(), description: z.string(), is_sensitive: z.boolean() }),
-  ),
-  grants: z.array(z.object({ role_key: z.string(), permission_key: z.string() })),
-});
-export type RolePermissionMatrix = z.infer<typeof rolePermissionMatrixSchema>;
-
-export async function fetchRolePermissionMatrix(client: SupabaseClient): Promise<RolePermissionMatrix> {
-  const [roles, permissions, grants] = await Promise.all([
-    client.from("roles").select("key, name, description, rank").order("rank", { ascending: false }),
-    client.from("permissions").select("key, category, description, is_sensitive").order("key"),
-    client.from("role_permissions").select("role_key, permission_key"),
-  ]);
-  return rolePermissionMatrixSchema.parse({
-    roles: check("roles", roles),
-    permissions: check("permissions", permissions),
-    grants: check("role_permissions", grants),
-  });
 }
 
 // =============================================================================
@@ -577,28 +523,6 @@ export async function fetchRunSegments(client: SupabaseClient, runId: string): P
   );
   return z.array(segmentRowSchema).parse(data);
 }
-
-export const coverageSchema = z.object({
-  cells: z.array(
-    z.object({
-      state: z.string(),
-      industry_key: z.string(),
-      businesses: numeric,
-      synthetic_businesses: numeric,
-      sweeps: numeric,
-      last_swept_at: z.string().nullable(),
-      last_stop_reason: z.string().nullable(),
-    }),
-  ),
-  unassigned: numeric,
-});
-export type Coverage = z.infer<typeof coverageSchema>;
-
-export async function fetchCoverage(client: SupabaseClient, orgId: string): Promise<Coverage> {
-  const data = check("get_discovery_coverage", await client.rpc("get_discovery_coverage", { p_organisation_id: orgId }));
-  return coverageSchema.parse(data);
-}
-
 
 const businessSummarySchema = z.object({
   id: z.uuid(),
@@ -1707,8 +1631,25 @@ export async function fetchApprovedSequenceVersions(client: SupabaseClient, orgI
     .filter((v) => v.template.category === "initial_outreach" || v.template.category === "follow_up");
 }
 
-export const EMAIL_CAMPAIGN_COLUMNS =
+/** Columns every deployed database has (before the outreach programme migration). */
+export const LEGACY_EMAIL_CAMPAIGN_COLUMNS =
   "id, name, description, status, sending_identity_id, audience, daily_send_limit, max_recipients, budget_micros, send_window_start, send_window_end, send_days, skip_public_holidays, test_mode, approval_hash, submitted_by, submitted_at, approved_by, approved_at, activated_at, pause_reason, status_note, is_synthetic, created_by, created_at, updated_at";
+/** With the outreach programme (20261217000100): kind, cycle and ramp position. */
+export const EMAIL_CAMPAIGN_COLUMNS = `${LEGACY_EMAIL_CAMPAIGN_COLUMNS}, kind, current_cycle, ramp_level`;
+
+/**
+ * True when a query failed because the database does not have a column or function yet
+ * (a migration not applied to this database): the caller falls back or shows the feature
+ * as unavailable instead of failing the page.
+ */
+export function isMissingSchema(error: unknown): boolean {
+  if (!(error instanceof QueryError)) return false;
+  return (
+    ["42703", "42883", "PGRST202", "PGRST204", "42P01"].includes(error.code ?? "") ||
+    /does not exist|could not find the function|schema cache/i.test(error.message)
+  );
+}
+
 export const emailCampaignRowSchema = z.object({
   id: z.uuid(),
   name: z.string(),
@@ -1740,14 +1681,26 @@ export const emailCampaignRowSchema = z.object({
   created_by: z.uuid().nullable(),
   created_at: z.string(),
   updated_at: z.string(),
+  // Outreach programme (20261217000100); defaults when the database predates it.
+  kind: z.enum(["sequence", "programme"]).default("sequence"),
+  current_cycle: z.number().int().default(0),
+  ramp_level: z.number().int().default(1),
 });
 export type EmailCampaignRow = z.infer<typeof emailCampaignRowSchema>;
 
 export async function fetchEmailCampaigns(client: SupabaseClient, orgId: string): Promise<EmailCampaignRow[]> {
-  const data = check(
-    "email_campaigns",
-    await client.from("email_campaigns").select(EMAIL_CAMPAIGN_COLUMNS).eq("organisation_id", orgId).order("created_at", { ascending: false }),
-  );
+  const run = async (columns: string) =>
+    check(
+      "email_campaigns",
+      await client.from("email_campaigns").select(columns).eq("organisation_id", orgId).order("created_at", { ascending: false }),
+    );
+  let data: unknown;
+  try {
+    data = await run(EMAIL_CAMPAIGN_COLUMNS);
+  } catch (error) {
+    if (!isMissingSchema(error)) throw error;
+    data = await run(LEGACY_EMAIL_CAMPAIGN_COLUMNS);
+  }
   return z.array(emailCampaignRowSchema).parse(data);
 }
 
@@ -1771,10 +1724,15 @@ export const enrolmentRowSchema = z.object({
   business: z.object({ display_name: z.string() }).nullable(),
 });
 export async function fetchEmailCampaign(client: SupabaseClient, orgId: string, id: string) {
-  const c = check(
-    "email_campaigns",
-    await client.from("email_campaigns").select(EMAIL_CAMPAIGN_COLUMNS).eq("organisation_id", orgId).eq("id", id).maybeSingle(),
-  );
+  const one = async (columns: string) =>
+    check("email_campaigns", await client.from("email_campaigns").select(columns).eq("organisation_id", orgId).eq("id", id).maybeSingle());
+  let c: unknown;
+  try {
+    c = await one(EMAIL_CAMPAIGN_COLUMNS);
+  } catch (error) {
+    if (!isMissingSchema(error)) throw error;
+    c = await one(LEGACY_EMAIL_CAMPAIGN_COLUMNS);
+  }
   if (!c) return null;
   const [steps, enrolments] = await Promise.all([
     client
@@ -1795,6 +1753,152 @@ export async function fetchEmailCampaign(client: SupabaseClient, orgId: string, 
     enrolments: z.array(enrolmentRowSchema).parse(check("campaign_enrolments", enrolments)),
   };
 }
+
+/* -------------------------------------------------------------------------- */
+/* Outreach programme (docs/OUTREACH_PROGRAMME.md; 20261217000100).           */
+/* -------------------------------------------------------------------------- */
+
+const count = z.number().int();
+const funnelCounts = {
+  enrolled: count,
+  sent: count,
+  delivered: count,
+  bounced: count,
+  complained: count,
+  opened: count,
+  clicked: count,
+  visited: count,
+  replied: count,
+  ordered: count,
+};
+
+export const rampLogRowSchema = z.object({
+  day: z.string(),
+  previous_level: count,
+  level: count,
+  level_cap: count,
+  day_cap: count,
+  limited_by: z.string(),
+  sent: count,
+  delivered: count,
+  hard_bounced: count,
+  complained: count,
+  bounce_bp: count,
+  complaint_bp: count,
+  decision: z.enum(["start", "up", "down", "hold"]),
+  reason: z.string(),
+});
+export type RampLogRow = z.infer<typeof rampLogRowSchema>;
+
+export const outreachProgrammeSchema = z.object({
+  campaign_id: z.uuid(),
+  status: z.string(),
+  test_mode: z.boolean(),
+  cycle: z.object({
+    current: count,
+    started_at: z.string().nullable(),
+    completed_at: z.string().nullable(),
+    next_cycle_on: z.string().nullable(),
+  }),
+  template: z.object({
+    template_id: z.uuid().nullable(),
+    name: z.string().nullable(),
+    latest_version_id: z.uuid().nullable(),
+    latest_version: count.nullable(),
+  }),
+  queue: z.object({
+    total: count,
+    pending: count,
+    enrolled: count,
+    skipped: count,
+    by_reason: z.array(z.object({ reason: z.string(), count })),
+  }),
+  today: z.object({
+    date: z.string(),
+    is_business_day: z.boolean(),
+    level: count,
+    level_cap: count,
+    ceiling: count,
+    identity_cap: count.nullable(),
+    cap: count,
+    limited_by: z.string(),
+    hourly_batch: count,
+    enrolled: count,
+    enrolled_this_hour: count,
+    sent: count,
+  }),
+  ramp: z.object({
+    level: count,
+    levels: z.array(count),
+    level_since: z.string().nullable(),
+    evaluated_today: z.boolean(),
+    next_evaluation_on: z.string(),
+    log: z.array(rampLogRowSchema),
+  }),
+  health: z.object({
+    sent: count,
+    delivered: count,
+    hard_bounced: count,
+    complained: count,
+    bounce_bp: count,
+    complaint_bp: count,
+  }),
+  budget: z.object({ budget_micros: numeric, cycle_spent_micros: numeric }),
+  test_inbox: z.object({ live: z.boolean(), live_today: count, live_cap: count }),
+  funnel: z.object({
+    by_cycle: z.array(z.object({ cycle: count, queued: count, skipped: count, ...funnelCounts })),
+    by_version: z.array(z.object({ template_version_id: z.uuid(), version: count, status: z.string(), ...funnelCounts })),
+  }),
+  projection: z.object({ remaining: count, business_days: count }),
+});
+export type OutreachProgramme = z.infer<typeof outreachProgrammeSchema>;
+
+/** The programme page's data, or `null` when this database does not have the programme migration yet. */
+export async function fetchOutreachProgramme(client: SupabaseClient, campaignId: string): Promise<OutreachProgramme | null> {
+  try {
+    const data = check("get_outreach_programme", await client.rpc("get_outreach_programme", { p_campaign_id: campaignId }));
+    return outreachProgrammeSchema.parse(data);
+  } catch (error) {
+    if (isMissingSchema(error)) return null;
+    throw error;
+  }
+}
+
+export const exclusionRuleRowSchema = z.object({
+  id: z.uuid(),
+  kind: z.enum(["industry", "name_keyword", "domain", "domain_suffix", "chain"]),
+  value: z.string(),
+  reason_key: z.string(),
+  label: z.string(),
+  active: z.boolean(),
+  match_count: count.nullable(),
+  counted_at: z.string().nullable(),
+  created_at: z.string(),
+  updated_at: z.string(),
+});
+export type ExclusionRuleRow = z.infer<typeof exclusionRuleRowSchema>;
+
+/** The organisation's exclusion rules, or `null` when this database does not have them yet. */
+export async function fetchOutreachExclusionRules(client: SupabaseClient, orgId: string): Promise<ExclusionRuleRow[] | null> {
+  try {
+    const data = check("list_outreach_exclusion_rules", await client.rpc("list_outreach_exclusion_rules", { p_organisation_id: orgId }));
+    return z.array(exclusionRuleRowSchema).parse(data);
+  } catch (error) {
+    if (isMissingSchema(error)) return null;
+    throw error;
+  }
+}
+
+export const programmePreviewSchema = z.object({
+  audience: count,
+  eligible: count,
+  skipped: z.array(z.object({ reason: z.string(), count })),
+  ceiling: count,
+  identity_cap: count.nullable(),
+  first_day_cap: count,
+  projected_business_days: count,
+});
+export type ProgrammePreview = z.infer<typeof programmePreviewSchema>;
 
 export const audiencePreviewSchema = z.object({
   matching_leads: z.number().int(),
@@ -1958,53 +2062,6 @@ export const previewBusinessOptionSchema = z.object({
   is_synthetic: z.boolean(),
 });
 export type PreviewBusinessOption = z.infer<typeof previewBusinessOptionSchema>;
-
-const deliveryCounts = {
-  sent: numeric,
-  delivered: numeric,
-  bounced_hard: numeric,
-  complained: numeric,
-  // Only from identities with open or click tracking on.
-  opened: numeric.default(0),
-  clicked: numeric.default(0),
-  is_synthetic: z.boolean(),
-};
-export const deliveryStatsSchema = z.object({
-  days: z.number().int(),
-  by_identity: z.array(
-    z.object({
-      identity_id: z.uuid(),
-      label: z.string(),
-      status: z.string(),
-      bounced_soft: numeric,
-      track_opens: z.boolean().default(false),
-      track_clicks: z.boolean().default(false),
-      ...deliveryCounts,
-    }),
-  ),
-  by_campaign: z.array(
-    z.object({
-      campaign_id: z.uuid(),
-      name: z.string(),
-      status: z.string(),
-      enrolled: numeric,
-      active: numeric,
-      blocked: numeric,
-      replied: numeric,
-      unsubscribed: numeric,
-      spent_micros: numeric,
-      budget_micros: numeric,
-      test_mode: z.boolean().default(false),
-      ...deliveryCounts,
-    }),
-  ),
-});
-export type DeliveryStats = z.infer<typeof deliveryStatsSchema>;
-
-export async function fetchDeliveryStats(client: SupabaseClient, orgId: string, days = 30): Promise<DeliveryStats> {
-  const data = check("get_email_delivery_stats", await client.rpc("get_email_delivery_stats", { p_organisation_id: orgId, p_days: days }));
-  return deliveryStatsSchema.parse(data);
-}
 
 /** Public holidays that sending windows skip: seeded national and state days plus the organisation's own. */
 export const PUBLIC_HOLIDAY_COLUMNS = "id, organisation_id, holiday_date, state, name";

@@ -19,7 +19,6 @@ import {
   JOB_COLUMNS,
   jobRowSchema,
   memberRowSchema,
-  rolePermissionMatrixSchema,
   systemHealthSchema,
 } from "@/lib/data/queries";
 import { activityEventSchema } from "@/lib/events/envelope";
@@ -118,7 +117,7 @@ describe("UI read models parse real database output", () => {
     expect(audit.map((a) => a.action)).toContain("automation_control.resumed");
   });
 
-  it("members with embedded profiles and the role matrix", async () => {
+  it("members with embedded profiles", async () => {
     const members = await asUser(db, owner.userId, async (tx) => {
       const r = await tx.query<{ rows: unknown }>(
         `select jsonb_agg(jsonb_build_object(
@@ -132,13 +131,5 @@ describe("UI read models parse real database output", () => {
     });
     const parsed = z.array(memberRowSchema).parse(members);
     expect(parsed.map((m) => m.profile.full_name)).toContain("Colleague Name");
-
-    const matrix = await asUser(db, owner.userId, async (tx) => {
-      const roles = await tx.query("select key, name, description, rank from public.roles");
-      const permissions = await tx.query("select key, category, description, is_sensitive from public.permissions");
-      const grants = await tx.query("select role_key, permission_key from public.role_permissions");
-      return wire({ roles: roles.rows, permissions: permissions.rows, grants: grants.rows });
-    });
-    expect(rolePermissionMatrixSchema.parse(matrix).grants.length).toBeGreaterThan(20);
   });
 });

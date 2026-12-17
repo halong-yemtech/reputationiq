@@ -524,6 +524,30 @@ export const EVENT_CATALOG = {
       reason: z.enum(["staff", "budget_exhausted", "identity_unavailable"]).nullable(),
     }),
   },
+  "email_campaign.cycle_completed": {
+    version: 1,
+    entityType: "email_campaign",
+    description: "A programme finished a cycle: every business in its queue was emailed or skipped. The next cycle starts on the next business day.",
+    metadata: z.strictObject({
+      cycle: z.number().int().min(1),
+      queued: z.number().int().nonnegative(),
+      enrolled: z.number().int().nonnegative(),
+      skipped: z.number().int().nonnegative(),
+      sent: z.number().int().nonnegative(),
+      next_cycle_on: z.iso.date(),
+    }),
+  },
+  "outreach.exclusion_rule_changed": {
+    version: 1,
+    entityType: "outreach_exclusion_rule",
+    description: "An outreach exclusion rule was added, turned on or turned off.",
+    metadata: z.strictObject({
+      change: z.enum(["added", "activated", "deactivated"]),
+      kind: z.enum(["industry", "name_keyword", "domain", "domain_suffix", "chain"]),
+      reason_key: z.string().regex(/^[a-z][a-z_]{1,39}$/),
+      active: z.boolean(),
+    }),
+  },
   "campaign.enrolment_stopped": {
     version: 1,
     entityType: "campaign_enrolment",
@@ -792,12 +816,6 @@ export function describeEventType(type: string): string {
   const cap = domain === "organisation" ? "Company" : domain.charAt(0).toUpperCase() + domain.slice(1).replace(/_/g, " ");
   return action ? `${cap} · ${action.replace(/_/g, " ")}` : cap;
 }
-
-/** Leading domains of the catalogue's event types ("email", "payment", ...), for filters. */
-export const EVENT_DOMAINS: string[] = [...new Set(EVENT_TYPES.map((t) => t.split(".")[0]!))].sort();
-
-/** Entity types the catalogue's events are about, for filters. */
-export const EVENT_ENTITY_TYPES: string[] = [...new Set(Object.values(EVENT_CATALOG).map((e) => e.entityType as string))].sort();
 
 /** "organisation" reads as "Company" in the single-company app; other domains are humanised. */
 export function describeDomain(domain: string): string {

@@ -27,10 +27,6 @@ export function syntheticPlaceCandidates(seed: number, query: PlaceQuery): Place
   return { place_ids: Array.from({ length: n }, (_, i) => `synplace_${base}_${i}`) };
 }
 
-export function isSyntheticPlaceId(placeId: string): boolean {
-  return PLACE_ID.test(placeId);
-}
-
 /** The top candidate usually matches; lower-ranked ones rarely do. */
 export function syntheticPlaceMatch(seed: number, placeId: string, query: PlaceQuery): PlaceMatch | null {
   const m = PLACE_ID.exec(placeId);

@@ -4,7 +4,6 @@ import {
   CpuIcon,
   DatabaseIcon,
   FlaskConicalIcon,
-  GaugeIcon,
   KeyRoundIcon,
   TimerIcon,
   TriangleAlertIcon,
@@ -13,7 +12,6 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import type { Metadata } from "next";
-import Link from "next/link";
 import type { ReactNode } from "react";
 import { AccessDenied } from "@/components/common/access-denied";
 import { ChartCard, DonutChart } from "@/components/common/charts";
@@ -24,7 +22,6 @@ import { PageHeader, SectionHeading } from "@/components/common/page-header";
 import { StatCard, StatCardGrid } from "@/components/common/stat-card";
 import { StatusBadge, humanise, toneForStatus, type Tone } from "@/components/common/status-badge";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { fetchSystemHealth } from "@/lib/data/queries";
 import { liveSideEffectsFlag, missingServerConfiguration } from "@/lib/env/server";
@@ -150,13 +147,6 @@ export default async function SystemHealthPage() {
             <DatabaseIcon className="size-3.5" aria-hidden />
             Database time <DateTime value={health.database_time} relative={false} />
           </span>
-        }
-        actions={
-          <Button variant="outline" asChild>
-            <Link href="/automation">
-              <GaugeIcon /> Automation Control Centre
-            </Link>
-          </Button>
         }
       />
       {missing.length > 0 ? (

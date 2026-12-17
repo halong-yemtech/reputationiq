@@ -126,6 +126,3 @@ export const DATA_USE_LABELS: Record<DataUse, string> = {
   ml_training: "Model training",
 };
 
-export function capabilityCostCategory(capability: Capability): string | null {
-  return CAPABILITY_INFO[capability].costCategory;
-}
