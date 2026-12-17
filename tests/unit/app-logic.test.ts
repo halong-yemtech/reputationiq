@@ -108,7 +108,7 @@ describe("input schemas", () => {
 
 describe("navigation", () => {
   it("follows the order flow: today, customers, business, settings", () => {
-    expect(NAVIGATION.map((g) => g.title)).toEqual(["Today", "Search", "Cases", "Call list", "Finance", "Sales", "Settings"]);
+    expect(NAVIGATION.map((g) => g.title)).toEqual(["Today", "Search", "Orders", "Call list", "Finance", "Sales", "Settings"]);
     const areas = NAV_AREAS.map((a) => a.key);
     // Sections appear in area order, so the sidebar can render them in one pass.
     const order = NAVIGATION.map((g) => areas.indexOf(g.area));
@@ -137,7 +137,7 @@ describe("navigation", () => {
     const orders = visibleNavigation(["orders.read"]);
     expect(orders.flatMap((g) => g.items.flatMap((i) => i.tabs.map((t) => t.title)))).toEqual([
       "Today",
-      "Cases",
+      "Orders",
       "Google authorisations",
     ]);
   });

@@ -10,7 +10,10 @@ import { Breadcrumbs, ThemeToggle } from "@/components/app-shell/top-bar";
 import { UserMenu } from "@/components/app-shell/user-menu";
 import { liveSideEffectsFlag } from "@/lib/env/server";
 import { resolveExecutionMode } from "@/lib/safety/live-mode";
-import { requireOrganisation } from "@/server/auth/session";
+import { OrderSignalsProvider } from "@/components/orders/order-signals";
+import { fetchNewOrderCount } from "@/lib/data/orders";
+import { createClient } from "@/lib/supabase/server";
+import { can, requireOrganisation } from "@/server/auth/session";
 
 /**
  * App shell: the sidebar (search, every section and all its items), then a
@@ -24,10 +27,14 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
   const org = session.active;
   const decision = resolveExecutionMode(org.execution_mode, liveSideEffectsFlag());
   const collapsed = (await cookies()).get(SIDEBAR_COOKIE)?.value === "collapsed";
+  // Orders waiting to be checked: the red count in the navigation, kept live on the client.
+  const seesOrders = can(org, "orders.read");
+  const newOrders = seesOrders ? await fetchNewOrderCount(await createClient(), org.organisation_id).catch(() => 0) : 0;
 
   return (
     // Full window: the navy sidebar, white bars, and the page on the light canvas. The frame is
     // positioned and clips, so nothing can make the document taller than the window.
+    <OrderSignalsProvider organisationId={org.organisation_id} enabled={seesOrders} initialCount={newOrders}>
     <div className="relative h-svh overflow-hidden bg-background">
       <div className="flex h-full overflow-hidden">
         <Suspense>
@@ -75,5 +82,6 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
         <NavigationProgress />
       </Suspense>
     </div>
+    </OrderSignalsProvider>
   );
 }
