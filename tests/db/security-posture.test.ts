@@ -92,6 +92,12 @@ const AUTHENTICATED_RPC_ALLOWLIST = [
   "set_identity_tracking",
   "add_public_holiday",
   "remove_public_holiday",
+  // Outreach programme (owner decisions of 2026-12-17)
+  "get_outreach_programme",
+  "preview_outreach_programme",
+  "list_outreach_exclusion_rules",
+  "add_outreach_exclusion_rule",
+  "set_outreach_exclusion_rule_active",
   // Website orders (owner decision of 2026-12-16)
   "set_order_page",
   "decide_order_item",
@@ -307,6 +313,7 @@ describe("database security posture", () => {
       { jobname: "riq-email-scheduler", schedule: "* * * * *" },
       { jobname: "riq-intelligence-hourly", schedule: "23 * * * *" },
       { jobname: "riq-maintenance", schedule: "17 3 * * *" },
+      { jobname: "riq-public-holidays-yearly", schedule: "17 3 2 1 *" },
       { jobname: "riq-reap-job-leases", schedule: "* * * * *" },
       { jobname: "riq-review-scheduler", schedule: "* * * * *" },
       { jobname: "riq-trigger-worker", schedule: "10 seconds" },
