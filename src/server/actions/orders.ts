@@ -1,6 +1,7 @@
 "use server";
 
 import { refresh } from "next/cache";
+import { authorisationSnapshotSchema } from "@/lib/documents/authorisation";
 import { fail, ok, type ActionResult } from "@/lib/errors/action-result";
 import { fetchPendingGoogleEmailCount } from "@/lib/data/google-emails";
 import { fetchNewOrderCount, fetchOrderSignal } from "@/lib/data/orders";
@@ -9,6 +10,8 @@ import { can, getSession } from "@/server/auth/session";
 import {
   businessNoteSchema,
   cancelOrderSchema,
+  companyProfileSchema,
+  createAuthorisationSchema,
   fieldErrors,
   googleReferenceSchema,
   googleReportSchema,
@@ -42,6 +45,51 @@ export async function setOrderPage(input: unknown): Promise<ActionResult<unknown
       p_enabled: v.enabled,
       p_base_url: v.baseUrl || null,
       p_reason: v.reason,
+    }),
+  );
+}
+
+/** Owner only: our company as documents name it (the letter of authorisation). */
+export async function setCompanyProfile(input: unknown): Promise<ActionResult<unknown>> {
+  const parsed = companyProfileSchema.safeParse(input);
+  if (!parsed.success) return invalid(parsed.error);
+  const v = parsed.data;
+  return done(
+    await callAsUser("set_company_profile", {
+      p_organisation_id: v.organisationId,
+      p_profile: {
+        brand_name: v.brandName || null,
+        legal_name: v.legalName || null,
+        abn: v.abn || null,
+        address: v.address || null,
+        email: v.email || null,
+        phone: v.phone || null,
+        website: v.website || null,
+      },
+    }),
+  );
+}
+
+/**
+ * Makes an order's letter of authorisation when the worker has not (it is not
+ * running everywhere yet): the same snapshot, PDF and checks as the job.
+ */
+export async function createOrderAuthorisation(input: unknown): Promise<ActionResult<unknown>> {
+  const parsed = createAuthorisationSchema.safeParse(input);
+  if (!parsed.success) return invalid(parsed.error);
+  const begin = await callAsUser<{ exists: boolean; snapshot?: Record<string, unknown> }>("get_order_authorisation_snapshot", {
+    p_order_id: parsed.data.orderId,
+  });
+  if (!begin.ok) return begin;
+  if (begin.data.exists) return done(ok(null, "The letter of authorisation is already made."));
+  const snapshot = authorisationSnapshotSchema.safeParse(begin.data.snapshot);
+  if (!snapshot.success) return fail("This order's details cannot be put in a letter of authorisation.");
+  const { renderAuthorisationPdf } = await import("@/lib/documents/authorisation-pdf");
+  const { bytes } = await renderAuthorisationPdf(snapshot.data);
+  return done(
+    await callAsUser("create_order_authorisation", {
+      p_order_id: parsed.data.orderId,
+      p_document: { snapshot: begin.data.snapshot, content_base64: Buffer.from(bytes).toString("base64") },
     }),
   );
 }

@@ -402,7 +402,16 @@ export default async function BusinessPage(props: PageProps<"/businesses/[busine
           <>
             <CustomerContactCard order={order} businessPhone={b.phone_e164} website={b.website_domain} />
             {canOrders || emails ? <MarketingCard visits={visits} emails={emails} /> : null}
-            {file ? <DocumentsCard base={base} token={file.order.status_token} /> : null}
+            {file ? (
+              <DocumentsCard
+                base={base}
+                token={file.order.status_token}
+                orderId={file.order.id}
+                orderLabel={file.order.order_label}
+                documents={file.documents}
+                canManage={orderPermissions.manageOrders}
+              />
+            ) : null}
             <HistoryCard
               businessId={b.id}
               calls={calls}

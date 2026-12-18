@@ -19,6 +19,14 @@ const nextConfig: NextConfig = {
   devIndicators: false,
   // Loaded from node_modules at run time instead of bundled (server only; see src/lib/supabase/server-fetch.ts).
   serverExternalPackages: ["undici"],
+  // The fonts embedded in order documents (src/lib/documents), read from disk by the routes that make them:
+  // the job worker, the customer file (staff can make a missing letter of authorisation there) and the
+  // owner's sample letter.
+  outputFileTracingIncludes: {
+    "/api/internal/worker": ["./src/lib/documents/fonts/**/*"],
+    "/api/documents/**": ["./src/lib/documents/fonts/**/*"],
+    "/businesses/**": ["./src/lib/documents/fonts/**/*"],
+  },
   experimental: {
     // Keep pages the member just saw in the client cache for 30 s, so going
     // back or switching between recent pages is instant. Every mutation calls

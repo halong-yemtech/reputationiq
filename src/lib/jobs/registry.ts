@@ -10,6 +10,7 @@ import { paymentsReconcileHandler } from "./handlers/payments-reconcile";
 import { placeLinkBusinessHandler } from "./handlers/place-link-business";
 import { opportunityRescoreSweepHandler } from "./handlers/opportunity-rescore-sweep";
 import { opportunityScoreHandler } from "./handlers/opportunity-score";
+import { orderCreateAuthorisationHandler } from "./handlers/order-create-authorisation";
 import { reviewAssessHandler } from "./handlers/review-assess";
 import { reviewFetchPageHandler } from "./handlers/review-fetch-page";
 import { selfTestHandler } from "./handlers/self-test";
@@ -38,6 +39,7 @@ export const JOB_HANDLERS: readonly JobHandler<unknown>[] = [
   placeLinkBusinessHandler as JobHandler<unknown>,
   websiteFindEmailsHandler as JobHandler<unknown>,
   emailCheckDnsHandler as JobHandler<unknown>,
+  orderCreateAuthorisationHandler as JobHandler<unknown>,
 ];
 
 export const handlerRegistry: ReadonlyMap<string, JobHandler<unknown>> = new Map(

@@ -18,7 +18,8 @@ import type { ReactNode } from "react";
 import { DateTime } from "@/components/common/date-time";
 import { SectionCard, Timeline } from "@/components/common/detail";
 import { StatusBadge, humanise, toneForStatus } from "@/components/common/status-badge";
-import { AddNoteForm } from "@/components/orders/order-workflow";
+import { LetterPreviewButton } from "@/components/orders/letter-preview";
+import { AddNoteForm, CreateAuthorisationButton } from "@/components/orders/order-workflow";
 import {
   formatBilling,
   ITEM_STATUS_LABELS,
@@ -28,6 +29,7 @@ import {
   type BusinessNoteRow,
   type GoogleReport,
   type LeadCallRow,
+  type OrderDocument,
   type OrderItem,
   type OrderListRow,
   type VisitRow,
@@ -154,31 +156,78 @@ export function MarketingCard({ visits, emails }: { visits: readonly VisitRow[] 
   );
 }
 
-export function DocumentsCard({ base, token }: { base: string | null; token: string }) {
+export function DocumentsCard({
+  base,
+  token,
+  orderId,
+  orderLabel,
+  documents,
+  canManage,
+}: {
+  base: string | null;
+  token: string;
+  orderId: string;
+  orderLabel: string;
+  documents: readonly OrderDocument[];
+  canManage: boolean;
+}) {
   const docs = [
     { label: "Order confirmation", path: "confirmation" },
     { label: "Google authorisation", path: "authorization" },
   ];
+  const letter = documents.find((d) => d.kind === "authorisation") ?? null;
   return (
-    <SectionCard title="Documents" icon={FileTextIcon} description="Printable copies on the website, behind the order's private status link.">
-      {base ? (
-        <ul className="space-y-1.5 text-sm">
-          {docs.map((d) => (
-            <li key={d.path}>
-              <a
-                href={`${base}/status/${token}/${d.path}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 text-brand-link hover:underline"
-              >
-                <FileTextIcon className="size-3.5" aria-hidden /> {d.label}
-              </a>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="text-sm text-foreground-lighter">Set the website address in Settings → Email to open the documents.</p>
-      )}
+    <SectionCard
+      title="Documents"
+      icon={FileTextIcon}
+      description="The letter of authorisation the business granted with the order, kept as made. Printable copies are on the website, behind the order's private status link."
+    >
+      <div className="space-y-3 text-sm">
+        <div>
+          {letter ? (
+            <>
+              <LetterPreviewButton orderId={orderId} orderLabel={orderLabel} fileName={letter.file_name}>
+                <FileTextIcon className="size-3.5" aria-hidden /> Letter of authorisation (PDF)
+              </LetterPreviewButton>
+              <div className="mt-0.5 text-xs text-foreground-lighter">
+                Made <DateTime value={letter.created_at} />
+                {letter.created_via === "staff" ? " by staff" : ""} · {Math.max(1, Math.round(letter.byte_size / 1024))} KB ·{" "}
+                <a href={`/api/orders/${orderId}/authorisation?download=1`} className="hover:underline">
+                  Download
+                </a>
+              </div>
+            </>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="inline-flex items-center gap-1.5 font-medium text-foreground-light">
+                  <FileTextIcon className="size-3.5" aria-hidden /> Letter of authorisation (PDF)
+                </div>
+                <div className="mt-0.5 text-xs text-foreground-lighter">Not made yet. The worker makes it right after the order.</div>
+              </div>
+              {canManage ? <CreateAuthorisationButton orderId={orderId} /> : null}
+            </div>
+          )}
+        </div>
+        {base ? (
+          <ul className="space-y-1.5 border-t pt-3">
+            {docs.map((d) => (
+              <li key={d.path}>
+                <a
+                  href={`${base}/status/${token}/${d.path}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 text-brand-link hover:underline"
+                >
+                  <FileTextIcon className="size-3.5" aria-hidden /> {d.label}
+                </a>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="border-t pt-3 text-foreground-lighter">Set the website address in Settings → Email to open the website copies.</p>
+        )}
+      </div>
     </SectionCard>
   );
 }

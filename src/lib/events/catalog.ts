@@ -695,6 +695,24 @@ export const EVENT_CATALOG = {
       basis: z.enum(["google_decision", "customer_confirmed", "still_visible"]),
     }),
   },
+  "order.authorisation_created": {
+    version: 1,
+    entityType: "review_order",
+    description: "The letter of authorisation (PDF) for a website order was made and stored.",
+    metadata: z.strictObject({
+      business_id: uuid,
+      document_id: uuid,
+      item_count: z.number().int().min(1).max(50),
+      via: z.enum(["order", "staff"]),
+      is_test: z.boolean(),
+    }),
+  },
+  "organisation.company_profile_changed": {
+    version: 1,
+    entityType: "organisation",
+    description: "An owner changed the company details printed on documents.",
+    metadata: z.strictObject({ legal_name_set: z.boolean(), abn_set: z.boolean(), address_set: z.boolean() }),
+  },
   "lead.call_logged": {
     version: 1,
     entityType: "business",
