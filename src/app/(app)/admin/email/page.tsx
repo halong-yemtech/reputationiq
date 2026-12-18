@@ -1,6 +1,7 @@
 import {
   AtSignIcon,
   BadgeCheckIcon,
+  Building2Icon,
   CalendarOffIcon,
   ClockIcon,
   GaugeIcon,
@@ -29,10 +30,12 @@ import {
   RemovePublicHolidayButton,
   TestInboxForm,
 } from "@/components/outreach/admin-forms";
+import { CompanyProfileForm } from "@/components/orders/company-profile-form";
 import { OrderPageForm } from "@/components/orders/order-page-form";
 import { GoogleEmailSetupCard } from "@/components/outreach/google-email-setup";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { fetchGoogleEmailSettings, fetchGoogleReportEmails } from "@/lib/data/google-emails";
+import { fetchCompanyProfile } from "@/lib/data/orders";
 import {
   fetchOrderPageSettings,
   fetchOutreachPolicy,
@@ -59,7 +62,7 @@ export default async function EmailSettingsPage() {
   const canManageCampaigns = can(org, "campaigns.manage");
   const today = new Date().toISOString().slice(0, 10);
   const canReadOrders = can(org, "orders.read");
-  const [identities, policy, holidays, orderPage, googleSettings, googleEmails, health] = await Promise.all([
+  const [identities, policy, holidays, orderPage, googleSettings, googleEmails, health, company] = await Promise.all([
     fetchSendingIdentities(client, org.organisation_id),
     canReadPolicy ? fetchOutreachPolicy(client, org.organisation_id) : Promise.resolve(null),
     can(org, "campaigns.read") ? fetchPublicHolidays(client, org.organisation_id, today) : Promise.resolve([]),
@@ -68,6 +71,8 @@ export default async function EmailSettingsPage() {
     fetchGoogleEmailSettings(client, org.organisation_id).catch(() => ({ available: false, settings: null })),
     canReadOrders ? fetchGoogleReportEmails(client, org.organisation_id, { limit: 1 }).catch(() => null) : Promise.resolve(null),
     can(org, "automation.read") ? fetchSystemHealth(client, org.organisation_id).catch(() => null) : Promise.resolve(undefined),
+    // Degrades to "needs the database update" rather than failing the page.
+    canReadOrders ? fetchCompanyProfile(client, org.organisation_id).catch(() => null) : Promise.resolve(null),
   ]);
   const isOwner = can(org, "compliance.manage") && org.role_rank >= 100;
   const deploymentLive = deploymentLiveFlag();
@@ -273,6 +278,20 @@ export default async function EmailSettingsPage() {
           </div>
         ) : (
           <p className="text-sm text-foreground-light">Seeing the order page needs the orders.read permission.</p>
+        )}
+      </SectionCard>
+
+      <SectionCard
+        title="Company on documents"
+        icon={Building2Icon}
+        description="Our company as the letter of authorisation names it: the letterhead, the authorised party and the footer. Owner only. Letters already made keep the details they were made with."
+      >
+        {company ? (
+          <CompanyProfileForm organisationId={org.organisation_id} company={company} />
+        ) : canReadOrders ? (
+          <p className="text-sm text-foreground-light">The company details need the latest database update.</p>
+        ) : (
+          <p className="text-sm text-foreground-light">Seeing the company details needs the orders.read permission.</p>
         )}
       </SectionCard>
 
