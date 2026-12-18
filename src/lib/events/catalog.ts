@@ -723,6 +723,41 @@ export const EVENT_CATALOG = {
     description: "An owner set the test inbox or turned real email to it on or off.",
     metadata: z.strictObject({ live: z.boolean(), address_set: z.boolean() }),
   },
+  // Google report emails (owner decisions of 2026-12-17): suggestions only; staff confirm Google's decision.
+  "google_email.received": {
+    version: 1,
+    entityType: "google_report_email",
+    description: "An email from Google about a review report arrived, was read and matched (a suggestion; staff confirm).",
+    metadata: z.strictObject({
+      kind: z.enum(["received", "in_review", "needs_info", "removed", "not_removed", "unknown"]),
+      status: z.enum(["pending", "info"]),
+      matched: z.boolean(),
+      match_method: z.enum(["reference", "business_reviewer"]).nullable(),
+      order_id: uuid.nullable(),
+    }),
+  },
+  "google_email.changed": {
+    version: 1,
+    entityType: "google_report_email",
+    description: "Staff confirmed Google's decision from a Google email, assigned or dismissed it, or saved its reference.",
+    metadata: z.strictObject({
+      change: z.enum(["confirmed", "assigned", "dismissed", "reference_saved"]),
+      status: z.enum(["pending", "info", "confirmed", "dismissed"]),
+      order_id: uuid.nullable(),
+    }),
+  },
+  "google_email.forwarding_confirmation": {
+    version: 1,
+    entityType: "organisation",
+    description: "Gmail's forwarding confirmation for the Google inbound address arrived.",
+    metadata: z.strictObject({ has_code: z.boolean(), has_link: z.boolean() }),
+  },
+  "google_email.settings_changed": {
+    version: 1,
+    entityType: "organisation",
+    description: "The Google inbound address was set, changed or cleared.",
+    metadata: z.strictObject({ address_set: z.boolean() }),
+  },
   "pricing.version_changed": {
     version: 1,
     entityType: "pricing_version",

@@ -16,6 +16,8 @@ import { EmptyState } from "@/components/common/empty-state";
 import { StarRating } from "@/components/common/star-rating";
 import { StatusBadge, humanise, toneForStatus } from "@/components/common/status-badge";
 import { formatIsoDate } from "@/components/finance/format";
+import { AuthorisationBadge } from "@/components/orders/authorisation-badge";
+import { GoogleEmailList } from "@/components/orders/google-email-list";
 import {
   ItemStatusBadge,
   NextStepBadge,
@@ -33,6 +35,7 @@ import {
   ReviewDecision,
   ReviewOutcomeDialog,
 } from "@/components/orders/order-workflow";
+import { reportedItemsOf, type GoogleEmails, type GoogleOpenReport } from "@/lib/data/google-emails";
 import { nextStep, type OrderFile, type OrderItem } from "@/lib/data/orders";
 import { classificationLabel } from "@/lib/intelligence/classification";
 import { formatAudCents } from "@/lib/money";
@@ -85,6 +88,7 @@ export function OrderSummaryCard({
           <OrderStatusBadge status={order.status} />
           {open ? <NextStepBadge step={step} /> : null}
           {order.is_test ? <TestBadge /> : null}
+          <AuthorisationBadge order={order} />
         </span>
       }
       actions={
@@ -203,15 +207,59 @@ export function OrderedReviewsCard({ file, can }: { file: OrderFile; can: OrderP
   );
 }
 
-export function GoogleReportsCard({ file, can, names }: { file: OrderFile; can: OrderPermissions; names: Record<string, string> }) {
+export function GoogleReportsCard({
+  file,
+  can,
+  names,
+  googleEmails = null,
+}: {
+  file: OrderFile;
+  can: OrderPermissions;
+  names: Record<string, string>;
+  /** Google's emails matched to this order (null before that migration, or without the list). */
+  googleEmails?: GoogleEmails | null;
+}) {
   const { order, items, reports } = file;
   const approved = items.filter((i) => i.status === "approved");
   const canReport = can.report && order.status === "accepted" && approved.length > 0;
+  const emails = googleEmails?.emails ?? [];
+  const waitingItems = googleEmails ? reportedItemsOf(googleEmails, order.id) : [];
+  const emailCan = { verify: can.verify, manage: can.manageOrders, report: can.report };
+  const toConfirm = emails.filter((e) => e.status === "pending").length;
+  const unassigned = emails.filter((e) => !e.report || !reports.some((r) => r.id === e.report?.id));
+  // An email can be moved to another part of this order (open orders only).
+  const parts: GoogleOpenReport[] =
+    order.status === "accepted"
+      ? reports.map((r) => ({
+          id: r.id,
+          order_id: order.id,
+          order_label: order.order_label,
+          business_name: null,
+          part: r.part,
+          channel: r.channel,
+          google_reference: r.google_reference,
+          reported_at: r.reported_at,
+          waiting: items.filter((i) => i.report_id === r.id && i.status === "reported").length,
+        }))
+      : [];
   return (
     <SectionCard
       title="Reports to Google"
       icon={FlagIcon}
-      description="Report approved reviews yourself through Google's own forms, then record each part here with Google's reference."
+      description={
+        <>
+          Report approved reviews yourself through Google&apos;s own forms, then record each part here with Google&apos;s reference.
+          {toConfirm > 0 ? (
+            <>
+              {" "}
+              <Link href="/cases/google-emails" className="font-medium text-warning hover:underline">
+                {toConfirm} Google email{toConfirm === 1 ? "" : "s"} to confirm
+              </Link>
+              .
+            </>
+          ) : null}
+        </>
+      }
       actions={canReport ? <GoogleReportDialog orderId={order.id} items={approved.map((i) => ({ id: i.id, label: itemLabel(i) }))} /> : null}
     >
       {reports.length === 0 ? (
@@ -250,11 +298,24 @@ export function GoogleReportsCard({ file, can, names }: { file: OrderFile; can: 
                     </li>
                   ))}
                 </ul>
+                <GoogleEmailList
+                  className="pt-1"
+                  emails={emails.filter((e) => e.report?.id === r.id)}
+                  items={waitingItems}
+                  reports={parts}
+                  can={emailCan}
+                />
               </li>
             );
           })}
         </ul>
       )}
+      {unassigned.length > 0 ? (
+        <div className="mt-3 space-y-1.5 border-t pt-3">
+          <p className="text-xs font-medium text-foreground-light">Google&apos;s emails about this order, not tied to one part</p>
+          <GoogleEmailList emails={unassigned} items={waitingItems} reports={parts} can={emailCan} />
+        </div>
+      ) : null}
     </SectionCard>
   );
 }

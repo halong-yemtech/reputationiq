@@ -15,7 +15,7 @@ import {
 import { Kbd } from "@/components/ui/kbd";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { IntentLink } from "@/components/common/intent-link";
-import { NewOrdersBadge } from "@/components/orders/order-signals";
+import { NavCountBadge } from "@/components/orders/order-signals";
 import { cn } from "@/lib/utils";
 import { BrandMark } from "./brand-mark";
 import { openCommandPalette } from "./command-palette";
@@ -272,7 +272,7 @@ function SectionRow({
               className={cn("size-4 shrink-0", active ? "text-brand" : "text-foreground-lighter group-hover/row:text-foreground-light")}
             />
             <span className="truncate">{group.title}</span>
-            {!nested && group.items.some((i) => i.badge === "new_orders") ? <NewOrdersBadge className="ml-auto" /> : null}
+            {!nested && group.items[0]?.badge ? <NavCountBadge kind={group.items[0].badge} className="ml-auto" /> : null}
           </IntentLink>
         ) : (
           <span className="flex h-8 flex-1 items-center gap-2.5 px-2 text-[13px] text-foreground-muted">
@@ -307,7 +307,7 @@ function PageLink({ item, active, onNavigate }: { item: NavItem; active: boolean
         )}
       >
         <span className="truncate">{item.title}</span>
-        {item.badge === "new_orders" ? <NewOrdersBadge className="ml-auto" /> : null}
+        {item.badge ? <NavCountBadge kind={item.badge} className="ml-auto" /> : null}
       </IntentLink>
     </li>
   );
@@ -315,6 +315,7 @@ function PageLink({ item, active, onNavigate }: { item: NavItem; active: boolean
 
 function CollapsedSection({ group, active, currentItem }: { group: NavGroup; active: boolean; currentItem?: NavItem }) {
   const Icon = group.icon;
+  const badge = group.items.find((i) => i.badge)?.badge;
   const item = (i: NavItem) => {
     const ItemIcon = i.icon;
     const current = active && i === currentItem;
@@ -340,9 +341,7 @@ function CollapsedSection({ group, active, currentItem }: { group: NavGroup; act
           >
             {active ? <span aria-hidden className="absolute inset-y-2 -left-2 w-0.75 rounded-r-full bg-brand" /> : null}
             <Icon aria-hidden className={cn("size-[18px]", active && "text-brand")} />
-            {group.items.some((i) => i.badge === "new_orders") ? (
-              <NewOrdersBadge compact className="absolute -top-1 -right-1 ring-2 ring-sidebar" />
-            ) : null}
+            {badge ? <NavCountBadge kind={badge} compact className="absolute -top-1 -right-1 ring-2 ring-sidebar" /> : null}
           </DropdownMenuTrigger>
         </TooltipTrigger>
         <TooltipContent side="right">{group.title}</TooltipContent>
