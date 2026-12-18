@@ -234,7 +234,7 @@ export function ProgrammeForm({
               />
             </StatCardGrid>
             {plan.skipped.length > 0 ? (
-              <Table>
+              <Table containerClassName="rounded-md border bg-card in-data-[slot=card-content]:mx-0 in-data-[slot=card-content]:w-full in-data-[slot=card-content]:first:mt-0 in-data-[slot=card-content]:last:mb-0">
                 <TableHeader>
                   <TableRow>
                     <TableHead>Skipped because</TableHead>
