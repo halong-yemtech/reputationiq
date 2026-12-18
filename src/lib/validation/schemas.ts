@@ -1026,6 +1026,37 @@ export const orderPageSchema = z
   .refine((v) => !v.enabled || v.baseUrl !== "", { path: ["baseUrl"], message: "Set the website's address before turning the order page on." });
 export type OrderPageValues = z.input<typeof orderPageSchema>;
 
+/** Our company as documents name it (the letter of authorisation). Empty clears a field. */
+export const companyProfileSchema = z.object({
+  organisationId: z.uuid(),
+  brandName: z.string().trim().refine((v) => v === "" || (v.length >= 2 && v.length <= 120), "Use 2 to 120 characters, or leave it empty."),
+  legalName: z.string().trim().refine((v) => v === "" || (v.length >= 2 && v.length <= 200), "Use 2 to 200 characters, or leave it empty."),
+  abn: z
+    .string()
+    .trim()
+    .transform((v) => v.replace(/\s/g, ""))
+    .refine((v) => v === "" || isValidAbn(v), "Enter a valid ABN, or leave it empty."),
+  address: z.string().trim().refine((v) => v === "" || (v.length >= 10 && v.length <= 300), "Use 10 to 300 characters, or leave it empty."),
+  email: z
+    .string()
+    .trim()
+    .refine((v) => v === "" || z.email().safeParse(v).success, "Enter a valid email address, or leave it empty."),
+  phone: z
+    .string()
+    .trim()
+    .refine((v) => v === "" || (/^[0-9 +()-]{6,30}$/.test(v) && v.replace(/\D/g, "").length >= 6), "Enter a valid phone number, or leave it empty."),
+  website: z
+    .string()
+    .trim()
+    .refine(
+      (v) => v === "" || (v.length <= 200 && /^(https?:\/\/)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+(\/\S*)?$/i.test(v)),
+      "Enter a website such as example.com.au, or leave it empty.",
+    ),
+});
+export type CompanyProfileValues = z.input<typeof companyProfileSchema>;
+
+export const createAuthorisationSchema = z.object({ orderId: z.uuid() });
+
 export const orderItemDecisionSchema = z
   .object({
     itemId: z.uuid(),
@@ -1107,4 +1138,43 @@ export type LeadCallValues = z.input<typeof leadCallSchema>;
 export const businessNoteSchema = z.object({
   businessId: z.uuid(),
   body: z.string().trim().min(1, "Write a note.").max(2000, "Keep it under 2,000 characters."),
+});
+
+/*
+ * Google report emails (owner decisions of 2026-12-17): the organisation's
+ * Google inbound address, and staff confirming, assigning or dismissing
+ * Google's emails. The database checks every rule again.
+ */
+export const googleInboundAddressSchema = z.object({
+  organisationId: z.uuid(),
+  /** Empty clears it. */
+  address: z
+    .string()
+    .trim()
+    .pipe(z.union([z.literal(""), z.email("Enter a valid address: the MailerSend inbound route's address.")]))
+    .transform((v) => v.toLowerCase()),
+});
+export type GoogleInboundAddressValues = z.input<typeof googleInboundAddressSchema>;
+
+export const confirmGoogleEmailSchema = z.object({
+  emailId: z.uuid(),
+  itemIds: z.array(z.uuid()).min(1, "Choose the reviews Google decided.").max(50, "Choose at most 50 reviews."),
+  outcome: z.enum(["removed", "stays_online"], "Choose what Google decided."),
+  note: z.string().trim().max(500, "Keep it under 500 characters.").optional(),
+});
+export type ConfirmGoogleEmailValues = z.input<typeof confirmGoogleEmailSchema>;
+
+export const assignGoogleEmailSchema = z.object({
+  emailId: z.uuid(),
+  reportId: z.uuid("Choose the report this email is about."),
+});
+
+export const dismissGoogleEmailSchema = z.object({
+  emailId: z.uuid(),
+  reason: z.string().trim().min(3, "Say why (at least 3 characters).").max(500, "Keep it under 500 characters."),
+});
+
+export const googleEmailReferenceSchema = z.object({
+  emailId: z.uuid(),
+  reference: z.string().trim().min(3, "Choose a reference.").max(100, "Keep it under 100 characters."),
 });

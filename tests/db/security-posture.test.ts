@@ -6,12 +6,15 @@ import { asAnon, createOrgWithOwner, createTestDatabase, expectSqlState, type Db
  * order page reads a business's 1 to 3 star reviews, records the visit and
  * takes an order; the free check searches businesses; the customer's status
  * page reads one order by its secret link or by order number and email
- * (owner decisions of 2026-12-16). Each validates and rate-limits itself.
+ * (owner decisions of 2026-12-16); the checkout previews the letter of
+ * authorisation before it is granted, storing nothing (owner decision of
+ * 2026-12-18). Each validates and rate-limits itself.
  */
 const ANON_RPC_ALLOWLIST = [
   "find_order_status",
   "get_order_page",
   "get_order_status",
+  "preview_order_authorisation",
   "search_order_businesses",
   "submit_review_order",
   "track_order_page",
@@ -157,6 +160,21 @@ const AUTHENTICATED_RPC_ALLOWLIST = [
   "log_lead_call",
   "add_business_note",
   "get_sales_stats",
+
+  // Google report emails (owner decisions of 2026-12-17): the inbound address, the list, and staff
+  // confirming Google's decision (through record_review_outcome), assigning, dismissing, saving a reference
+  "set_google_inbound_address",
+  "get_google_report_emails",
+  "confirm_google_report_email",
+  "assign_google_report_email",
+  "dismiss_google_report_email",
+  "save_google_reference_from_email",
+
+  // Letter of authorisation (PDF) for each order: staff make a missing one; owners set the company details on it
+  "get_order_authorisation_snapshot",
+  "create_order_authorisation",
+  "get_company_profile",
+  "set_company_profile",
 ].sort();
 
 const SERVICE_ONLY_RPCS = [
@@ -186,6 +204,9 @@ const SERVICE_ONLY_RPCS = [
   "get_unsubscribe_target",
   "inbound_process_begin",
   "inbound_process_record",
+  "google_email_record",
+  "order_authorisation_begin",
+  "order_authorisation_record",
   "ingest_email_event",
   "ingest_provider_unsubscribe",
   "process_unsubscribe",

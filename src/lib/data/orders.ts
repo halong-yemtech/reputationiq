@@ -252,11 +252,27 @@ export const orderInvoiceSchema = z.object({
 });
 export type OrderInvoice = z.infer<typeof orderInvoiceSchema>;
 
+export const ORDER_DOCUMENT_COLUMNS = "id, order_id, kind, file_name, byte_size, sha256, created_via, created_by, created_at";
+export const orderDocumentSchema = z.object({
+  id: z.uuid(),
+  order_id: z.uuid(),
+  kind: z.literal("authorisation"),
+  file_name: z.string(),
+  byte_size: z.number().int(),
+  sha256: z.string(),
+  created_via: z.enum(["order", "staff"]),
+  created_by: z.uuid().nullable(),
+  created_at: z.string(),
+});
+export type OrderDocument = z.infer<typeof orderDocumentSchema>;
+
 export interface OrderFile {
   order: z.infer<typeof orderRowSchema>;
   items: OrderItem[];
   reports: GoogleReport[];
   invoices: OrderInvoice[];
+  /** Documents made for the order (the letter of authorisation), without their bytes. */
+  documents: OrderDocument[];
   counts: ItemCounts;
 }
 
@@ -275,12 +291,13 @@ export async function fetchOrderFile(
   const reviewEmbed = opts.reviews
     ? ", review:review_cache(review_text, last_observation, last_observed_at, assessment:review_assessments!review_cache_current_assessment_fk(classification, eligibility, verified_classification, verification_status))"
     : "";
-  const [items, reports, invoices] = await Promise.all([
+  const [items, reports, invoices, documents] = await Promise.all([
     client.from("review_order_items").select(`${ORDER_ITEM_COLUMNS}${reviewEmbed}`).eq("order_id", orderId).order("published_at", { ascending: false }),
     client.from("google_reports").select(GOOGLE_REPORT_COLUMNS).eq("order_id", orderId).order("part"),
     opts.invoices
       ? client.from("invoices").select(ORDER_INVOICE_COLUMNS).eq("order_id", orderId).order("created_at")
       : Promise.resolve({ data: [], error: null }),
+    client.from("order_documents").select(ORDER_DOCUMENT_COLUMNS).eq("order_id", orderId).order("created_at"),
   ]);
   const parsedItems = z
     .array(orderItemSchema.extend({ review: orderItemSchema.shape.review.optional() }))
@@ -291,6 +308,7 @@ export async function fetchOrderFile(
     items: parsedItems,
     reports: z.array(googleReportSchema).parse(check("google_reports", reports)),
     invoices: z.array(orderInvoiceSchema).parse(check("invoices", invoices)),
+    documents: z.array(orderDocumentSchema).parse(check("order_documents", documents)),
     counts: countItems(parsedItems),
   };
 }
@@ -666,4 +684,31 @@ export async function fetchOrderSignal(client: SupabaseClient, orgId: string, or
     .maybeSingle();
   if (r.error) throw new QueryError("review_orders", r.error.code, r.error.message);
   return r.data ? orderSignalSchema.parse(r.data) : null;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Our company on documents                                                    */
+/* -------------------------------------------------------------------------- */
+
+const companyFields = {
+  brand_name: z.string().nullable(),
+  legal_name: z.string().nullable(),
+  abn: z.string().nullable(),
+  address: z.string().nullable(),
+  email: z.string().nullable(),
+  phone: z.string().nullable(),
+  website: z.string().nullable(),
+};
+export const companyProfileSchema = z.object({
+  /** What an owner set (company.profile). */
+  profile: z.object(companyFields),
+  /** What an empty brand, legal name or ABN falls back to: the organisation's own. */
+  fallback: z.object({ brand_name: z.string(), legal_name: z.string().nullable(), abn: z.string().nullable() }),
+  is_owner: z.boolean(),
+  timezone: z.string(),
+});
+export type CompanyProfile = z.infer<typeof companyProfileSchema>;
+
+export async function fetchCompanyProfile(client: SupabaseClient, orgId: string): Promise<CompanyProfile> {
+  return companyProfileSchema.parse(check("get_company_profile", await client.rpc("get_company_profile", { p_organisation_id: orgId })));
 }

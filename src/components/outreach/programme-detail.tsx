@@ -242,7 +242,7 @@ export function ProgrammeDetail({
                           <TableCell className="text-right tabular-nums">{n(l.sent)}</TableCell>
                           <TableCell className="text-right tabular-nums">{pct(l.bounce_bp)}</TableCell>
                           <TableCell className="text-right tabular-nums">{pct(l.complaint_bp)}</TableCell>
-                          <TableCell className="hidden text-xs text-foreground-light md:table-cell">
+                          <TableCell className="hidden min-w-56 text-xs whitespace-normal text-foreground-light md:table-cell">
                             {RAMP_REASON_LABELS[l.reason as RampReason] ?? l.reason}
                           </TableCell>
                         </TableRow>
@@ -256,7 +256,6 @@ export function ProgrammeDetail({
             <SectionCard
               title="Funnel by cycle"
               description="Visits and orders within 30 days of a business's programme email are credited to it. Opens and clicks need tracking on the sending identity (always simulated in simulation)."
-              contentClassName="p-0"
             >
               {p.funnel.by_cycle.length === 0 ? (
                 <EmptyState title="Nothing sent yet" description="The funnel fills as the programme sends." />
@@ -273,7 +272,7 @@ export function ProgrammeDetail({
               )}
             </SectionCard>
 
-            <SectionCard title="Funnel by template version" description="Each email records the version it used, so the effect of each update shows here." contentClassName="p-0">
+            <SectionCard title="Funnel by template version" description="Each email records the version it used, so the effect of each update shows here.">
               {p.funnel.by_version.length === 0 ? (
                 <EmptyState title="Nothing sent yet" description="Each template version gets a row once it is used." />
               ) : (
@@ -363,9 +362,9 @@ export function ProgrammeDetail({
               </DetailGrid>
             </SectionCard>
 
-            <SectionCard title="Skipped this cycle" description="Counted when the cycle is queued and when each business is taken." contentClassName="p-0">
+            <SectionCard title="Skipped this cycle" description="Counted when the cycle is queued and when each business is taken.">
               {q.by_reason.length === 0 ? (
-                <p className="px-6 pb-6 text-sm text-foreground-lighter">Nobody skipped.</p>
+                <p className="text-sm text-foreground-lighter">Nobody skipped.</p>
               ) : (
                 <Table>
                   <TableHeader>

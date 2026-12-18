@@ -49,6 +49,7 @@ import { ReviewIntelligenceCard } from "@/components/reviews/review-intelligence
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { fetchGoogleReportEmails } from "@/lib/data/google-emails";
 import {
   fetchBusinessEmails,
   fetchBusinessNotes,
@@ -138,6 +139,10 @@ export default async function BusinessPage(props: PageProps<"/businesses/[busine
         }),
       )
     : null;
+  // Google's emails about the selected order (null before that migration).
+  const googleEmailsPromise = filePromise
+    ? alongside(filePromise.then((f) => (f ? fetchGoogleReportEmails(client, org.organisation_id, { orderId: f.order.id }).catch(() => null) : null)))
+    : null;
   const namesPromise = alongside(
     Promise.all([contactsPromise, callsPromise, notesPromise, filePromise]).then(([contacts, calls, notes, file]) =>
       fetchProfileNames(client, [
@@ -151,7 +156,7 @@ export default async function BusinessPage(props: PageProps<"/businesses/[busine
 
   const detail = await detailPromise;
   if (!detail) notFound();
-  const [reviews, opportunityId, contacts, names, placeLink, emailLookup, outreachPolicy, orders, settings, visits, emails, calls, notes, file] =
+  const [reviews, opportunityId, contacts, names, placeLink, emailLookup, outreachPolicy, orders, settings, visits, emails, calls, notes, file, googleEmails] =
     await Promise.all([
       reviewsPromise,
       opportunityPromise,
@@ -167,6 +172,7 @@ export default async function BusinessPage(props: PageProps<"/businesses/[busine
       callsPromise,
       notesPromise,
       filePromise,
+      googleEmailsPromise,
     ]);
   const contactNames = Object.fromEntries(names);
   const base = settings?.base_url ?? null;
@@ -371,7 +377,7 @@ export default async function BusinessPage(props: PageProps<"/businesses/[busine
             <>
               <OrderSummaryCard file={file} statusUrl={base ? `${base}/status/${file.order.status_token}` : null} can={orderPermissions} />
               <OrderedReviewsCard file={file} can={orderPermissions} />
-              <GoogleReportsCard file={file} can={orderPermissions} names={contactNames} />
+              <GoogleReportsCard file={file} can={orderPermissions} names={contactNames} googleEmails={googleEmails} />
               <OrderInvoicesCard file={file} can={orderPermissions} />
             </>
           ) : (
@@ -396,7 +402,16 @@ export default async function BusinessPage(props: PageProps<"/businesses/[busine
           <>
             <CustomerContactCard order={order} businessPhone={b.phone_e164} website={b.website_domain} />
             {canOrders || emails ? <MarketingCard visits={visits} emails={emails} /> : null}
-            {file ? <DocumentsCard base={base} token={file.order.status_token} /> : null}
+            {file ? (
+              <DocumentsCard
+                base={base}
+                token={file.order.status_token}
+                orderId={file.order.id}
+                orderLabel={file.order.order_label}
+                documents={file.documents}
+                canManage={orderPermissions.manageOrders}
+              />
+            ) : null}
             <HistoryCard
               businessId={b.id}
               calls={calls}

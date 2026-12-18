@@ -1,13 +1,17 @@
 "use server";
 
 import { refresh } from "next/cache";
+import { authorisationSnapshotSchema } from "@/lib/documents/authorisation";
 import { fail, ok, type ActionResult } from "@/lib/errors/action-result";
+import { fetchPendingGoogleEmailCount } from "@/lib/data/google-emails";
 import { fetchNewOrderCount, fetchOrderSignal } from "@/lib/data/orders";
 import { createClient } from "@/lib/supabase/server";
 import { can, getSession } from "@/server/auth/session";
 import {
   businessNoteSchema,
   cancelOrderSchema,
+  companyProfileSchema,
+  createAuthorisationSchema,
   fieldErrors,
   googleReferenceSchema,
   googleReportSchema,
@@ -41,6 +45,51 @@ export async function setOrderPage(input: unknown): Promise<ActionResult<unknown
       p_enabled: v.enabled,
       p_base_url: v.baseUrl || null,
       p_reason: v.reason,
+    }),
+  );
+}
+
+/** Owner only: our company as documents name it (the letter of authorisation). */
+export async function setCompanyProfile(input: unknown): Promise<ActionResult<unknown>> {
+  const parsed = companyProfileSchema.safeParse(input);
+  if (!parsed.success) return invalid(parsed.error);
+  const v = parsed.data;
+  return done(
+    await callAsUser("set_company_profile", {
+      p_organisation_id: v.organisationId,
+      p_profile: {
+        brand_name: v.brandName || null,
+        legal_name: v.legalName || null,
+        abn: v.abn || null,
+        address: v.address || null,
+        email: v.email || null,
+        phone: v.phone || null,
+        website: v.website || null,
+      },
+    }),
+  );
+}
+
+/**
+ * Makes an order's letter of authorisation when the worker has not (it is not
+ * running everywhere yet): the same snapshot, PDF and checks as the job.
+ */
+export async function createOrderAuthorisation(input: unknown): Promise<ActionResult<unknown>> {
+  const parsed = createAuthorisationSchema.safeParse(input);
+  if (!parsed.success) return invalid(parsed.error);
+  const begin = await callAsUser<{ exists: boolean; snapshot?: Record<string, unknown> }>("get_order_authorisation_snapshot", {
+    p_order_id: parsed.data.orderId,
+  });
+  if (!begin.ok) return begin;
+  if (begin.data.exists) return done(ok(null, "The letter of authorisation is already made."));
+  const snapshot = authorisationSnapshotSchema.safeParse(begin.data.snapshot);
+  if (!snapshot.success) return fail("This order's details cannot be put in a letter of authorisation.");
+  const { renderAuthorisationPdf } = await import("@/lib/documents/authorisation-pdf");
+  const { bytes } = await renderAuthorisationPdf(snapshot.data);
+  return done(
+    await callAsUser("create_order_authorisation", {
+      p_order_id: parsed.data.orderId,
+      p_document: { snapshot: begin.data.snapshot, content_base64: Buffer.from(bytes).toString("base64") },
     }),
   );
 }
@@ -127,28 +176,32 @@ export async function addBusinessNote(input: unknown): Promise<ActionResult<unkn
 export interface OrderSignal {
   /** Orders waiting for their reviews to be checked. */
   newOrders: number;
+  /** Google emails waiting for a person to confirm Google's decision (0 before that migration). */
+  googleEmails: number;
   /** The order the signal is about, when one was asked for and may be read. */
   order: { id: string; label: string; businessId: string; businessName: string | null; reviews: number; isTest: boolean } | null;
 }
 
 /**
  * For the live new-order signal (sidebar count and toast): the number of orders waiting to be
- * checked and, when given, one order's summary. Read with the member's own permissions; members
- * who may not see orders get nothing.
+ * checked, of Google emails waiting to be confirmed and, when given, one order's summary. Read with
+ * the member's own permissions; members who may not see orders get nothing.
  */
 export async function getOrderSignal(orderId?: unknown): Promise<ActionResult<OrderSignal>> {
   const org = (await getSession())?.active;
   if (!org) return fail("Your session has expired. Please sign in again.");
-  if (!can(org, "orders.read")) return ok({ newOrders: 0, order: null });
+  if (!can(org, "orders.read")) return ok({ newOrders: 0, googleEmails: 0, order: null });
   const client = await createClient();
   const id = typeof orderId === "string" && /^[0-9a-f-]{36}$/i.test(orderId) ? orderId : null;
   try {
-    const [newOrders, row] = await Promise.all([
+    const [newOrders, googleEmails, row] = await Promise.all([
       fetchNewOrderCount(client, org.organisation_id),
+      fetchPendingGoogleEmailCount(client, org.organisation_id),
       id ? fetchOrderSignal(client, org.organisation_id, id) : Promise.resolve(null),
     ]);
     return ok({
       newOrders,
+      googleEmails,
       order: row
         ? { id: row.id, label: row.order_label, businessId: row.business_id, businessName: row.business?.display_name ?? null, reviews: row.item_count, isTest: row.is_test }
         : null,

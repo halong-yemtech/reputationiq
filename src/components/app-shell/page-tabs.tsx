@@ -2,7 +2,7 @@
 
 import { usePathname, useSearchParams } from "next/navigation";
 import { IntentLink } from "@/components/common/intent-link";
-import { NewOrdersBadge } from "@/components/orders/order-signals";
+import { NavCountBadge } from "@/components/orders/order-signals";
 import { cn } from "@/lib/utils";
 import { activeItem, visibleNavigation, type NavTab } from "./navigation";
 
@@ -43,7 +43,7 @@ function Tab({ tab, active, exact }: { tab: NavTab; active: boolean; exact: bool
       className={cn(TAB, active ? "text-foreground after:bg-brand" : "text-foreground-lighter after:bg-transparent hover:text-foreground")}
     >
       {tab.title}
-      {tab.badge === "new_orders" ? <NewOrdersBadge /> : null}
+      {tab.badge ? <NavCountBadge kind={tab.badge} /> : null}
     </IntentLink>
   );
 }
