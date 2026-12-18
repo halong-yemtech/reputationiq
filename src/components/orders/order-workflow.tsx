@@ -31,6 +31,7 @@ import { createOrderInvoice } from "@/server/actions/finance";
 import {
   addBusinessNote,
   cancelReviewOrder,
+  createOrderAuthorisation,
   decideOrderItem,
   logLeadCall,
   recordGoogleReport,
@@ -445,6 +446,28 @@ export function InvoiceOrderButton({ orderId, count }: { orderId: string; count:
       }
     >
       {pending ? "Creating…" : `Invoice ${count} removed review${count === 1 ? "" : "s"}`}
+    </Button>
+  );
+}
+
+/** Makes an order's missing letter of authorisation (the worker normally does, right after the order). */
+export function CreateAuthorisationButton({ orderId }: { orderId: string }) {
+  const [pending, start] = useTransition();
+  return (
+    <Button
+      size="sm"
+      variant="outline"
+      disabled={pending}
+      loading={pending}
+      onClick={() =>
+        start(async () => {
+          const r = await createOrderAuthorisation({ orderId });
+          if (r.ok) toast.success(r.message ?? "Letter of authorisation made.");
+          else toast.error(r.error);
+        })
+      }
+    >
+      {pending ? "Making…" : "Make it now"}
     </Button>
   );
 }

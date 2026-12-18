@@ -118,6 +118,10 @@ function AddRuleForm({ organisationId, onDone }: { organisationId: string; onDon
   );
 }
 
+function ruleValue(r: ExclusionRuleRow): string {
+  return r.kind === "chain" ? `${r.value}+ businesses` : r.value;
+}
+
 /**
  * The organisation's exclusion rules: shared by every programme, applied when a cycle's queue is
  * filled and again when each business is taken and sent (docs/OUTREACH_PROGRAMME.md §6).
@@ -141,9 +145,16 @@ export function ExclusionRules({
     sort: { label: r.label, value: r.value, matches: r.active ? r.match_count : null },
     export: { kind: EXCLUSION_KIND_LABELS[r.kind], reason: exclusionReasonLabel(r.reason_key), state: r.active ? "On" : "Off" },
     cells: {
-      label: <span className="font-medium text-foreground">{r.label}</span>,
+      label: (
+        <span className="block">
+          <span className="line-clamp-2 font-medium text-foreground">{r.label}</span>
+          <span className="block truncate text-xs text-foreground-lighter">
+            {EXCLUSION_KIND_LABELS[r.kind]} · <code>{ruleValue(r)}</code>
+          </span>
+        </span>
+      ),
       kind: <span className="text-foreground-light">{EXCLUSION_KIND_LABELS[r.kind]}</span>,
-      value: <code className="text-xs">{r.kind === "chain" ? `${r.value}+ businesses` : r.value}</code>,
+      value: <code className="text-xs">{ruleValue(r)}</code>,
       reason: exclusionReasonLabel(r.reason_key),
       matches: !r.active ? (
         "—"
@@ -192,9 +203,10 @@ export function ExclusionRules({
         pageSize={10}
         analysis={false}
         columns={[
-          { key: "label", header: "Rule", sortable: true },
-          { key: "kind", header: "Matches", hideBelow: "md" },
-          { key: "value", header: "Value", sortable: true, hideBelow: "md" },
+          // The kind and value show under each rule's label, so the table fits beside the programme's side column.
+          { key: "label", header: "Rule", sortable: true, className: "min-w-44 max-w-72 whitespace-normal" },
+          { key: "kind", header: "Matches", hidden: true },
+          { key: "value", header: "Value", sortable: true, hidden: true },
           { key: "reason", header: "Reason" },
           { key: "matches", header: "Businesses matched", align: "right", sortable: true, format: "count" },
           { key: "state", header: "State" },

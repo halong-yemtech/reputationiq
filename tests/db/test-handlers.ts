@@ -12,6 +12,7 @@ import { discoveryFetchPageHandler } from "@/lib/jobs/handlers/discovery-fetch-p
 import { paymentsReconcileHandler } from "@/lib/jobs/handlers/payments-reconcile";
 import { opportunityRescoreSweepHandler } from "@/lib/jobs/handlers/opportunity-rescore-sweep";
 import { opportunityScoreHandler } from "@/lib/jobs/handlers/opportunity-score";
+import { createOrderCreateAuthorisationHandler } from "@/lib/jobs/handlers/order-create-authorisation";
 import { reviewAssessHandler } from "@/lib/jobs/handlers/review-assess";
 import { reviewFetchPageHandler } from "@/lib/jobs/handlers/review-fetch-page";
 import { selfTestHandler } from "@/lib/jobs/handlers/self-test";
@@ -62,6 +63,11 @@ export const businessEchoHandler = defineHandler({
   },
 });
 
+/** The letter of authorisation job with a stand-in PDF: the database path is real, the renderer is not loaded. */
+export const orderAuthorisationTestHandler = createOrderCreateAuthorisationHandler({
+  render: async () => ({ bytes: new TextEncoder().encode(`%PDF-1.7\n${"0".repeat(400)}\n%%EOF\n`) }),
+});
+
 export const testRegistry: ReadonlyMap<string, JobHandler<unknown>> = new Map([
   [selfTestHandler.key, selfTestHandler as JobHandler<unknown>],
   [businessEchoHandler.key, businessEchoHandler as JobHandler<unknown>],
@@ -80,6 +86,7 @@ export const testRegistry: ReadonlyMap<string, JobHandler<unknown>> = new Map([
   [placeLinkBusinessHandler.key, placeLinkBusinessHandler as JobHandler<unknown>],
   [websiteFindEmailsHandler.key, websiteFindEmailsHandler as JobHandler<unknown>],
   [emailCheckDnsHandler.key, emailCheckDnsHandler as JobHandler<unknown>],
+  [orderAuthorisationTestHandler.key, orderAuthorisationTestHandler as JobHandler<unknown>],
 ]);
 
 export async function registerTestHandlers(db: Db): Promise<void> {

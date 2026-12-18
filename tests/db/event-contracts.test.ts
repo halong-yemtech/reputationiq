@@ -220,6 +220,13 @@ beforeAll(async () => {
   await as3("select public.decide_order_item($1, 'decline', null, 'Not a policy breach')", [orderItem.id]);
   const declined = await db.query<{ status: string }>("select status from public.review_orders where id = $1", [orderItem.order_id]);
   expect(declined.rows[0]?.status).toBe("declined");
+  // organisation.company_profile_changed; order.authorisation_created (made by staff from the order's snapshot)
+  await as3("select public.set_company_profile($1, $2::jsonb)", [p3.orgId, JSON.stringify({ brand_name: "Contract Co", abn: "53004085616" })]);
+  const letter = await as3<{ v: { snapshot: unknown } }>("select public.get_order_authorisation_snapshot($1) as v", [orderItem.order_id]);
+  await as3("select public.create_order_authorisation($1, $2::jsonb)", [
+    orderItem.order_id,
+    JSON.stringify({ snapshot: letter.rows[0]!.v.snapshot, content_base64: Buffer.from(`%PDF-1.7\n${"0".repeat(400)}`).toString("base64") }),
+  ]);
   // email.identity_changed, email.template_changed
   const identity = await one<string>(
     `select public.upsert_sending_identity($1, null, $2::jsonb) as v`,
