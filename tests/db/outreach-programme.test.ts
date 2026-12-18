@@ -256,6 +256,7 @@ describe("exclusions (OUTREACH_PROGRAMME.md §6)", () => {
     const w = await world();
     await insertBusinesses(w.db, w.orgId, [
       { name: "Green Solicitors", emails: ["a@a.example"] },
+      { name: "Smith Lawyers Solicitors", emails: [] }, // counts towards both keywords
       { name: "Telstra Store Bondi", emails: [] },
       { name: "Acme Phones", website: "shop.telstra.com.au" },
       { name: "Corner Store", emails: ["manager@woolworths.com.au"] },
@@ -269,7 +270,8 @@ describe("exclusions (OUTREACH_PROGRAMME.md §6)", () => {
       w.db, w.ownerId, "select public.list_outreach_exclusion_rules($1) as v", [w.orgId],
     );
     const count = (kind: string, value: string) => list.find((r) => r.kind === kind && r.value === value)?.match_count;
-    expect(count("name_keyword", "solicitors")).toBe(1);
+    expect(count("name_keyword", "solicitors")).toBe(2);
+    expect(count("name_keyword", "lawyers")).toBe(1);
     expect(count("name_keyword", "telstra")).toBe(1);
     expect(count("domain", "telstra.com.au")).toBe(1);
     expect(count("domain", "woolworths.com.au")).toBe(1);
