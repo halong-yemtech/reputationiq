@@ -5,7 +5,7 @@
  * refusal of real programmes, RLS and the TypeScript mirrors. Nothing here contacts
  * anyone: email goes to the simulated provider or to an in-memory fake.
  */
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createEmailSendHandler } from "@/lib/jobs/handlers/email-send";
 import type { JobHandler } from "@/lib/jobs/types";
 import { SimulatedEmailProvider, type EmailProvider, type OutboundEmail } from "@/lib/email/provider";
@@ -52,6 +52,7 @@ async function world(options?: Parameters<typeof createWorld>[0]): Promise<World
   return w;
 }
 afterEach(async () => {
+  vi.useRealTimers();
   for (const db of opened) await db.close();
   opened = [];
 });
@@ -692,6 +693,10 @@ describe("cycles (§3, §4)", () => {
     ]);
     const campaign = await createProgramme(w, { window: { start: 0, end: 24, days: [1, 2, 3, 4, 5], skipHolidays: false } });
     await w.db.query("update public.email_campaigns set ramp_level = 15 where id = $1", [campaign]);
+    // Sending checks the window against the database's own clock (now()), so the test runs on that
+    // Friday morning whatever day it really is. PGlite reads the clock through Date; timers stay real.
+    vi.useFakeTimers({ toFake: ["Date"], shouldAdvanceTime: true });
+    vi.setSystemTime(new Date(at("05", "10:59")));
     await schedule(w.db, at("05", "10:59")); // Friday
     await drainJobs(w.db);
     const messages = await w.db.query<{ business_id: string; to_address: string; test_inbox_address: string | null; is_test: boolean; status: string; send_mode: string; provider_key: string }>(
